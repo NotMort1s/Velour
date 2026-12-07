@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 
 import pytest
 
@@ -413,12 +414,13 @@ with store.session():
             process.communicate(timeout=4)
 
 
-@pytest.mark.parametrize('ignore_ranges', [False, True])
-def test_real_http_range_restart_and_full_response_fallback(tmp_path, monkeypatch, ignore_ranges):
+@pytest.mark.parametrize(('ignore_ranges', 'workbench'), [(False, False), (True, False), (False, True)])
+def test_real_http_range_restart_and_full_response_fallback(tmp_path, monkeypatch, ignore_ranges, workbench):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     import requests
-    payload = bytes(range(251)) * 100
+    payload = bytes(range(251)) * (2500 if workbench else 100)
     calls, call_lock = [], threading.Lock()
+    second_block, release_block = threading.Event(), threading.Event()
     class Handler(BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
         def do_GET(self):
@@ -435,6 +437,12 @@ def test_real_http_range_restart_and_full_response_fallback(tmp_path, monkeypatc
                 self.send_header('Content-Range', f'bytes {start}-{end}/{len(payload)}')
             self.end_headers()
             try:
+                if workbench and start == 0 and end > 262144 and not release_block.is_set():
+                    self.wfile.write(payload[:262144])
+                    self.wfile.flush()
+                    second_block.set()
+                    release_block.wait(8)
+                    start = 262144
                 self.wfile.write(payload[start:end + 1])
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
@@ -450,13 +458,17 @@ def test_real_http_range_restart_and_full_response_fallback(tmp_path, monkeypatc
     monkeypatch.setattr(supjav_module, '_DIRECT_BLOCK_BYTES', 1024)
     monkeypatch.setattr(supjav_module, '_DIRECT_RETRY_BASE_DELAY', 0)
     monkeypatch.setattr(supjav_module.config, 'proxy_request_kwargs', lambda: {})
-    def create(token, workers):
-        job = crawler(tmp_path)
+    def create(token, workers, destination=tmp_path):
+        job = crawler(destination)
         del job.__dict__['_probe_direct_storage_identity']
         job._direct_url = f'http://127.0.0.1:{server.server_port}/video?token={token}'
         job._max_workers = workers
         return job
     try:
+        if workbench:
+            _exercise_workbench_resume(
+                tmp_path, monkeypatch, create, second_block, release_block, calls, call_lock, payload)
+            return
         first = create('first', 1)
         first._progress_callback = lambda done, *_: first._stop().request(StopReason.PAUSE) if done >= 1024 else None
         with pytest.raises(DownloadStopped):
@@ -474,11 +486,78 @@ def test_real_http_range_restart_and_full_response_fallback(tmp_path, monkeypatc
         else:
             assert data_calls and all(int(value[6:].split('-')[0]) >= 1024 for value in data_calls)
     finally:
+        release_block.set()
         session.close()
         server.shutdown()
         server.server_close()
         thread.join(3)
-    assert not thread.is_alive()
+        assert not thread.is_alive()
+
+
+def _exercise_workbench_resume(tmp_path, monkeypatch, create, second_block, release_block, calls, call_lock, payload):
+    from uav_downloader.core import config, task_queue
+    from uav_downloader.entrypoints.workbench import Workbench
+
+    watch_url = 'https://supjav.com/123.html'
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    monkeypatch.setattr(config, 'get_minimum_free_gb', lambda: 0)
+    jobs = []
+
+    def site(url, destination, **options):
+        job = create(str(len(jobs)), 1, destination)
+        job._url = url
+        job._source_subtitle_evidence = ()
+        job._m3u8url = None
+        job._stop()
+        jobs.append(job)
+        return job
+
+    monkeypatch.setattr(task_queue.M3U8Sites, 'CreateSite', site)
+    app = Workbench(tmp_path)
+
+    def act(action, job_id):
+        return app.execute('tasks.action', {'action': action, 'ids': [job_id]})[0]
+
+    def wait_for(state):
+        deadline = time.monotonic() + 8
+        row, = app.snapshot()['rows']
+        while row['state'] != state and time.monotonic() < deadline:
+            time.sleep(.02)
+            row, = app.snapshot()['rows']
+        assert row['state'] == state, row
+        return row
+
+    try:
+        accepted, = app.execute('tasks.add', {'urls': [watch_url]})
+        assert accepted['status'] == 'accepted'
+        job_id = app.snapshot()['rows'][0]['id']
+        assert act('start', job_id)['accepted']
+        assert second_block.wait(5), app.snapshot()
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and app.snapshot()['rows'][0]['progress'] <= 0:
+            time.sleep(.02)
+        assert app.snapshot()['rows'][0]['progress'] > 0
+        assert act('pause', job_id)['accepted']
+        release_block.set()
+        wait_for('已暫停')
+        assert app.execute('app.shutdown', {})['saved']
+        app = Workbench(tmp_path)
+        assert wait_for('已暫停')['id'] == job_id
+        with call_lock:
+            calls.clear()
+        assert act('resume', job_id)['accepted']
+        assert wait_for('已下載')['complete']
+        assert len(jobs) == 2
+        assert Path(jobs[-1]._get_video_savename()).read_bytes() == payload
+        with call_lock:
+            data_calls = [call for call in calls if call != 'bytes=0-0']
+        starts = [int(value.removeprefix('bytes=').split('-')[0]) for value in data_calls]
+        assert starts and all(start >= 1024 and start % 1024 == 0 for start in starts)
+    finally:
+        release_block.set()
+        if not app.closed:
+            assert app.execute('app.shutdown', {})['saved']
 
 
 def test_failed_unvalidated_output_recheck_keeps_partial_and_original_video(tmp_path, monkeypatch):

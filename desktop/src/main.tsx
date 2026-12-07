@@ -11,8 +11,12 @@ type Row = {
   id: string; url: string; title: string; state: string; action: string;
   progress: number; speed: string; eta: string; error: string; destination: string;
   complete: boolean; video: string; subtitle: string;
+  resume: string; scheduledAt: number; retryAt: number;
 };
-type Snapshot = { rows: Row[]; notices: string[]; paused: boolean };
+type Snapshot = { rows: Row[]; cursor: string | null; paused: boolean };
+type Update = { cursor: string; paused: boolean; notices: string[] } & (
+  { rows: Row[] } | { base: string; changes: Row[]; order?: string[] }
+);
 type Hello = { protocol: number; profile: string; destination: string };
 type ActionResult = { id: string; accepted: boolean; error?: string };
 type AddResult = { url: string; status: string; error?: string };
@@ -30,11 +34,37 @@ const outcomeLabels: Record<string, string> = {
   pending: "等待处理", succeeded: "成功", failed: "失败", paused: "已暂停", cancelled: "已取消",
   interrupted: "已中断", no_speech: "无可识别语音", not_requested: "未启用", satisfied: "已有字幕",
 };
+const resumeLabels: Record<string, string> = {
+  checking: "正在验证下载来源", needs_check: "继续前需验证部分文件", starting: "从头下载",
+  resuming: "正在复用已验证的部分", full_response: "来源返回完整文件，正在核对已有部分",
+  restart_required: "来源已有变化，需要重新下载",
+};
 const filters = [{ id: "all", name: "全部" }, { id: "pending", name: "待处理" }, { id: "complete", name: "已完成" }];
+const activeStates = new Set(["準備中", "下載中", "字幕準備中", "字幕模型準備中", "字幕辨識中", "字幕翻譯中"]);
+const refreshInterval = 500;
+const addStatus: Record<string, string> = {
+  accepted: "已添加", duplicate: "已有任务", unsupported: "链接暂不支持", failed: "添加失败",
+};
+const formatTime = (seconds: number) => new Date(seconds * 1000).toLocaleString("zh-CN", { hour12: false });
+
+function applyUpdate(current: Snapshot, value: Update): Snapshot | null {
+  if ("rows" in value) return { rows: value.rows, cursor: value.cursor, paused: value.paused };
+  if (current.cursor !== value.base) return null;
+  if (!value.changes.length && !value.order) {
+    return current.cursor === value.cursor ? current : { ...current, cursor: value.cursor, paused: value.paused };
+  }
+  const rows = new Map(current.rows.map(row => [row.id, row]));
+  for (const row of value.changes) rows.set(row.id, row);
+  const ordered = value.order ? value.order.map(id => rows.get(id)) : [...rows.values()];
+  if (ordered.some(row => !row)) return null;
+  return { rows: ordered as Row[], cursor: value.cursor, paused: value.paused };
+}
 
 function App() {
   const [hello, setHello] = useState<Hello | null>(null);
-  const [snapshot, setSnapshot] = useState<Snapshot>({ rows: [], notices: [], paused: false });
+  const [snapshot, setSnapshot] = useState<Snapshot>({ rows: [], cursor: null, paused: false });
+  const currentSnapshot = useRef(snapshot);
+  const refreshQueue = useRef<Promise<void>>(Promise.resolve());
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
@@ -48,7 +78,7 @@ function App() {
   const [closing, setClosing] = useState(false);
   const busy = mutating || closing;
   const [connecting, setConnecting] = useState(true);
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState(() => localStorage.getItem("uav-preview-page") === "settings");
   const [light, setLight] = useState(() => localStorage.getItem("uav-preview-theme") === "light");
   const scroll = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
@@ -72,18 +102,31 @@ function App() {
     getItemKey: index => rows[index].id, overscan: 9,
   });
 
-  async function refresh() {
-    const value = await request<Snapshot>("tasks.snapshot");
-    setSnapshot(current => JSON.stringify(current.rows) === JSON.stringify(value.rows)
-      && current.paused === value.paused ? current : value);
-    if (value.notices.length) setNotice(value.notices.join("\n"));
+  function refresh(full = false) {
+    const next = refreshQueue.current.catch(() => {}).then(async () => {
+      const current = currentSnapshot.current;
+      const value = await request<Update>("tasks.snapshot", { cursor: full ? null : current.cursor });
+      const notices = [...value.notices];
+      let cache = applyUpdate(current, value);
+      if (!cache) {
+        const replacement = await request<Update>("tasks.snapshot");
+        cache = applyUpdate(current, replacement);
+        notices.push(...replacement.notices);
+      }
+      if (!cache) throw new Error("无法对齐队列状态。请重新连接下载服务。");
+      currentSnapshot.current = cache;
+      setSnapshot(cache);
+      if (notices.length) setNotice(notices.join("\n"));
+    });
+    refreshQueue.current = next;
+    return next;
   }
 
   async function connect() {
     setConnecting(true);
     try {
-      const info = await request<Hello>("hello", { protocol: 1 });
-      await refresh();
+      const info = await request<Hello>("hello", { protocol: 2 });
+      await refresh(true);
       setError("");
       setHello(info);
     } catch (problem) {
@@ -94,6 +137,9 @@ function App() {
   }
 
   useEffect(() => { void connect(); }, []);
+  useEffect(() => {
+    localStorage.setItem("uav-preview-page", settings ? "settings" : "downloads");
+  }, [settings]);
   useEffect(() => {
     document.documentElement.dataset.theme = light ? "light" : "dark";
     document.documentElement.classList.toggle("dark", !light);
@@ -118,9 +164,9 @@ function App() {
           setError(String(problem));
         }
       }
-      if (!stopped) timer = setTimeout(tick, 900);
+      if (!stopped) timer = setTimeout(tick, refreshInterval);
     };
-    timer = setTimeout(tick, 900);
+    timer = setTimeout(tick, refreshInterval);
     return () => { stopped = true; clearTimeout(timer); };
   }, [hello, closing]);
   useEffect(() => {
@@ -219,8 +265,9 @@ function App() {
         {adding && <section className="composer" aria-label="添加链接">
           <label htmlFor="links">作品链接</label>
           <TextArea id="links" autoFocus rows={3} value={draft} onChange={event => setDraft(event.target.value)} placeholder="粘贴作品链接，每行一条" />
-          {!!addResult.length && <ul role="status" className="results">{addResult.filter(item => item.status !== "accepted").map(item =>
-            <li key={item.url}>{item.error || (item.status === "duplicate" ? "已有任务" : "链接暂不支持")} · {item.url}</li>)}</ul>}
+          {!!addResult.length && <ul role="status" className="results">{addResult.map(item =>
+            <li key={item.url} data-accepted={item.status === "accepted"}>{addStatus[item.status]} · {item.url}
+              {item.error && <div>{item.error}</div>}</li>)}</ul>}
           <div className="actions"><Button disabled={!draft.trim() || busy} onClick={() => add(false)}>存入待下载</Button>
             <Button className="primary" disabled={!draft.trim() || busy} onClick={() => add(true)}>开始下载</Button>
             <Button onClick={() => setAdding(false)}>关闭</Button></div>
@@ -264,7 +311,9 @@ function App() {
                 }}><strong>{row.title}</strong><span>{row.destination}</span></button>
                 <span className={row.error ? "task-error" : ""}>{statusLabels[row.state] || row.state}</span>
                 <div className="transfer">
-                  {row.progress >= 0 ? <><progress aria-label="任务进度" max={100} value={row.progress} /><span>{row.progress}% {row.speed}</span></> : <span>{row.speed || "—"}</span>}
+                  {row.progress >= 0 && <><progress aria-label="任务进度" max={100} value={row.progress} />
+                    <span>{row.progress}% <span className="speed">{row.speed}</span></span></>}
+                  {row.progress < 0 && activeStates.has(row.state) && <progress aria-label="正在处理" />}
                 </div>
                 <div className="row-actions">{row.action && <Button disabled={busy || !hello} onClick={() => act(row.action, [row.id])}>{actionNames[row.action]}</Button>}</div>
               </div>;
@@ -280,6 +329,9 @@ function App() {
         <dt>保存位置</dt><dd>{inspector.destination || "—"}</dd><dt>来源</dt><dd>{inspector.url}</dd>
         <dt>视频</dt><dd>{outcomeLabels[inspector.video] || inspector.video}</dd>
         <dt>字幕</dt><dd>{outcomeLabels[inspector.subtitle] || inspector.subtitle}</dd>
+        {resumeLabels[inspector.resume] && <><dt>续传</dt><dd>{resumeLabels[inspector.resume]}</dd></>}
+        {inspector.scheduledAt > 0 && <><dt>计划开始</dt><dd>{formatTime(inspector.scheduledAt)}</dd></>}
+        {inspector.retryAt > 0 && <><dt>下次重试</dt><dd>{formatTime(inspector.retryAt)}</dd></>}
         {inspector.eta && <><dt>预计剩余</dt><dd>{inspector.eta}</dd></>}
         {inspector.error && <><dt>错误详情</dt><dd className="task-error">{inspector.error}</dd></>}
       </dl>

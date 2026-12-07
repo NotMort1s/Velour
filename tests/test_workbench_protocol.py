@@ -6,7 +6,7 @@ import sys
 import time
 
 from uav_downloader.core import task_service
-from uav_downloader.entrypoints.workbench import Workbench
+from uav_downloader.entrypoints.workbench import PROTOCOL_VERSION, Workbench
 
 
 def test_workbench_isolated_round_trip(tmp_path):
@@ -27,7 +27,7 @@ def test_workbench_isolated_round_trip(tmp_path):
         )
         return [json.loads(line) for line in result.stdout.splitlines()]
 
-    hello = request(1, 'hello', protocol=1)
+    hello = request(1, 'hello', protocol=PROTOCOL_VERSION)
     add = request(2, 'tasks.add', urls=[url, 'https://example.invalid/'], start=False)
     invalid, connected, staged, replayed, closed = exchange(
         request(0, 'hello', protocol=9), hello, add, add, request(3, 'app.shutdown'))
@@ -103,4 +103,35 @@ def test_workbench_controls_admission_and_preserves_paused_jobs(tmp_path, monkey
     finally:
         for task in dispatched:
             task.stop.finish()
+        assert app.execute('app.shutdown', {})['saved']
+
+
+def test_workbench_delta_reports_updates_and_recovers_stale_cursors(tmp_path, monkeypatch):
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    app = Workbench(tmp_path)
+    url = 'https://supjav.com/123.html'
+    try:
+        empty = app.snapshot()
+        app.execute('tasks.add', {'urls': [url]})
+        added = app.snapshot(empty['cursor'])
+        row, = added['changes']
+        assert added['base'] == empty['cursor'] and added['order'] == [row['id']]
+        assert 'rows' not in added
+
+        stable = app.snapshot(added['cursor'])
+        assert stable['cursor'] == added['cursor'] and stable['changes'] == []
+        assert 'order' not in stable
+        app.service.manager._set_state(url, '已暫停', progress=43)
+        paused = app.snapshot(stable['cursor'])
+        assert [item['id'] for item in paused['changes']] == [row['id']]
+        assert paused['changes'][0]['progress'] == 43
+        assert 'order' not in paused
+        assert app.snapshot(empty['cursor'])['rows'] == paused['changes']
+
+        app.service.submit('remove', url).result(3)
+        removed = app.snapshot(paused['cursor'])
+        assert removed['order'] == [] and removed['changes'] == []
+        assert app.snapshot('previous-process:0')['rows'] == []
+    finally:
         assert app.execute('app.shutdown', {})['saved']

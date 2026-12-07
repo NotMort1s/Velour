@@ -4,10 +4,12 @@ import argparse
 import json
 import os
 from pathlib import Path
+from queue import Empty
 import sys
+from uuid import uuid4
 
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 
@@ -23,6 +25,11 @@ class Workbench:
         self.service = TaskService(config.queue_csv_path())
         self.service.ready.result()
         self.closed = False
+        self._session = uuid4().hex
+        self._revision = 0
+        self._items = {}
+        self._rows = {}
+        self._paused = False
 
     def execute(self, method, params):
         if method == 'hello':
@@ -33,7 +40,7 @@ class Workbench:
             return {'protocol': PROTOCOL_VERSION, 'version': VERSION,
                     'profile': str(self.root), 'destination': self.destination}
         if method == 'tasks.snapshot':
-            return self.snapshot()
+            return self.snapshot(params.get('cursor'))
         if method == 'tasks.add':
             return self.add(params)
         if method == 'tasks.action':
@@ -44,8 +51,7 @@ class Workbench:
             return {'saved': True}
         raise ValueError('无法处理此操作。')
 
-    def snapshot(self):
-        from queue import Empty
+    def snapshot(self, cursor=None):
         from uav_downloader.core.task_outcome import effective_outcome, is_completed_successfully
 
         manager = self.service.manager
@@ -56,17 +62,42 @@ class Workbench:
                     notices.append(source.get_nowait())
                 except Empty:
                     break
-        rows = []
+        previous = self._rows
+        base = f'{self._session}:{self._revision}'
+        items = {}
+        rows = {}
         for item in manager.snapshot_items():
+            job_id = item.job_id or item.url
+            items[job_id] = item
+            if item == self._items.get(job_id):
+                rows[job_id] = previous[job_id]
+                continue
             outcome = effective_outcome(item)
-            rows.append({
-                'id': item.job_id or item.url, 'url': item.url, 'title': item.name or item.url,
+            rows[job_id] = {
+                'id': job_id, 'url': item.url, 'title': item.name or item.url,
                 'state': item.state, 'action': item.action, 'progress': item.progress,
                 'speed': item.speed, 'eta': item.eta, 'error': item.error, 'destination': item.dest,
                 'complete': is_completed_successfully(item), 'video': outcome.video,
-                'subtitle': outcome.subtitle,
-            })
-        return {'rows': rows, 'notices': list(dict.fromkeys(notices)), 'paused': manager.dispatch_paused}
+                'subtitle': outcome.subtitle, 'resume': item.resume_hint,
+                'scheduledAt': item.not_before, 'retryAt': item.next_retry_at,
+            }
+        order = list(rows)
+        order_changed = order != list(previous)
+        changed = [row for job_id, row in rows.items() if row != previous.get(job_id)]
+        self._items = items
+        paused = manager.dispatch_paused
+        if changed or order_changed or paused != self._paused:
+            self._revision += 1
+        self._rows, self._paused = rows, paused
+
+        result = {'cursor': f'{self._session}:{self._revision}', 'paused': paused,
+                  'notices': list(dict.fromkeys(notices))}
+        if cursor != base:
+            return dict(result, rows=list(rows.values()))
+        result.update(base=base, changes=changed)
+        if order_changed:
+            result['order'] = order
+        return result
 
     def add(self, params):
         from uav_downloader.core.subscriptions import work_key
