@@ -12,6 +12,7 @@ import "./workbench.css";
 
 type Row = {
   id: string; url: string; title: string; state: string; action: string;
+  code?: string; updatedAt?: number;
   progress: number; speed: string; eta: string; error: string; destination: string;
   complete: boolean; video: string; subtitle: string;
   resume: string; scheduledAt: number; retryAt: number;
@@ -26,6 +27,7 @@ type Update = { cursor: string; paused: boolean; notices: string[] } & (
 type Hello = { protocol: number; profile: string; destination: string; theme?: Theme };
 type ActionResult = { id: string; accepted: boolean; error?: string };
 type AddResult = { url: string; status: string; error?: string };
+type TaskGroup = "pending" | "history" | "all";
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
 const actionNames: Record<string, string> = { start: "开始", pause: "暂停", resume: "继续", retry: "重试" };
@@ -45,7 +47,10 @@ const resumeLabels: Record<string, string> = {
   resuming: "正在复用已验证的部分", full_response: "来源返回完整文件，正在核对已有部分",
   restart_required: "来源已有变化，需要重新下载",
 };
-const filters = [{ id: "all", name: "全部" }, { id: "pending", name: "待处理" }, { id: "complete", name: "已完成" }];
+const taskGroups: { id: TaskGroup; name: string }[] = [
+  { id: "pending", name: "待处理" }, { id: "history", name: "下载历史" }, { id: "all", name: "全部" },
+];
+const hasHistory = (row: Row) => row.complete || row.hasVideo || row.video === "succeeded";
 const activeStates = new Set(["準備中", "下載中", "字幕準備中", "字幕模型準備中", "字幕辨識中", "字幕翻譯中"]);
 const refreshInterval = 500;
 const addStatus: Record<string, string> = {
@@ -74,7 +79,11 @@ function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [group, setGroup] = useState<TaskGroup>(() => {
+    const saved = localStorage.getItem("uav-preview-task-group");
+    return saved === "history" || saved === "all" ? saved : "pending";
+  });
+  const [subscriptionOnly, setSubscriptionOnly] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [detail, setDetail] = useState("");
   const [adding, setAdding] = useState(false);
@@ -109,12 +118,18 @@ function App() {
     detailTrigger.current?.focus();
   };
 
+  const groupViews = useMemo(() => ({
+    all: snapshot.rows,
+    pending: snapshot.rows.filter(row => !row.complete),
+    history: snapshot.rows.filter(hasHistory).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
+  }), [snapshot.rows]);
   const rows = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return snapshot.rows.filter(row =>
-      (filter === "all" || (filter === "complete") === row.complete) &&
-      (!term || row.title.toLowerCase().includes(term) || row.url.toLowerCase().includes(term)));
-  }, [snapshot.rows, filter, query]);
+    if (!term && !subscriptionOnly) return groupViews[group];
+    return groupViews[group].filter(row =>
+      (!subscriptionOnly || row.source === "subscription") &&
+      (!term || [row.title, row.url, row.code || ""].some(value => value.toLowerCase().includes(term))));
+  }, [groupViews, group, query, subscriptionOnly]);
   const visibleIds = useMemo(() => new Set(rows.map(row => row.id)), [rows]);
   const chosen = useMemo(() => rows.filter(row => selected.has(row.id)), [rows, selected]);
   const inspector = snapshot.rows.find(row => row.id === detail);
@@ -365,8 +380,13 @@ function App() {
         </section>}
         <div className="toolbar">
           <SearchInput aria-label="搜索任务" placeholder="搜索任务" value={query} onChange={event => changeScope(() => setQuery(event.target.value))} />
-          <div className="filters" aria-label="任务状态"><ListFilter size={16} />{filters.map(item =>
-            <Button key={item.id} aria-pressed={filter === item.id} onClick={() => changeScope(() => setFilter(item.id))}>{item.name}</Button>)}</div>
+          <div className="filters" role="group" aria-label="任务分组"><ListFilter size={16} />{taskGroups.map(item =>
+            <Button key={item.id} aria-pressed={group === item.id} onClick={() => changeScope(() => {
+              setGroup(item.id);
+              localStorage.setItem("uav-preview-task-group", item.id);
+            })}>{item.name} <span className="task-group-count">{groupViews[item.id].length}</span></Button>)}</div>
+          <Button aria-pressed={subscriptionOnly} className="task-source-filter"
+            onClick={() => changeScope(() => setSubscriptionOnly(!subscriptionOnly))}>仅订阅下载</Button>
           {snapshot.rows.length > 0 && <Button className="queue-action" disabled={busy || !hello}
             onClick={() => act(snapshot.paused ? "resume_dispatch" : "pause_all", [])}>
             {snapshot.paused ? "恢复队列调度" : "暂停整个队列"}</Button>}
@@ -381,12 +401,15 @@ function App() {
         <div className="list-header row-grid">
           <input type="checkbox" aria-label="选择当前筛选的全部任务" checked={allChecked} disabled={!rows.length}
             onChange={event => setSelected(event.target.checked ? new Set(visibleIds) : new Set())} />
-          <span>任务</span><span>状态</span><span>进度</span><span className="task-source">来源</span><span>操作</span>
+          <span>任务</span><span>状态</span><span>{group === "history" ? "最近更新" : "进度"}</span><span className="task-source">来源</span><span>操作</span>
         </div>
         <div className="table-scroll" ref={scroll}>
           {!rows.length ? <div className="empty"><Download size={29} />
-            <h2>{connecting ? "正在连接下载服务" : !hello ? "下载服务未就绪" : snapshot.rows.length ? "没有匹配的任务" : "下载队列为空"}</h2>
-            {hello && !snapshot.rows.length && <Button onClick={() => setAdding(true)}>添加第一个任务</Button>}
+            <h2>{connecting ? "正在连接下载服务" : !hello ? "下载服务未就绪"
+              : query.trim() || subscriptionOnly ? "没有匹配的任务"
+              : group === "history" ? "暂无下载历史" : group === "pending" ? "没有待处理的任务" : "下载队列为空"}</h2>
+            {hello && !snapshot.rows.length && group !== "history" && !query.trim() && !subscriptionOnly &&
+              <Button onClick={() => setAdding(true)}>添加第一个任务</Button>}
           </div> : <div className="virtual-table" style={{ height: virtual.getTotalSize() }}>
             {virtual.getVirtualItems().map(({ index, start }) => {
               const row = rows[index];
@@ -403,12 +426,13 @@ function App() {
                   detailTrigger.current = event.currentTarget;
                   setDetail(row.id);
                 }}><strong>{row.title}</strong><span>{row.destination}</span></button>
-                <span className={row.error ? "task-error" : ""}>{statusLabels[row.state] || row.state}</span>
-                <div className="transfer">
+                <span className={row.error ? "task-error" : ""}>{group === "history" && !row.complete && row.subtitle !== "not_requested"
+                  ? `字幕${outcomeLabels[row.subtitle] || row.subtitle}` : statusLabels[row.state] || row.state}</span>
+                {group === "history" ? <span className="history-date">{row.updatedAt ? formatTime(row.updatedAt) : "—"}</span> : <div className="transfer">
                   {row.progress >= 0 && <><progress aria-label="任务进度" max={100} value={row.progress} />
                     <span>{row.progress}% <span className="speed">{row.speed}</span></span></>}
                   {row.progress < 0 && activeStates.has(row.state) && <progress aria-label="正在处理" />}
-                </div>
+                </div>}
                 <span className="task-source">{row.source === "subscription" ? "订阅下载" : "—"}</span>
                 <div className="row-actions">{row.action && <Button disabled={busy || !hello} onClick={() => act(row.action, [row.id])}>{actionNames[row.action]}</Button>}</div>
               </div>;
@@ -434,6 +458,7 @@ function App() {
         {inspector.source === "subscription" && <><dt>追踪</dt><dd>订阅下载{inspector.creator && ` · ${inspector.creator}`}</dd></>}
         <dt>视频</dt><dd>{outcomeLabels[inspector.video] || inspector.video}</dd>
         <dt>字幕</dt><dd>{outcomeLabels[inspector.subtitle] || inspector.subtitle}</dd>
+        {!!inspector.updatedAt && <><dt>最近更新</dt><dd>{formatTime(inspector.updatedAt)}</dd></>}
         {resumeLabels[inspector.resume] && <><dt>续传</dt><dd>{resumeLabels[inspector.resume]}</dd></>}
         {inspector.scheduledAt > 0 && <><dt>计划开始</dt><dd>{formatTime(inspector.scheduledAt)}</dd></>}
         {inspector.retryAt > 0 && <><dt>下次重试</dt><dd>{formatTime(inspector.retryAt)}</dd></>}

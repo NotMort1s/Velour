@@ -135,7 +135,7 @@ class Workbench:
         raise ValueError('未知的发现页操作。')
 
     def snapshot(self, cursor=None):
-        from uav_downloader.apps.downloads import ACTIVE_STATES, QUEUED_STATES, SAVED_STATE
+        from uav_downloader.apps.downloads import ACTIVE_STATES, QUEUED_STATES, SAVED_STATE, video_code
         from uav_downloader.core.subscriptions import work_key
         from uav_downloader.core.task_outcome import effective_outcome, is_completed_successfully
 
@@ -159,8 +159,13 @@ class Workbench:
                 continue
             outcome = effective_outcome(item)
             read_only = (item.url, item.dest) in self.imported_history
+            try:
+                code = video_code(item.url, item.name)
+            except ValueError:
+                code = ''
             rows[job_id] = {
                 'id': job_id, 'url': item.url, 'title': item.name or item.url,
+                'code': code, 'updatedAt': item.updated_at,
                 'workKey': work_key(item.url), 'local': item.local,
                 'source': item.task_source, 'creator': item.creator_name,
                 'canCancel': item.can_cancel and not read_only, 'hasVideo': item.has_video, 'readOnly': read_only,

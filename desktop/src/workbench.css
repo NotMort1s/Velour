@@ -70,6 +70,9 @@ h2 { margin: 0; font-weight: 600; }
 .filters, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
 .filters svg { color: var(--muted); margin-inline-end: 3px; }
 .filters button[aria-pressed="true"] { background: var(--selection); }
+.task-group-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.history-date { color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.task-source-filter[aria-pressed="true"] { background: var(--selection); }
 .queue-action { margin-inline-start: auto; }
 .notice, .batch, .composer { margin: 0 26px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); white-space: pre-wrap; overflow-wrap: anywhere; }
 .notice, .batch { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
