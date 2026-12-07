@@ -15,7 +15,7 @@ GROUPS = {
                            'max_workers_per_video', 'slow_requeue_kbps', 'auto_retry_count', 'speed_limit_mbps'}),
     'connection': frozenset({'proxy_mode', 'proxy_url', 'browse_default_site'}),
     'subtitles': frozenset({'subtitle_mode', 'recognition_quality'}),
-    'appearance': frozenset({'theme'}),
+    'appearance': frozenset({'theme', 'lang'}),
     'notifications': frozenset({'notify_on_complete'}),
     'updates': frozenset({'disable_auto_update'}),
 }
@@ -52,6 +52,7 @@ class WorkbenchSettings:
         result['proxy_has_credentials'] = secret
         result['download_directory'] = self.app.destination
         result['theme'] = self.app.theme or 'dark'
+        result['lang'] = self.app.language
         result['browse_site_order'] = values['browse_site_order']
         return result
 
@@ -76,6 +77,11 @@ class WorkbenchSettings:
                 self.app.notify_on_complete = result['notify_on_complete']
             if 'theme' in values:
                 self.app.theme = result['theme']
+            if 'lang' in values:
+                from uav_downloader.i18n.locales import set_lang
+
+                self.app.language = result['lang']
+                set_lang(self.app.language)
             return self._public(result)
         if method == 'settings.system-proxy':
             value = self.service.submit('get_system_proxy').result()

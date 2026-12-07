@@ -19,7 +19,7 @@ class Workbench:
         from uav_downloader.core import config
         from uav_downloader.core.subscriptions import Subscriber
         from uav_downloader.core.task_service import TaskService
-        from uav_downloader.i18n.locales import set_lang
+        from uav_downloader.i18n.locales import LANGUAGES, set_lang
 
         self.root = root
         self.desktop_version = desktop_version
@@ -35,7 +35,9 @@ class Workbench:
         self.notify_on_complete = config.get_notify_on_complete()
         theme = config._load_prefs().get('theme')
         self.theme = theme if theme in ('dark', 'light', 'system') else None
-        set_lang('zh-Hans')
+        configured_lang = config.get_ui_lang()
+        self.language = configured_lang if configured_lang in dict(LANGUAGES) else 'zh-Hans'
+        set_lang(self.language)
         config.load_cf_overrides()
         self.queue = config.queue_csv_path()
         self.service = TaskService(self.queue, subscriber=Subscriber(self.queue))
@@ -57,7 +59,8 @@ class Workbench:
                 raise ValueError('界面与下载服务的协议版本不匹配。')
             self._tracking().begin()
             return {'protocol': PROTOCOL_VERSION, 'version': self.desktop_version,
-                    'profile': str(self.root), 'destination': self.destination, 'theme': self.theme}
+                    'profile': str(self.root), 'destination': self.destination, 'theme': self.theme,
+                    'lang': self.language}
         if method == 'tasks.snapshot':
             return self.snapshot(params.get('cursor'))
         if method == 'tasks.add':

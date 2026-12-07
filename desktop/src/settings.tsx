@@ -2,6 +2,7 @@ import { Button } from "@spacedrive/primitives";
 import { invoke } from "@tauri-apps/api/core";
 import { FolderOpen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { languageOf, languages, translator, type Language } from "./locale";
 
 export type Theme = "dark" | "light" | "system";
 type PrefValue = string | number | boolean | string[];
@@ -31,10 +32,12 @@ const updateLabels: Record<string, string> = {
   no_release: "目前没有发布可安装的 SpaceUI 更新。",
 };
 
-export function SettingsPanel({ active, connected, profilePath, theme, onTheme, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
+export function SettingsPanel({ active, connected, profilePath, theme, onTheme, language, onLanguage, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
   { active: boolean; connected: boolean; profilePath?: string; theme: Theme;
+    language: Language; onLanguage: (language: Language) => void;
     onTheme: (theme: Theme) => void; onDirty: (dirty: boolean) => void; resetSignal: number;
     onUpdate: (version: string) => void; onCloseError: string; reconnect: () => Promise<void> }) {
+  const t = translator(language);
   const [group, setGroup] = useState<Group>("download");
   const [prefs, setPrefs] = useState<Prefs>();
   const [draft, setDraft] = useState<Prefs>({});
@@ -168,7 +171,14 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
       const saved = await request<Prefs>("settings.save", { group, values });
       setPrefs(saved); setDraft({});
       if (group === "appearance") onTheme(saved.theme as Theme);
-    }, "设置已保存。");
+      if (Object.hasOwn(values, "lang")) {
+        const savedLanguage = languageOf(saved.lang);
+        onLanguage(savedLanguage);
+        setFeedback({ text: translator(savedLanguage)("设置已保存。") });
+      } else {
+        setFeedback({ text: t("设置已保存。") });
+      }
+    });
   }
 
   const value = (key: string) => draft[key] ?? prefs?.[key];
@@ -188,10 +198,10 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
   const updateOffer = update?.status === "available" || update?.status === "download_failed";
 
   return <main className="main preferences" hidden={!active}>
-    <header className="page-header"><div><h1>设置</h1><p>UAV Browser</p></div></header>
-    <nav aria-label="设置分组" className="tracking-tabs">
+    <header className="page-header"><div><h1>{t("设置")}</h1><p>UAV Browser</p></div></header>
+    <nav aria-label={t("设置分组")} className="tracking-tabs">
       {groups.map(([id, title]) => <Button key={id} aria-current={group === id ? "page" : undefined}
-        disabled={busy} onClick={() => change(id)}>{title}</Button>)}
+        disabled={busy} onClick={() => change(id)}>{t(title)}</Button>)}
     </nav>
     {(onCloseError || feedback) && <div className={`notice ${onCloseError || feedback?.error ? "danger" : ""}`}
       role={onCloseError || feedback?.error ? "alert" : "status"}>
@@ -237,8 +247,9 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
               {selectField("recognition_quality", "识别质量", [["auto", "自动"], ["quality", "优先质量"], ["balanced", "平衡"], ["fast", "优先速度"]])}
             </>}
             {group === "appearance" && <>
-              {selectField("theme", "主题", [["dark", "深色"], ["light", "浅色"], ["system", "跟随系统"]])}
-              <label className="settings-field">预览数据目录<code>{profilePath}</code></label>
+              {selectField("theme", t("主题"), [["dark", t("深色")], ["light", t("浅色")], ["system", t("跟随系统")]])}
+              {selectField("lang", t("界面语言"), languages.map(([code, label]) => [code, label]))}
+              <label className="settings-field">{t("预览数据目录")}<code>{profilePath}</code></label>
             </>}
             {group === "notifications" && toggle("notify_on_complete", "下载完成时在应用内提示")}
             {group === "updates" && toggle("disable_auto_update", "禁用启动时自动检查更新和提示")}
@@ -247,8 +258,8 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
             <Button type="button" disabled={!Object.keys(draft).length || disabled} onClick={() => {
               if ("theme" in draft) onTheme(prefs.theme as Theme);
               setDraft({});
-            }}>还原本组修改</Button>
-            <Button className="primary" type="submit" disabled={!Object.keys(draft).length || disabled}>保存本组设置</Button>
+            }}>{t("还原本组修改")}</Button>
+            <Button className="primary" type="submit" disabled={!Object.keys(draft).length || disabled}>{t("保存本组设置")}</Button>
           </footer>
         </form>
         {group === "connection" && site && <form className="settings-form" onSubmit={event => {
