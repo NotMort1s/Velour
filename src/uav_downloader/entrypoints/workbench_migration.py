@@ -59,7 +59,8 @@ def _count_tasks(queue):
     return len(urls)
 
 
-def prepare_legacy_profile(source_queue, legacy_data, destination, *, include_credentials=False):
+def prepare_legacy_profile(source_queue, legacy_data, destination, *,
+                           include_credentials=False, hold_startup=False):
     """Validate a copy and publish it only after preparation succeeds."""
     source_queue = Path(source_queue).absolute()
     legacy_data = Path(legacy_data).absolute()
@@ -96,17 +97,23 @@ def prepare_legacy_profile(source_queue, legacy_data, destination, *, include_cr
         task_count = _count_tasks(staged_data / queue_name)
         preferences = staged_data / 'ui_prefs.json'
         settings_copied = preferences.exists()
+        prefs = {}
         if settings_copied:
             prefs = json.loads(preferences.read_text(encoding='utf-8'))
             if not isinstance(prefs, (str, dict)):
                 raise ValueError('旧版 Browser 设置格式无效。')
-            if isinstance(prefs, dict) and not include_credentials:
-                proxy = prefs.get('proxy_url')
-                if isinstance(proxy, str) and urlsplit(proxy).username is not None:
-                    prefs.pop('proxy_url')
-                    if prefs.get('proxy_mode') == 'manual':
-                        prefs['proxy_mode'] = 'direct'
-                    preferences.write_text(json.dumps(prefs, ensure_ascii=False), encoding='utf-8')
+        if isinstance(prefs, str):
+            prefs = {'theme': prefs}
+        if not include_credentials:
+            proxy = prefs.get('proxy_url')
+            if isinstance(proxy, str) and urlsplit(proxy).username is not None:
+                prefs.pop('proxy_url')
+                if prefs.get('proxy_mode') == 'manual':
+                    prefs['proxy_mode'] = 'direct'
+        if hold_startup:
+            prefs.update(subscription_check_on_startup=False, disable_auto_update=True)
+        if settings_copied or hold_startup:
+            preferences.write_text(json.dumps(prefs, ensure_ascii=False), encoding='utf-8')
 
         if stamps[old_database]:
             if stamps[database_files[2]]:

@@ -15,7 +15,8 @@ def test_migration_copies_the_selected_queue_and_committed_subscription_wal(tmp_
     legacy.mkdir()
     queue = legacy / 'old-queue.csv'
     queue.write_text('網址,名稱\nhttps://supjav.com/123.html,示例\n', encoding='utf-8')
-    prefs = {'theme': 'light', 'proxy_mode': 'manual', 'proxy_url': 'http://user:secret@localhost:80'}
+    prefs = {'theme': 'light', 'proxy_mode': 'manual', 'proxy_url': 'http://user:secret@localhost:80',
+             'subscription_check_on_startup': True}
     (legacy / 'ui_prefs.json').write_text(json.dumps(prefs), encoding='utf-8')
     (legacy / 'translation_api.json').write_text('{"key":"secret"}', encoding='utf-8')
     old_scope = Subscriber(queue).database.parent.name
@@ -30,14 +31,15 @@ def test_migration_copies_the_selected_queue_and_committed_subscription_wal(tmp_
         connection.execute('INSERT INTO fixture VALUES (?)', (key,))
         connection.commit()
         before = {file: file.read_bytes() for file in legacy.rglob('*') if file.is_file()}
-        result = prepare_legacy_profile(queue, legacy, destination)
+        result = prepare_legacy_profile(queue, legacy, destination, hold_startup=True)
         assert {file: file.read_bytes() for file in legacy.rglob('*') if file.is_file()} == before
     assert result == {'tasks': 1, 'subscriptions': True, 'settings': True, 'profile': str(destination)}
     data = destination / 'Roaming' / PRODUCT_NAME
     new_queue = data / 'download_queue.csv'
     assert new_queue.read_bytes() == queue.read_bytes()
     assert json.loads((data / 'ui_prefs.json').read_text(encoding='utf-8')) == {
-        'theme': 'light', 'proxy_mode': 'direct'}
+        'theme': 'light', 'proxy_mode': 'direct', 'subscription_check_on_startup': False,
+        'disable_auto_update': True}
     assert not (data / 'translation_api.json').exists()
     new_scope = Subscriber(new_queue).database.parent.name
     assert old_scope != new_scope

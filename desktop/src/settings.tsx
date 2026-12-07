@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 export type Theme = "dark" | "light" | "system";
 type PrefValue = string | number | boolean | string[];
 type Prefs = Record<string, PrefValue>;
-type Group = "download" | "connection" | "subtitles" | "appearance" | "notifications" | "updates";
+type Group = "download" | "connection" | "subtitles" | "appearance" | "notifications" | "updates" | "migration";
 type Profile = { provider: string; base_url: string; model: string; key_source: string };
 type Site = { host: string; ua: string; has_cookie: boolean; available: string[] };
 type Update = { status: string; version: string; latest?: string; automatic?: boolean };
@@ -15,7 +15,7 @@ type Feedback = { text: string; error?: boolean };
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
 const groups: [Group, string][] = [
   ["download", "下载"], ["connection", "连接"], ["subtitles", "字幕"],
-  ["appearance", "外观"], ["notifications", "通知"], ["updates", "更新"],
+  ["appearance", "外观"], ["notifications", "通知"], ["updates", "更新"], ["migration", "数据迁移"],
 ];
 const choices = (values: [string, string][]) => values.map(([value, label]) => <option key={value} value={value}>{label}</option>);
 const providers: [string, string][] = [
@@ -188,7 +188,8 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
       {!onCloseError && feedback?.error && !prefs && <Button onClick={() => void load()}>重试读取</Button>}
     </div>}
     <div className="settings-scroll">
-      {!prefs ? <p>{connected ? "正在读取设置…" : "正在等待下载服务…"}</p> : <>
+      {group === "migration" ? <MigrationPanel profilePath={profilePath} /> :
+      !prefs ? <p>{connected ? "正在读取设置…" : "正在等待下载服务…"}</p> : <>
         <form className="settings-form" onSubmit={event => { event.preventDefault(); save(); }}>
           <fieldset disabled={disabled} className="settings-grid">
             {group === "download" && <>
@@ -310,4 +311,82 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
       </>}
     </div>
   </main>;
+}
+
+type MigrationStatus = {
+  current: "original" | "migrated"; next: "original" | "migrated";
+  managed: boolean; ready: boolean; source?: string;
+};
+type MigrationReport = { tasks: number; subscriptions: boolean; settings: boolean };
+const workspaceNames = { original: "原预览配置", migrated: "旧版迁移副本" };
+
+function MigrationPanel({ profilePath }: { profilePath?: string }) {
+  const [status, setStatus] = useState<MigrationStatus>();
+  const [queue, setQueue] = useState("");
+  const [credentials, setCredentials] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [report, setReport] = useState<MigrationReport>();
+  const [error, setError] = useState("");
+
+  async function run(label: string, work: () => Promise<void>) {
+    setBusy(label);
+    setError("");
+    try { await work(); }
+    catch (problem) { setError(String(problem)); }
+    finally { setBusy(""); }
+  }
+
+  async function load() {
+    const result = await invoke<MigrationStatus>("migration_status");
+    setStatus(result);
+    setQueue(previous => previous || result.source || "");
+  }
+  useEffect(() => { void run("正在读取迁移状态…", load); }, []);
+
+  return <section className="settings-form" aria-label="旧版 Browser 数据迁移">
+    <h2>旧版 Browser 数据迁移</h2>
+    {busy && <p role="status">{busy}</p>}
+    {error && <p className="notice danger" role="alert">{error}</p>}
+    {!status && !!error && <Button onClick={() => void run("正在读取迁移状态…", load)}>重试</Button>}
+    {status && <>
+      <dl className="migration-status">
+        <div><dt>当前使用</dt><dd>{workspaceNames[status.current]}</dd></div>
+        <div><dt>下次启动</dt><dd>{workspaceNames[status.next]}</dd></div>
+      </dl>
+      {profilePath && <p className="settings-note"><code>{profilePath}</code></p>}
+      {!status.managed ? <p>此窗口从指定的数据目录启动。请从默认入口重新打开以切换配置。</p>
+        : status.ready ? <>
+          {report && <p role="status">复制完成。共 {report.tasks} 条任务记录{report.subscriptions ? "，已复制订阅数据" : ""}{report.settings ? "，已复制设置" : ""}。</p>}
+          <p className="settings-note">两个配置分别保存。切换后请关闭并重新打开预览。迁移副本首次使用时已关闭启动时订阅检查和更新检查，可在各自的设置页重新开启。</p>
+          <div className="actions">
+            <Button disabled={!!busy || status.next === "migrated"} onClick={() => void run("正在保存启动选择…", async () =>
+              setStatus(await invoke<MigrationStatus>("migration_select", { migrated: true }))
+            )}>下次启动使用迁移副本</Button>
+            <Button disabled={!!busy || status.next === "original"} onClick={() => void run("正在保存启动选择…", async () =>
+              setStatus(await invoke<MigrationStatus>("migration_select", { migrated: false }))
+            )}>下次启动使用原预览配置</Button>
+          </div>
+        </> : <form className="migration-form" onSubmit={event => {
+          event.preventDefault();
+          void run("正在复制并校验旧版数据…", async () => {
+            setReport(await invoke<MigrationReport>("migration_prepare", { queue: queue.trim(), includeCredentials: credentials }));
+            await load();
+          });
+        }}>
+          <p className="settings-note">先关闭旧版 Browser。将下载记录、对应的订阅数据和旧版设置复制为独立副本，视频文件留在原目录。</p>
+          <div className="settings-directory">
+            <label className="settings-field">旧版下载记录 CSV
+              <input value={queue} disabled={!!busy} onChange={event => setQueue(event.target.value)} required />
+            </label>
+            <Button type="button" disabled={!!busy} onClick={() => void run("正在打开文件选择器…", async () => {
+              const path = await invoke<string | null>("choose_migration_queue");
+              if (path) setQueue(path);
+            })}><FolderOpen size={16} /> 选择 CSV</Button>
+          </div>
+          <label className="settings-toggle"><input type="checkbox" checked={credentials} disabled={!!busy}
+            onChange={event => setCredentials(event.target.checked)} />同时复制站点、代理和翻译凭据</label>
+          <div className="actions"><Button className="primary" type="submit" disabled={!!busy || !queue.trim()}>创建迁移副本</Button></div>
+        </form>}
+    </>}
+  </section>;
 }

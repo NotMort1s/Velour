@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{Emitter, Manager};
+mod migration;
 
 #[derive(Default)]
 struct Core {
@@ -18,7 +19,11 @@ struct Core {
     closing: AtomicBool,
 }
 
-struct PreviewProfile(Option<PathBuf>);
+fn core_executable() -> Result<PathBuf, String> {
+    let mut executable = std::env::current_exe().map_err(|err| err.to_string())?;
+    executable.set_file_name("uav-workbench-core.exe");
+    Ok(executable)
+}
 
 struct Worker {
     child: Child,
@@ -32,14 +37,12 @@ struct Worker {
 
 impl Worker {
     fn launch(profile: &Path) -> Result<Self, String> {
-        let mut executable = std::env::current_exe().map_err(|err| err.to_string())?;
-        executable.set_file_name("uav-workbench-core.exe");
         let errlog = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(profile.join("service.log"))
             .map_err(|err| err.to_string())?;
-        let mut child = Command::new(executable)
+        let mut child = Command::new(core_executable()?)
             .arg("--profile")
             .arg(profile)
             .current_dir(profile)
@@ -146,16 +149,10 @@ fn communicate(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Va
         if method != "hello" {
             return Err("下载服务尚未连接。".into());
         }
-        let selected = app.state::<PreviewProfile>();
-        let profile = match &selected.0 {
-            Some(path) if path.join(".uav-migrated-profile").is_file() => {
-                std::path::absolute(path).map_err(|err| err.to_string())?
-            }
-            Some(_) => return Err("找不到已迁移的预览数据目录。".into()),
-            None => app.path().app_local_data_dir().map_err(|err| err.to_string())?,
-        };
-        std::fs::create_dir_all(&profile).map_err(|err| err.to_string())?;
-        *worker = Some(Worker::launch(&profile)?);
+        let profiles = app.state::<migration::Profiles>();
+        let profile = profiles.launch_path()?;
+        std::fs::create_dir_all(profile).map_err(|err| err.to_string())?;
+        *worker = Some(Worker::launch(profile)?);
     }
     worker.as_mut().expect("worker is initialized").request(method, params)
 }
@@ -181,24 +178,33 @@ async fn core_request(app: tauri::AppHandle, method: String, params: Value) -> R
 
 #[tauri::command]
 async fn choose_download_folder(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    pick_path(window, true).await
+}
+
+#[tauri::command]
+async fn choose_migration_queue(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    pick_path(window, false).await
+}
+
+async fn pick_path(window: tauri::WebviewWindow, folder: bool) -> Result<Option<String>, String> {
     let owner = window.hwnd().map_err(|err| err.to_string())?.0 as isize;
     let (send, mut receive) = tauri::async_runtime::channel(1);
     window.run_on_main_thread(move || {
-        let _ = send.try_send(show_folder_picker(owner));
+        let _ = send.try_send(show_picker(owner, folder));
     }).map_err(|err| err.to_string())?;
-    receive.recv().await.ok_or("目录选择器已关闭。")?
-        .map_err(|err| format!("无法打开 Windows 目录选择器（{}）。", err.code()))
+    receive.recv().await.ok_or("选择器已关闭。")?
+        .map_err(|err| format!("无法打开 Windows 选择器（{}）。", err.code()))
 }
 
-fn show_folder_picker(owner: isize) -> windows::core::Result<Option<String>> {
+fn show_picker(owner: isize, folder: bool) -> windows::core::Result<Option<String>> {
     use windows::{
         core::{w, HRESULT},
         Win32::{
             Foundation::HWND,
             System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER},
             UI::Shell::{
-                FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
-                FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+                Common::COMDLG_FILTERSPEC, FileOpenDialog, IFileOpenDialog, FOS_FILEMUSTEXIST,
+                FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
             },
         },
     };
@@ -206,8 +212,12 @@ fn show_folder_picker(owner: isize) -> windows::core::Result<Option<String>> {
     // The Tauri window thread already owns the STA and remains alive until the dialog closes.
     unsafe {
         let picker: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        picker.SetOptions(picker.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
-        picker.SetTitle(w!("选择下载目录"))?;
+        let kind = if folder { FOS_PICKFOLDERS } else { FOS_FILEMUSTEXIST };
+        picker.SetOptions(picker.GetOptions()? | kind | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
+        picker.SetTitle(if folder { w!("选择下载目录") } else { w!("选择旧版下载记录") })?;
+        if !folder {
+            picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Browser 下载记录"), pszSpec: w!("*.csv") }])?;
+        }
         match picker.Show(Some(HWND(owner as *mut _))) {
             Err(err) if err.code() == CANCELLED => return Ok(None),
             result => result?,
@@ -246,14 +256,20 @@ fn request_close(app: tauri::AppHandle) {
 fn main() {
     let mut args = std::env::args_os().skip(1);
     let selected = if args.next().as_deref() == Some(std::ffi::OsStr::new("--preview-profile")) {
-        Some(args.next().map(PathBuf::from).unwrap_or_default())
+        Some(args.next().and_then(|path| std::path::absolute(path).ok()).unwrap_or_default())
     } else {
         None
     };
     tauri::Builder::default()
         .manage(Core::default())
-        .manage(PreviewProfile(selected))
-        .invoke_handler(tauri::generate_handler![core_request, choose_download_folder])
+        .setup(move |app| {
+            app.manage(migration::Profiles::new(app.path().app_local_data_dir()?, selected));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            core_request, choose_download_folder, choose_migration_queue,
+            migration::migration_status, migration::migration_prepare, migration::migration_select,
+        ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();

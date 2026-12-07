@@ -338,18 +338,29 @@ def main():
     parser.add_argument('--prepare-legacy-profile', type=Path, metavar='QUEUE_CSV')
     parser.add_argument('--legacy-data', type=Path)
     parser.add_argument('--include-credentials', action='store_true')
+    parser.add_argument('--hold-startup', action='store_true')
+    parser.add_argument('--migration-report', action='store_true')
     options = parser.parse_args()
     if options.prepare_legacy_profile:
         from uav_downloader.core.paths import product_data_dir
         from uav_downloader.entrypoints.workbench_migration import prepare_legacy_profile
 
-        result = prepare_legacy_profile(
-            options.prepare_legacy_profile,
-            options.legacy_data or product_data_dir(migrate=False),
-            options.profile, include_credentials=options.include_credentials)
+        try:
+            result = prepare_legacy_profile(
+                options.prepare_legacy_profile,
+                options.legacy_data or product_data_dir(migrate=False),
+                options.profile, include_credentials=options.include_credentials,
+                hold_startup=options.hold_startup)
+        except Exception as error:
+            if not options.migration_report:
+                raise
+            message = (str(error) if type(error) is ValueError else
+                       '无法读取或保存迁移数据。请确认已关闭旧版 Browser，并检查文件与目录权限。')
+            print(json.dumps({'error': message}, ensure_ascii=True))
+            raise SystemExit(1) from None
         print(json.dumps(result, ensure_ascii=True))
         return
-    if options.legacy_data or options.include_credentials:
+    if options.legacy_data or options.include_credentials or options.hold_startup or options.migration_report:
         parser.error('legacy options require --prepare-legacy-profile')
     root = options.profile.resolve()
     root.mkdir(parents=True, exist_ok=True)
