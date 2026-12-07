@@ -17,7 +17,7 @@ type Row = {
   resume: string; scheduledAt: number; retryAt: number;
   workKey: string; local: boolean; queued: boolean;
   source: string; creator: string;
-  canCancel: boolean; hasVideo: boolean;
+  canCancel: boolean; hasVideo: boolean; readOnly?: boolean;
 };
 type Snapshot = { rows: Row[]; cursor: string | null; paused: boolean };
 type Update = { cursor: string; paused: boolean; notices: string[] } & (
@@ -423,13 +423,14 @@ function App() {
       <div className="actions">
         <Button disabled={busy || !hello} onClick={() => taskProduct("folder", inspector)}>打开保存目录</Button>
         {inspector.hasVideo && <Button disabled={busy || !hello} onClick={() => taskProduct("watch", inspector)}>打开视频</Button>}
-        {inspector.hasVideo && ["failed", "cancelled", "interrupted", "paused"].includes(inspector.subtitle) &&
+        {inspector.hasVideo && !inspector.readOnly && ["failed", "cancelled", "interrupted", "paused"].includes(inspector.subtitle) &&
           <Button disabled={busy || !hello} onClick={() => taskProduct("subtitles", inspector)}>继续处理字幕</Button>}
         {inspector.canCancel ? <Button disabled={busy || !hello} onClick={() => confirmTaskAction("cancel", [inspector.id])}>取消任务</Button>
           : !inspector.queued && <Button disabled={busy || !hello} onClick={() => confirmTaskAction("remove", [inspector.id])}>移除记录</Button>}
       </div>
       <dl><dt>状态</dt><dd>{statusLabels[inspector.state] || inspector.state}</dd>
         <dt>保存位置</dt><dd>{inspector.destination || "—"}</dd><dt>来源</dt><dd>{inspector.url}</dd>
+        {inspector.readOnly && <><dt>迁移</dt><dd>旧版成品保留在原目录，可只读查看。</dd></>}
         {inspector.source === "subscription" && <><dt>追踪</dt><dd>订阅下载{inspector.creator && ` · ${inspector.creator}`}</dd></>}
         <dt>视频</dt><dd>{outcomeLabels[inspector.video] || inspector.video}</dd>
         <dt>字幕</dt><dd>{outcomeLabels[inspector.subtitle] || inspector.subtitle}</dd>

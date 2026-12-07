@@ -23,6 +23,13 @@ class Workbench:
 
         self.root = root
         self.desktop_version = desktop_version
+        profile_marker = root / '.uav-migrated-profile'
+        self.imported_history = set()
+        if profile_marker.is_file() and profile_marker.read_text(encoding='ascii').strip() == '2':
+            from uav_downloader.entrypoints.workbench_migration import HISTORY_MAP
+
+            self.imported_history = {tuple(item) for item in json.loads(
+                (root / HISTORY_MAP).read_text(encoding='utf-8'))}
         configured = config.get_download_directory()
         self.destination = configured if configured and Path(configured).is_absolute() else str(root / 'Downloads')
         self.notify_on_complete = config.get_notify_on_complete()
@@ -151,14 +158,15 @@ class Workbench:
                 rows[job_id] = previous[job_id]
                 continue
             outcome = effective_outcome(item)
+            read_only = (item.url, item.dest) in self.imported_history
             rows[job_id] = {
                 'id': job_id, 'url': item.url, 'title': item.name or item.url,
                 'workKey': work_key(item.url), 'local': item.local,
                 'source': item.task_source, 'creator': item.creator_name,
-                'canCancel': item.can_cancel, 'hasVideo': item.has_video,
-                'queued': item.state in ACTIVE_STATES | QUEUED_STATES | {SAVED_STATE, '已暫停'}
+                'canCancel': item.can_cancel and not read_only, 'hasVideo': item.has_video, 'readOnly': read_only,
+                'queued': not read_only and item.state in ACTIVE_STATES | QUEUED_STATES | {SAVED_STATE, '已暫停'}
                 and item.state not in {'取消中', '停止中'},
-                'state': item.state, 'action': item.action, 'progress': item.progress,
+                'state': item.state, 'action': '' if read_only else item.action, 'progress': item.progress,
                 'speed': item.speed, 'eta': item.eta, 'error': item.error, 'destination': item.dest,
                 'complete': is_completed_successfully(item), 'video': outcome.video,
                 'subtitle': outcome.subtitle, 'resume': item.resume_hint,
@@ -234,7 +242,9 @@ class Workbench:
             raise ValueError('请选择要操作的任务。')
         rows = {item.job_id or item.url: item for item in self.service.manager.snapshot_items()}
         if action == 'cancel':
-            urls = [rows[key].url for key in dict.fromkeys(ids) if key in rows and rows[key].can_cancel]
+            urls = [rows[key].url for key in dict.fromkeys(ids)
+                    if key in rows and rows[key].can_cancel
+                    and (rows[key].url, rows[key].dest) not in self.imported_history]
             count = self.service.submit('cancel_many', urls).result()
             return {'count': count}
         if action == 'remove':
@@ -250,6 +260,9 @@ class Workbench:
         result = []
         for task_id in dict.fromkeys(ids):
             item = rows.get(task_id)
+            if item and (item.url, item.dest) in self.imported_history:
+                result.append({'id': task_id, 'accepted': False, 'error': '迁移副本中的旧版成品为只读。'})
+                continue
             if item is None or item.action != action:
                 result.append({'id': task_id, 'accepted': False, 'error': '任务状态已变化。'})
                 continue
@@ -284,6 +297,8 @@ class Workbench:
         if not trusted:
             raise ValueError('找不到可验证的视频文件。请检查任务的保存目录。')
         if action == 'subtitles':
+            if (row.url, row.dest) in self.imported_history:
+                raise ValueError('迁移副本中的旧版成品为只读。')
             self.service.submit('product_subtitles', row.job_id, '').result()
         else:
             os.startfile(path)

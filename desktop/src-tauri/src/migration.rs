@@ -33,6 +33,8 @@ impl Profiles {
     }
 
     fn status(&self) -> Value {
+        let report = fs::read(self.migrated.join("migration-report.json")).ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
         json!({
             "current": if self.current == self.original { "original" } else { "migrated" },
             "next": if self.original.join(STARTUP_MARKER).is_file() && self.migrated.join(PROFILE_MARKER).is_file() {
@@ -40,6 +42,7 @@ impl Profiles {
             } else { "original" },
             "ready": self.migrated.join(PROFILE_MARKER).is_file(),
             "managed": !self.explicit,
+            "report": report,
             "source": std::env::var_os("APPDATA").map(|root| PathBuf::from(root).join("UAV Downloader").join("download_queue.csv")),
         })
     }

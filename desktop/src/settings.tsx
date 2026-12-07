@@ -337,9 +337,10 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
 
 type MigrationStatus = {
   current: "original" | "migrated"; next: "original" | "migrated";
-  managed: boolean; ready: boolean; source?: string;
+  managed: boolean; ready: boolean; source?: string; report?: MigrationReport;
 };
-type MigrationReport = { tasks: number; subscriptions: boolean; settings: boolean };
+type MigrationReport = { tasks: number; subscriptions: boolean; settings: boolean;
+  authors: number; works: number; drafts: number; resumeTasks: number; missingPaths: number };
 const workspaceNames = { original: "原预览配置", migrated: "旧版迁移副本" };
 
 function MigrationPanel({ profilePath }: { profilePath?: string }) {
@@ -347,7 +348,6 @@ function MigrationPanel({ profilePath }: { profilePath?: string }) {
   const [queue, setQueue] = useState("");
   const [credentials, setCredentials] = useState(false);
   const [busy, setBusy] = useState("");
-  const [report, setReport] = useState<MigrationReport>();
   const [error, setError] = useState("");
 
   async function run(label: string, work: () => Promise<void>) {
@@ -364,6 +364,7 @@ function MigrationPanel({ profilePath }: { profilePath?: string }) {
     setQueue(previous => previous || result.source || "");
   }
   useEffect(() => { void run("正在读取迁移状态…", load); }, []);
+  const report = status?.report;
 
   return <section className="settings-form" aria-label="旧版 Browser 数据迁移">
     <h2>旧版 Browser 数据迁移</h2>
@@ -378,7 +379,9 @@ function MigrationPanel({ profilePath }: { profilePath?: string }) {
       {profilePath && <p className="settings-note"><code>{profilePath}</code></p>}
       {!status.managed ? <p>此窗口从指定的数据目录启动。请从默认入口重新打开以切换配置。</p>
         : status.ready ? <>
-          {report && <p role="status">复制完成。共 {report.tasks} 条任务记录{report.subscriptions ? "，已复制订阅数据" : ""}{report.settings ? "，已复制设置" : ""}。</p>}
+          {report && <p role="status">复制完成。共 {report.tasks} 条任务记录、{report.drafts} 条发现草稿、{report.resumeTasks} 项任务的续传缓存。
+            {report.subscriptions && `订阅库含 ${report.authors} 位作者和 ${report.works} 条作品记录。`}</p>}
+          {!!report?.missingPaths && <p className="settings-note">{report.missingPaths} 个旧版下载目录无法访问，相关任务将使用新目录。</p>}
           <p className="settings-note">两个配置分别保存。切换后请关闭并重新打开预览。迁移副本首次使用时已关闭启动时订阅检查和更新检查，可在各自的设置页重新开启。</p>
           <div className="actions">
             <Button disabled={!!busy || status.next === "migrated"} onClick={() => void run("正在保存启动选择…", async () =>
@@ -391,11 +394,11 @@ function MigrationPanel({ profilePath }: { profilePath?: string }) {
         </> : <form className="migration-form" onSubmit={event => {
           event.preventDefault();
           void run("正在复制并校验旧版数据…", async () => {
-            setReport(await invoke<MigrationReport>("migration_prepare", { queue: queue.trim(), includeCredentials: credentials }));
+            await invoke<MigrationReport>("migration_prepare", { queue: queue.trim(), includeCredentials: credentials });
             await load();
           });
         }}>
-          <p className="settings-note">先关闭旧版 Browser。将下载记录、对应的订阅数据和旧版设置复制为独立副本，视频文件留在原目录。</p>
+          <p className="settings-note">先关闭旧版 Browser。迁移会复制下载记录、发现草稿、订阅数据和可识别的续传缓存。未完成任务使用独立下载目录，旧版成品保留在原目录供查看。</p>
           <div className="settings-directory">
             <label className="settings-field">旧版下载记录 CSV
               <input value={queue} disabled={!!busy} onChange={event => setQueue(event.target.value)} required />
