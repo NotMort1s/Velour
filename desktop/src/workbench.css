@@ -326,6 +326,12 @@ h2 { margin: 0; font-weight: 600; }
   background: var(--panel);
 }
 .tracking-tools label, .tracking-settings label { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
+.tracking-settings label:has(> input[type="checkbox"]) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+}
+.tracking-settings label > input[type="checkbox"] { margin-top: 2px; }
 .tracking-review h2 { margin: 16px 0 8px; }
 @media (max-width: 720px) {
   .tracking-tabs, .tracking-scroll { padding-inline: 12px; }

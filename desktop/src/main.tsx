@@ -323,7 +323,7 @@ function App() {
         <Button className="nav-button" aria-current={discovering ? "page" : undefined} onClick={() => navigate("discovery")}><Compass size={17} /> <span>{t("发现")}</span></Button>
         <Button className="nav-button" aria-current={page === "downloads" ? "page" : undefined} onClick={() => navigate("downloads")}><Download size={17} /> <span>{t("下载")}</span></Button>
         <Button className="nav-button" aria-current={tracking ? "page" : undefined} onClick={() => navigate("tracking")}>
-          <Radio size={17} /> <span>{t("追踪")}</span>{pendingWorks > 0 && <small className="tracking-nav-count" title={`${pendingWorks} 项新作品待确认`}>{pendingWorks}</small>}
+          <Radio size={17} /> <span>{t("追踪")}</span>{pendingWorks > 0 && <small className="tracking-nav-count" title={t("{n} 项新作品待确认", { n: pendingWorks })}>{pendingWorks}</small>}
         </Button>
         <Button className="nav-button" aria-current={settings ? "page" : undefined} onClick={() => navigate("settings")}><Settings2 size={17} /> <span>{t("设置")}</span>
           {newRelease && <small className="tracking-nav-count" title={`发现发布版本 ${newRelease}`}>新</small>}
@@ -333,7 +333,7 @@ function App() {
     </aside>
     <Discovery language={language} active={discovering} connected={!!hello && !closing} connectionError={error} reconnect={connect}
       rows={snapshot.rows} downloadChanged={refresh} />
-    <Tracking active={tracking} connected={!!hello && !closing} error={error} reconnect={connect}
+    <Tracking language={language} active={tracking} connected={!!hello && !closing} error={error} reconnect={connect}
       refreshTasks={refresh} onPending={setPendingWorks} queueRows={snapshot.rows} />
     <SettingsPanel active={settings} connected={!!hello && !closing} profilePath={hello?.profile}
       language={language} onLanguage={setLanguage}

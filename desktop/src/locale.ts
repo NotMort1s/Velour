@@ -28,6 +28,13 @@ export function formatTaskTime(seconds: number, language: Language) {
 // Columns are Traditional Chinese, English, Japanese, and Thai.
 export type LocaleCatalog = Record<string, readonly [string, string, string, string]>;
 const labels: LocaleCatalog = {
+  "{n} 项新作品待确认": ["{n} 項新作品待確認", "{n} new works await confirmation", "確認待ちの新着作品 {n} 件", "มีผลงานใหม่รอยืนยัน {n} รายการ"],
+  "请求超时": ["請求逾時", "Request timed out", "リクエストがタイムアウトしました", "คำขอหมดเวลา"],
+  "站点要求浏览器验证": ["網站要求瀏覽器驗證", "The site requires browser verification", "サイトがブラウザー認証を要求しています", "เว็บไซต์ต้องการการยืนยันผ่านเบราว์เซอร์"],
+  "下载队列已满": ["下載佇列已滿", "Download queue is full", "ダウンロードキューがいっぱいです", "คิวดาวน์โหลดเต็ม"],
+  "创作者待确认": ["創作者待確認", "Creator unconfirmed", "作者の確認待ち", "ยังไม่ได้ยืนยันผู้สร้าง"],
+  "选择 {title}": ["選取 {title}", "Select {title}", "{title} を選択", "เลือก {title}"],
+  "第 {page} 页": ["第 {page} 頁", "Page {page}", "{page} ページ", "หน้า {page}"],
   "工作区": ["工作區", "Workspace", "ワークスペース", "พื้นที่ทำงาน"],
   "SpaceUI 预览": ["SpaceUI 預覽", "SpaceUI Preview", "SpaceUI プレビュー", "SpaceUI รุ่นตัวอย่าง"],
   "发现": ["探索", "Discover", "探す", "ค้นหา"],
