@@ -335,7 +335,23 @@ def serve(app, source, sink):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', required=True, type=Path)
-    root = parser.parse_args().profile.resolve()
+    parser.add_argument('--prepare-legacy-profile', type=Path, metavar='QUEUE_CSV')
+    parser.add_argument('--legacy-data', type=Path)
+    parser.add_argument('--include-credentials', action='store_true')
+    options = parser.parse_args()
+    if options.prepare_legacy_profile:
+        from uav_downloader.core.paths import product_data_dir
+        from uav_downloader.entrypoints.workbench_migration import prepare_legacy_profile
+
+        result = prepare_legacy_profile(
+            options.prepare_legacy_profile,
+            options.legacy_data or product_data_dir(migrate=False),
+            options.profile, include_credentials=options.include_credentials)
+        print(json.dumps(result, ensure_ascii=True))
+        return
+    if options.legacy_data or options.include_credentials:
+        parser.error('legacy options require --prepare-legacy-profile')
+    root = options.profile.resolve()
     root.mkdir(parents=True, exist_ok=True)
     os.environ['APPDATA'] = str(root / 'Roaming')
     os.environ['LOCALAPPDATA'] = str(root / 'Local')

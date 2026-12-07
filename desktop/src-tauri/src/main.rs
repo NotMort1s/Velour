@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::{
     io::{BufRead, BufReader, Write},
     os::windows::process::CommandExt,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::{atomic::{AtomicBool, Ordering}, mpsc, Mutex},
     thread,
@@ -17,6 +17,8 @@ struct Core {
     worker: Mutex<Option<Worker>>,
     closing: AtomicBool,
 }
+
+struct PreviewProfile(Option<PathBuf>);
 
 struct Worker {
     child: Child,
@@ -128,7 +130,6 @@ impl Worker {
 }
 
 fn communicate(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Value, String> {
-    let profile = app.path().app_local_data_dir().map_err(|err| err.to_string())?;
     let core = app.state::<Core>();
     let mut worker = core.worker.lock().map_err(|err| err.to_string())?;
     if core.closing.load(Ordering::Acquire) {
@@ -145,6 +146,14 @@ fn communicate(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Va
         if method != "hello" {
             return Err("下载服务尚未连接。".into());
         }
+        let selected = app.state::<PreviewProfile>();
+        let profile = match &selected.0 {
+            Some(path) if path.join(".uav-migrated-profile").is_file() => {
+                std::path::absolute(path).map_err(|err| err.to_string())?
+            }
+            Some(_) => return Err("找不到已迁移的预览数据目录。".into()),
+            None => app.path().app_local_data_dir().map_err(|err| err.to_string())?,
+        };
         std::fs::create_dir_all(&profile).map_err(|err| err.to_string())?;
         *worker = Some(Worker::launch(&profile)?);
     }
@@ -235,8 +244,15 @@ fn request_close(app: tauri::AppHandle) {
 }
 
 fn main() {
+    let mut args = std::env::args_os().skip(1);
+    let selected = if args.next().as_deref() == Some(std::ffi::OsStr::new("--preview-profile")) {
+        Some(args.next().map(PathBuf::from).unwrap_or_default())
+    } else {
+        None
+    };
     tauri::Builder::default()
         .manage(Core::default())
+        .manage(PreviewProfile(selected))
         .invoke_handler(tauri::generate_handler![core_request, choose_download_folder])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
