@@ -4,9 +4,11 @@ use semver::Version;
 use sha2::{Digest, Sha256};
 use std::{
     fmt::Write,
+    ffi::OsString,
     fs::{File, OpenOptions},
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
     os::windows::fs::OpenOptionsExt,
+    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::Ordering,
@@ -125,8 +127,14 @@ pub(crate) async fn desktop_update_install(app: tauri::AppHandle) -> Result<(), 
             };
             let key = release_key().ok_or("缺少有效的发布签名公钥。")?;
             let (installer, _lock) = verified_installer(root, &info, &key, &app.package_info().version)?;
+            let executable = std::env::current_exe().map_err(|err| err.to_string())?;
+            let folder = executable.parent().ok_or("无法定位当前安装目录。")?;
+            // NSIS requires /D= to be last and unquoted, including on paths with spaces.
+            let mut destination = OsString::from("/D=");
+            destination.push(folder.as_os_str());
             crate::save_and_stop(&app)?;
-            Command::new(&installer).spawn().map_err(|err| format!("无法启动更新安装程序。{err}"))?;
+            Command::new(&installer).arg("/UPDATE").raw_arg(destination).spawn()
+                .map_err(|err| format!("无法启动更新安装程序。{err}"))?;
             app.exit(0);
             Ok(())
         })();
