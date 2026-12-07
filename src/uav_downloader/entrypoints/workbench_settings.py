@@ -131,7 +131,8 @@ class WorkbenchSettings:
             self._status()
             if self.update['status'] != 'ready' or self.installer is None:
                 raise ValueError('请先下载并校验更新安装包。')
-            return {'path': str(self.installer), 'sha256': self.release.sha256, 'size': self.release.size}
+            return {'path': str(self.installer), 'sha256': self.release.installer.sha256,
+                    'size': self.release.installer.size, 'version': self.release.version}
         raise ValueError('未知设置操作。')
 
     def _check(self, *, automatic):
@@ -149,7 +150,7 @@ class WorkbenchSettings:
                 self._check_result(future)
         status = dict(self.update, version=self.app.desktop_version, automatic=self.automatic)
         if self.update['status'] == 'downloading':
-            status.update(done=self.updates.progress(), total=self.release.size)
+            status.update(done=self.updates.progress(), total=self.release.installer.size)
         return status
 
     def _check_result(self, future):

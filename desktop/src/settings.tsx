@@ -11,6 +11,7 @@ type Profile = { provider: string; base_url: string; model: string; key_source: 
 type Site = { host: string; ua: string; has_cookie: boolean; available: string[] };
 type Update = { status: string; version: string; latest?: string; automatic?: boolean;
   done?: number; total?: number; error?: string; cancelled?: boolean };
+type UpdateMode = "portable" | "unconfigured" | "signed";
 type Feedback = { text: string; error?: boolean };
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
@@ -45,7 +46,7 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
   const [cookie, setCookie] = useState("");
   const [agent, setAgent] = useState("");
   const [update, setUpdate] = useState<Update>();
-  const [canInstall, setCanInstall] = useState(false);
+  const [updateMode, setUpdateMode] = useState<UpdateMode>();
   const startup = useRef(false);
   const readID = useRef(0);
   const checkedNotice = useRef("");
@@ -81,7 +82,9 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
     return () => clearTimeout(timer);
   }, [update, connected]);
   useEffect(() => {
-    if (active && group === "updates") void invoke<boolean>("desktop_update_supported").then(setCanInstall).catch(() => setCanInstall(false));
+    if (active && group === "updates") {
+      void invoke<UpdateMode>("desktop_update_supported").then(setUpdateMode).catch(() => setUpdateMode("unconfigured"));
+    }
   }, [active, group]);
   useEffect(() => {
     if (update?.automatic && update.status === "available" && update.latest && update.latest !== checkedNotice.current) {
@@ -180,6 +183,7 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
     <label className="settings-toggle"><input type="checkbox" checked={value(key) === true}
       onChange={event => edit(key, event.target.checked)} />{name}</label>;
   const disabled = busy || !connected;
+  const canInstall = updateMode === "signed";
   const updateBusy = ["checking", "downloading"].includes(update?.status ?? "");
   const updateOffer = update?.status === "available" || update?.status === "download_failed";
 
@@ -310,11 +314,12 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
           <p>当前版本 {update?.version || "—"}</p>
           <p role="status">{update?.status === "available" ? (update.cancelled ? "已取消下载。" : `发现 SpaceUI ${update.latest}`)
             : update?.status === "downloading" ? `正在下载并验证 SpaceUI ${update.latest}…`
-            : update?.status === "ready" ? `SpaceUI ${update.latest} 已通过完整性校验，可以安装。`
+            : update?.status === "ready" ? `SpaceUI ${update.latest} 已下载。安装前会校验发布签名。`
             : update?.status === "download_failed" ? update.error : updateLabels[update?.status ?? "idle"]}</p>
           {update?.status === "downloading" && <progress className="update-progress" aria-label="更新下载进度"
             max={update.total || 1} value={update.done || 0} />}
-          {!canInstall && <p className="settings-note">免安装版请从发布页下载新版并解压到新目录。</p>}
+          {updateMode === "portable" && <p className="settings-note">免安装版请从发布页下载新版并解压到新目录。</p>}
+          {updateMode === "unconfigured" && <p className="settings-note">当前构建未配置发布公钥，请从发布页获取新版。</p>}
           <div className="actions">
             <Button disabled={disabled || updateBusy || update?.status === "ready"} onClick={() => void perform(async () =>
               setUpdate(await request<Update>("updates.check")))}>手动检查</Button>
