@@ -6,6 +6,7 @@ import { Compass, Download, Info, ListFilter, Plus, Radio, Settings2, X } from "
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Discovery } from "./discovery";
+import { Tracking } from "./tracking";
 import "./workbench.css";
 
 type Row = {
@@ -14,6 +15,7 @@ type Row = {
   complete: boolean; video: string; subtitle: string;
   resume: string; scheduledAt: number; retryAt: number;
   workKey: string; local: boolean; queued: boolean;
+  source: string; creator: string;
 };
 type Snapshot = { rows: Row[]; cursor: string | null; paused: boolean };
 type Update = { cursor: string; paused: boolean; notices: string[] } & (
@@ -83,6 +85,8 @@ function App() {
   const [page, setPage] = useState(() => localStorage.getItem("uav-preview-page") || "downloads");
   const settings = page === "settings";
   const discovering = page === "discovery";
+  const tracking = page === "tracking";
+  const [pendingWorks, setPendingWorks] = useState(0);
   const [light, setLight] = useState(() => localStorage.getItem("uav-preview-theme") === "light");
   const scroll = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
@@ -129,7 +133,7 @@ function App() {
   async function connect() {
     setConnecting(true);
     try {
-      const info = await request<Hello>("hello", { protocol: 3 });
+      const info = await request<Hello>("hello", { protocol: 4 });
       await refresh(true);
       setError("");
       setHello(info);
@@ -248,14 +252,18 @@ function App() {
       <nav>
         <Button className="nav-button" aria-current={discovering ? "page" : undefined} onClick={() => setPage("discovery")}><Compass size={17} /> <span>发现</span></Button>
         <Button className="nav-button" aria-current={page === "downloads" ? "page" : undefined} onClick={() => setPage("downloads")}><Download size={17} /> <span>下载</span></Button>
-        <Button className="nav-button" disabled title="追踪将在后续预览中开放"><Radio size={17} /> <span>追踪</span></Button>
+        <Button className="nav-button" aria-current={tracking ? "page" : undefined} onClick={() => setPage("tracking")}>
+          <Radio size={17} /> <span>追踪</span>{pendingWorks > 0 && <small className="tracking-nav-count" title={`${pendingWorks} 项新作品待确认`}>{pendingWorks}</small>}
+        </Button>
         <Button className="nav-button" aria-current={settings ? "page" : undefined} onClick={() => setPage("settings")}><Settings2 size={17} /> <span>设置</span></Button>
       </nav>
       <div className="service"><span className={hello ? "health ready" : "health"} />{hello ? "下载服务已连接" : "下载服务未连接"}</div>
     </aside>
     <Discovery active={discovering} connected={!!hello && !closing} connectionError={error} reconnect={connect}
       rows={snapshot.rows} downloadChanged={refresh} />
-    <main className="main" hidden={discovering}>
+    <Tracking active={tracking} connected={!!hello && !closing} error={error} reconnect={connect}
+      refreshTasks={refresh} onPending={setPendingWorks} queueRows={snapshot.rows} />
+    <main className="main" hidden={discovering || tracking}>
       <header className="page-header">
         <div><h1>{settings ? "设置" : "下载"}</h1>{!settings && <p>{snapshot.rows.length} 条任务</p>}</div>
         {!settings && <Button className="primary" disabled={!hello || busy} onClick={() => { setAdding(!adding); setAddResult([]); }}><Plus size={17} /> 添加链接</Button>}
@@ -293,7 +301,7 @@ function App() {
         <div className="list-header row-grid">
           <input type="checkbox" aria-label="选择当前筛选的全部任务" checked={allChecked} disabled={!rows.length}
             onChange={event => setSelected(event.target.checked ? new Set(visibleIds) : new Set())} />
-          <span>任务</span><span>状态</span><span>进度</span><span>操作</span>
+          <span>任务</span><span>状态</span><span>进度</span><span className="task-source">来源</span><span>操作</span>
         </div>
         <div className="table-scroll" ref={scroll}>
           {!rows.length ? <div className="empty"><Download size={29} />
@@ -321,6 +329,7 @@ function App() {
                     <span>{row.progress}% <span className="speed">{row.speed}</span></span></>}
                   {row.progress < 0 && activeStates.has(row.state) && <progress aria-label="正在处理" />}
                 </div>
+                <span className="task-source">{row.source === "subscription" ? "订阅下载" : "—"}</span>
                 <div className="row-actions">{row.action && <Button disabled={busy || !hello} onClick={() => act(row.action, [row.id])}>{actionNames[row.action]}</Button>}</div>
               </div>;
             })}
@@ -328,11 +337,12 @@ function App() {
         </div>
       </>}
     </main>
-    {!settings && !discovering && inspector && <aside className="inspector" aria-label="任务详情" onKeyDown={event => { if (event.key === "Escape") closeDetails(); }}>
+    {!settings && !discovering && !tracking && inspector && <aside className="inspector" aria-label="任务详情" onKeyDown={event => { if (event.key === "Escape") closeDetails(); }}>
       <header><h2>任务详情</h2><Button aria-label="关闭详情" onClick={closeDetails}><X size={17}/></Button></header>
       <h3>{inspector.title}</h3>
       <dl><dt>状态</dt><dd>{statusLabels[inspector.state] || inspector.state}</dd>
         <dt>保存位置</dt><dd>{inspector.destination || "—"}</dd><dt>来源</dt><dd>{inspector.url}</dd>
+        {inspector.source === "subscription" && <><dt>追踪</dt><dd>订阅下载{inspector.creator && ` · ${inspector.creator}`}</dd></>}
         <dt>视频</dt><dd>{outcomeLabels[inspector.video] || inspector.video}</dd>
         <dt>字幕</dt><dd>{outcomeLabels[inspector.subtitle] || inspector.subtitle}</dd>
         {resumeLabels[inspector.resume] && <><dt>续传</dt><dd>{resumeLabels[inspector.resume]}</dd></>}

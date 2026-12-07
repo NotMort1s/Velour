@@ -72,6 +72,100 @@ def test_watch_artist_is_not_uploader_and_search_link_is_validated():
     assert canonical_watch('https://hanime1.me/watch?v=1&v=2') == ''
 
 
+def test_spaceui_tracks_baseline_confirms_new_works_and_preserves_queue_provenance(workspace):
+    from uav_downloader.entrypoints.workbench_tracking import Tracking
+
+    sub, service, source, settings, dest = workspace
+    settings.update(subscription_check_on_startup=False, subscription_mode='confirm')
+    tracking = Tracking(service, str(dest))
+
+    def wait():
+        deadline = monotonic() + 4
+        while monotonic() < deadline:
+            state = tracking.execute('status', {})
+            if not state['busy'] and not state['transferring']:
+                assert not state['error']
+                return state
+            sleep(.01)
+        raise AssertionError('Tracking operation did not settle')
+
+    try:
+        tracking.begin()
+        empty = wait()
+        assert empty['authors'] == []
+        assert tracking.execute('status', {'cursor': empty['cursor']}) == {'cursor': empty['cursor']}
+        tracking.execute('identify', {'url': url(1)})
+        candidate, = wait()['review']
+        assert candidate['artist'] == 'Studio'
+        tracking.execute('apply', {'target': 'white', 'candidates': [candidate['candidate']]})
+        initial = wait()
+        author, = initial['authors']
+        assert author['baselined']
+        assert initial['updates'][0]['state'] == 'baseline'
+        assert not initial['review'] and not service.manager.snapshot_items()
+
+        source.ids = [4, 3, 2, 1]
+        tracking.execute('check', {'author': author['id']})
+        report = wait()
+        assert report['authorProgress'][author['id']]['phase'] == 'complete'
+        pending = {row['url']: row for row in report['updates'] if row['state'] == 'pending'}
+        assert set(pending) == {url(2), url(4)}
+        assert not pending[url(4)]['known']
+        tracking.execute('assign', {'author': author['id'], 'work': {'author': author['id'], 'url': url(4)}})
+        assert next(row for row in wait()['updates'] if row['url'] == url(4))['ready']
+
+        tracking.execute('submit', {'works': [{'author': author['id'], 'url': url(2)}], 'start': False})
+        assert wait()['receipt']['added'] == 1
+        queued, = service.manager.snapshot_items()
+        assert queued.task_source == 'subscription' and queued.creator_name == 'Studio'
+        assert Path(queued.dest) == dest / 'Subscriptions'
+        tracking.execute('author', {'author': author['id'], 'action': 'black'})
+        assert wait()['authors'][0]['list'] == 'black'
+        tracking.execute('clear', {'target': 'black'})
+        assert not wait()['authors']
+    finally:
+        tracking.close()
+
+
+def test_spaceui_scan_reuses_core_file_matching_and_can_cancel(workspace):
+    from uav_downloader.entrypoints.workbench_tracking import Tracking
+
+    sub, service, _, settings, dest = workspace
+    settings['subscription_check_on_startup'] = False
+    (dest / 'Hanime1-1.mp4').write_bytes(b'synthetic fixture')
+    captured = Event()
+    original = sub.scan_local
+
+    def blocking(directory, recursive, rows, stop, progress):
+        captured.set()
+        stop.wait(5)
+        stop.check()
+        return []
+
+    tracking = Tracking(service, str(dest))
+    try:
+        tracking.execute('scan', {'directory': str(dest)})
+        deadline = monotonic() + 4
+        while tracking.execute('status', {})['busy'] and monotonic() < deadline:
+            sleep(.01)
+        result = tracking.execute('status', {})
+        assert not result['error'] and not result['busy']
+        assert [(row['artist'], row['file']) for row in result['review']] == [('Studio', 'Hanime1-1.mp4')]
+
+        sub.scan_local = blocking
+        tracking.execute('scan', {'directory': str(dest)})
+        assert captured.wait(3)
+        assert tracking.execute('cancel', {})['accepted']
+        deadline = monotonic() + 4
+        while tracking.execute('status', {})['busy'] and monotonic() < deadline:
+            sleep(.01)
+        terminal = tracking.execute('status', {})
+        assert not terminal['busy'] and terminal['outcome'] == 'cancelled'
+    finally:
+        sub.scan_local = original
+        tracking.close()
+
+
 def test_baseline_alias_dedup_and_manual_confirmation(workspace):
     sub, service, source, settings, dest = workspace
     author = sub.apply([dict(label('Studio'), list='white')])['authors'][0]

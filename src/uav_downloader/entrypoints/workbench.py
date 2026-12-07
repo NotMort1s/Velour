@@ -9,7 +9,7 @@ import sys
 from uuid import uuid4
 
 
-PROTOCOL_VERSION = 3
+PROTOCOL_VERSION = 4
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 
@@ -28,6 +28,7 @@ class Workbench:
         self.service = TaskService(self.queue, subscriber=Subscriber(self.queue))
         self.service.ready.result()
         self.discovery = None
+        self.tracking = None
         self.closed = False
         self._session = uuid4().hex
         self._revision = 0
@@ -41,6 +42,7 @@ class Workbench:
 
             if params.get('protocol') != PROTOCOL_VERSION:
                 raise ValueError('界面与下载服务的协议版本不匹配。')
+            self._tracking().begin()
             return {'protocol': PROTOCOL_VERSION, 'version': VERSION,
                     'profile': str(self.root), 'destination': self.destination}
         if method == 'tasks.snapshot':
@@ -51,13 +53,24 @@ class Workbench:
             return self.act(params)
         if method.startswith('browse.'):
             return self.browse(method, params)
+        if method.startswith('tracking.'):
+            return self._tracking().execute(method.split('.', 1)[1], params)
         if method == 'app.shutdown':
             if self.discovery:
                 self.discovery.close()
+            if self.tracking:
+                self.tracking.close()
             self.service.close().result()
             self.closed = True
             return {'saved': True}
         raise ValueError('无法处理此操作。')
+
+    def _tracking(self):
+        if self.tracking is None:
+            from uav_downloader.entrypoints.workbench_tracking import Tracking
+
+            self.tracking = Tracking(self.service, self.destination)
+        return self.tracking
 
     def browse(self, method, params):
         if self.discovery is None:
@@ -80,7 +93,10 @@ class Workbench:
         if method == 'browse.open':
             return browser.open_work(params.get('key'))
         if method == 'browse.creator':
-            return browser.edit_creator(params)
+            result = browser.edit_creator(params)
+            if self.tracking:
+                self.tracking.creator_changed()
+            return result
         raise ValueError('未知的发现页操作。')
 
     def snapshot(self, cursor=None):
@@ -110,6 +126,7 @@ class Workbench:
             rows[job_id] = {
                 'id': job_id, 'url': item.url, 'title': item.name or item.url,
                 'workKey': work_key(item.url), 'local': item.local,
+                'source': item.task_source, 'creator': item.creator_name,
                 'queued': item.state in ACTIVE_STATES | QUEUED_STATES | {SAVED_STATE, '已暫停'}
                 and item.state not in {'取消中', '停止中'},
                 'state': item.state, 'action': item.action, 'progress': item.progress,
@@ -223,7 +240,9 @@ def serve(app, source, sink):
                 if method == 'hello':
                     initialized = True
                 response = {'id': identifier, 'result': result}
-                if method in {'tasks.add', 'tasks.action', 'browse.submit'}:
+                if method in {'tasks.add', 'tasks.action', 'browse.submit',
+                              'tracking.submit', 'tracking.apply', 'tracking.author',
+                              'tracking.clear', 'tracking.settings', 'tracking.assign'}:
                     replies[identifier] = (request, response)
                     if len(replies) > 32:
                         replies.popitem(last=False)

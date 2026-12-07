@@ -155,7 +155,11 @@ fn communicate(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Va
 async fn core_request(app: tauri::AppHandle, method: String, params: Value) -> Result<Value, String> {
     if !matches!(method.as_str(), "hello" | "tasks.snapshot" | "tasks.add" | "tasks.action"
         | "browse.options" | "browse.load" | "browse.status" | "browse.credits"
-        | "browse.select" | "browse.submit" | "browse.open" | "browse.creator") {
+        | "browse.select" | "browse.submit" | "browse.open" | "browse.creator"
+        | "tracking.status" | "tracking.refresh" | "tracking.check" | "tracking.cancel"
+        | "tracking.identify" | "tracking.scan" | "tracking.resolve" | "tracking.apply"
+        | "tracking.author" | "tracking.clear" | "tracking.submit" | "tracking.ignore"
+        | "tracking.settings" | "tracking.assign") {
         return Err("此操作没有开放给界面。".into());
     }
     tauri::async_runtime::spawn_blocking(move || communicate(&app, &method, params))

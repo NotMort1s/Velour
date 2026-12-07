@@ -150,6 +150,9 @@ export function Discovery({ active, connected, connectionError, reconnect, rows,
     });
   }, [active, connected]);
   useEffect(() => {
+    if (active && connected && options) void request<Options>("options").then(setOptions).catch(() => {});
+  }, [active, connected]);
+  useEffect(() => {
     if (review && dialog.current && !dialog.current.open) dialog.current.showModal();
   }, [review]);
   useEffect(() => {
