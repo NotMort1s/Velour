@@ -211,7 +211,9 @@ h2 { margin: 0; font-weight: 600; }
   aspect-ratio: 16 / 9;
 }
 .video-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.video-marks { position: absolute; display: flex; flex-wrap: wrap; gap: 4px; top: 8px; left: 8px; max-width: 64%; }
+.video-marks { position: absolute; display: flex; flex-wrap: wrap; gap: 4px; top: 8px; left: 8px; max-width: calc(100% - 16px); }
+.video-cover:has(.mark-artist) .video-marks { max-width: calc(58% - 20px); }
+.video-marks span { overflow-wrap: anywhere; }
 .video-marks span, .mark-artist, .mark-duration {
   display: inline-block; border-radius: 4px; padding: 1px 6px; color: #fff; background: #181b23e8; font-size: 11px;
 }

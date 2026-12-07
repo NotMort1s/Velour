@@ -3,6 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { ChevronLeft, ChevronRight, ExternalLink, Film, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { discoveryLabels } from "./discovery-locale";
+import { translator, type Language } from "./locale";
+
 type Video = { key: string; url: string; title: string; thumbnail: string; duration: string; version: string };
 type Mark = { artist?: string; membership?: string; checked?: boolean; local?: boolean };
 type Category = { id: string; name: string };
@@ -50,9 +53,10 @@ function Cover({ video }: { video: Video }) {
     : <Film size={27} aria-hidden="true" />;
 }
 
-export function Discovery({ active, connected, connectionError, reconnect, rows, downloadChanged }:
-  { active: boolean; connected: boolean; connectionError: string; reconnect: () => Promise<void>;
+export function Discovery({ language, active, connected, connectionError, reconnect, rows, downloadChanged }:
+  { language: Language; active: boolean; connected: boolean; connectionError: string; reconnect: () => Promise<void>;
     rows: QueueRow[]; downloadChanged: () => Promise<void> }) {
+  const t = translator(language, discoveryLabels);
   const [options, setOptions] = useState<Options>();
   const [scope, setScope] = useState<Scope>();
   const [text, setText] = useState("");
@@ -126,7 +130,7 @@ export function Discovery({ active, connected, connectionError, reconnect, rows,
       }
     } catch (error) {
       if (current === serial.current) {
-        if (listingReady) setMessage("部分创作者暂时无法识别。");
+        if (listingReady) setMessage(t("部分创作者暂时无法识别。"));
         else setFailure({ status: "error", message: String(error) });
       }
     } finally {
@@ -198,7 +202,7 @@ export function Discovery({ active, connected, connectionError, reconnect, rows,
       }
     }
     select(next);
-    setMessage(skipped ? `本页跳过 ${skipped} 项，已保留之前的选择。` : "");
+    setMessage(skipped ? t("本页跳过 {n} 项，已保留之前的选择。", { n: skipped }) : "");
   }
 
   async function submit(start: boolean) {
@@ -212,8 +216,9 @@ export function Discovery({ active, connected, connectionError, reconnect, rows,
       for (const receipt of result) if (receipt.status === "accepted") next.delete(receipt.key);
       picks.current = next;
       setSelected(next);
-      const accepted = result.length - next.size;
-      setMessage(`已提交 ${accepted} 项${next.size ? `，保留 ${next.size} 项待处理` : ""}。`);
+      const accepted = result.filter(row => row.status === "accepted").length;
+      setMessage(next.size ? t("已提交 {n} 项，保留 {left} 项待处理。", { n: accepted, left: next.size })
+        : t("已提交 {n} 项。", { n: accepted }));
       await downloadChanged();
       if (!next.size) dialog.current?.close();
     } catch (error) {
@@ -233,7 +238,7 @@ export function Discovery({ active, connected, connectionError, reconnect, rows,
       setMarks(previous => ({ ...previous, [video.key]: result.mark }));
       decision.current?.close();
       if (scope && result.refresh) await load(scope);
-      setMessage(`${artist}已加入${target === "white" ? "白名单" : "黑名单"}。`);
+      setMessage(t(target === "white" ? "{artist}已加入白名单。" : "{artist}已加入黑名单。", { artist }));
     } catch (error) { decision.current?.close(); setMessage(String(error)); }
   }
 
@@ -241,87 +246,87 @@ export function Discovery({ active, connected, connectionError, reconnect, rows,
   const choiceReady = connected && !loading && !failure && (!checking || !options?.skipBlacklist);
   return <main className="main discovery" hidden={!active}>
     <header className="page-header">
-      <div><h1>发现</h1><p>{scope?.site ? `${scope.site} · 第 ${scope.page} 页` : "选择站点查看作品"}</p></div>
+      <div><h1>{t("发现")}</h1><p>{scope?.site ? `${scope.site} · ${t("第 {page} 页", { page: scope.page })}` : t("选择站点查看作品")}</p></div>
       <Button className="primary" disabled={!selected.size || !connected} onClick={() => { setReceipts({}); setReview(true); }}>
-        审核选择{selected.size ? ` · ${selected.size}` : ""}
+        {t("审核选择")}{selected.size ? ` · ${selected.size}` : ""}
       </Button>
     </header>
     <form className="discover-tools" onSubmit={event => {
       event.preventDefault();
       if (scope && connected) void load({ ...scope, page: 1, category: "", query: text });
     }}>
-      <select aria-label="站点" value={scope?.site ?? ""} disabled={!options || !connected} onChange={event => {
+      <select aria-label={t("站点")} value={scope?.site ?? ""} disabled={!options || !connected} onChange={event => {
         setText(""); setListing(undefined); setFilterOpen(false);
         void load({ site: event.target.value, page: 1, category: "", query: "", filters: {} });
       }}>
-        {!options && <option value="">站点</option>}
+        {!options && <option value="">{t("站点")}</option>}
         {options?.sites.map(site => <option key={site}>{site}</option>)}
       </select>
-      <SearchInput aria-label="搜索作品" placeholder="搜索作品" value={text} onChange={event => setText(event.target.value)} />
-      <Button type="submit" disabled={!scope || !connected}>搜索</Button>
-      {!!listing?.categories.length && <select aria-label="作品分类" value={scope?.category ?? ""} disabled={!connected} onChange={event => {
+      <SearchInput aria-label={t("搜索作品")} placeholder={t("搜索作品")} value={text} onChange={event => setText(event.target.value)} />
+      <Button type="submit" disabled={!scope || !connected}>{t("搜索")}</Button>
+      {!!listing?.categories.length && <select aria-label={t("作品分类")} value={scope?.category ?? ""} disabled={!connected} onChange={event => {
         if (!scope) return;
         setText(""); setFilterOpen(false);
         void load({ ...scope, page: 1, category: event.target.value, query: "", filters: {} });
       }}>
-        <option value="">默认分类</option>
+        <option value="">{t("默认分类")}</option>
         {listing.categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
       </select>}
       {scope?.site === "Hanime1" && <Button aria-expanded={filterOpen} onClick={() => {
         setDraftFilters(scope.filters); setFilterOpen(!filterOpen);
-      }}><SlidersHorizontal size={16} /> 筛选</Button>}
+      }}><SlidersHorizontal size={16} /> {t("筛选")}</Button>}
     </form>
-    {filterOpen && scope && <section className="discover-filters" aria-label="Hanime1 筛选">
-      {filters.map(([key, catalog, name]) => <label key={key}>{name}<select
+    {filterOpen && scope && <section className="discover-filters" aria-label={t("Hanime1 筛选")}>
+      {filters.map(([key, catalog, name]) => <label key={key}>{t(name)}<select
         value={String(draftFilters[key] ?? "")} onChange={event => setDraftFilters({ ...draftFilters, [key]: event.target.value })}>
-        <option value="">不限</option>
+        <option value="">{t("不限")}</option>
         {options?.filters[catalog].filter(Boolean).map(value => <option key={value}>{value}</option>)}
       </select></label>)}
-      <label>标签<select multiple value={(draftFilters.tags as string[] | undefined) ?? []}
+      <label>{t("标签")}<select multiple value={(draftFilters.tags as string[] | undefined) ?? []}
         onChange={event => setDraftFilters({ ...draftFilters, tags: Array.from(event.target.selectedOptions, item => item.value) })}>
         {options?.filters.tags.map(value => <option key={value}>{value}</option>)}
       </select></label>
       <Button onClick={() => {
         setFilterOpen(false);
         void load({ ...scope, page: 1, category: "", query: text, filters: draftFilters });
-      }}>应用筛选</Button>
+      }}>{t("应用筛选")}</Button>
     </section>}
     <div className="discover-actions">
-      <Button disabled={!choiceReady || !videos.length} onClick={selectPage}>全选本页</Button>
+      <Button disabled={!choiceReady || !videos.length} onClick={selectPage}>{t("全选本页")}</Button>
       <Button disabled={!videos.some(video => selected.has(video.key))} onClick={() => {
         const next = new Map(picks.current);
         videos.forEach(video => next.delete(video.key));
         select(next);
-      }}>取消本页选择</Button>
-      {checking && <span role="status">正在识别本页创作者…</span>}
+      }}>{t("取消本页选择")}</Button>
+      {checking && <span role="status">{t("正在识别本页创作者…")}</span>}
     </div>
     {connectionError && <div className="notice danger" role="alert">{connectionError}
-      <Button onClick={() => void reconnect()}>重新连接</Button>
+      <Button onClick={() => void reconnect()}>{t("重新连接")}</Button>
     </div>}
     {message && !review && <div className="notice" role="status">{message}</div>}
-    {options?.draftError && <div className="notice" role="status">上次选择无法读取。草稿文件已保留。</div>}
+    {options?.draftError && <div className="notice" role="status">{t("上次选择无法读取。草稿文件已保留。")}</div>}
     <div className="discover-body" ref={grid} aria-busy={loading}>
       {failure ? <section className="discover-state" role="alert">
-        <h2>无法加载作品</h2>
-        <p>{diagnostics[String(failure.diagnostic?.reason)] || failure.message}</p>
+        <h2>{t("无法加载作品")}</h2>
+        <p>{t(diagnostics[String(failure.diagnostic?.reason)] || failure.message)}</p>
         {failure.diagnostic && <dl className="discover-diagnostic">
-          {failure.diagnostic.site && <div><dt>站点</dt><dd>{failure.diagnostic.site}</dd></div>}
-          {failure.diagnostic.stage && <div><dt>阶段</dt><dd>{connectionStages[String(failure.diagnostic.stage)] || failure.diagnostic.stage}</dd></div>}
-          {failure.diagnostic.proxy && <div><dt>连接方式</dt><dd>{connectionModes[String(failure.diagnostic.proxy)] || failure.diagnostic.proxy}</dd></div>}
-          {!!failure.diagnostic.status && <div><dt>HTTP 状态</dt><dd>{failure.diagnostic.status}</dd></div>}
+          {failure.diagnostic.site && <div><dt>{t("站点")}</dt><dd>{failure.diagnostic.site}</dd></div>}
+          {failure.diagnostic.stage && <div><dt>{t("阶段")}</dt><dd>{t(connectionStages[String(failure.diagnostic.stage)] || String(failure.diagnostic.stage))}</dd></div>}
+          {failure.diagnostic.proxy && <div><dt>{t("连接方式")}</dt><dd>{t(connectionModes[String(failure.diagnostic.proxy)] || String(failure.diagnostic.proxy))}</dd></div>}
+          {!!failure.diagnostic.status && <div><dt>{t("HTTP 状态")}</dt><dd>{failure.diagnostic.status}</dd></div>}
           {typeof failure.diagnostic.elapsed_ms === "number" &&
-            <div><dt>耗时</dt><dd>{(failure.diagnostic.elapsed_ms / 1000).toFixed(1)} 秒</dd></div>}
+            <div><dt>{t("耗时")}</dt><dd>{t("{n} 秒", { n: (failure.diagnostic.elapsed_ms / 1000).toFixed(1) })}</dd></div>}
         </dl>}
-        {!!failure.diagnostic?.retry_after ? <p>建议等待 {failure.diagnostic.retry_after} 秒后重试。</p>
-          : recovery[String(failure.diagnostic?.reason)] && <p>{recovery[String(failure.diagnostic?.reason)]}</p>}
+        {!!failure.diagnostic?.retry_after ? <p>{t("建议等待 {n} 秒后重试。", { n: failure.diagnostic.retry_after })}</p>
+          : recovery[String(failure.diagnostic?.reason)] && <p>{t(recovery[String(failure.diagnostic?.reason)])}</p>}
         <div className="actions">
-          {scope && <Button onClick={() => void load(scope)} disabled={!connected}>重试</Button>}
+          {scope && <Button onClick={() => void load(scope)} disabled={!connected}>{t("重试")}</Button>}
           {failure.diagnostic && <Button onClick={() => {
             void navigator.clipboard.writeText(JSON.stringify(failure.diagnostic, null, 2))
-              .then(() => setMessage("已复制连接诊断。")).catch(error => setMessage(String(error)));
-          }}>复制连接诊断</Button>}
+              .then(() => setMessage(t("已复制连接诊断。"))).catch(error => setMessage(String(error)));
+          }}>{t("复制连接诊断")}</Button>}
         </div>
-      </section> : loading ? <div className="discover-grid" role="status" aria-label="正在加载作品">
+      </section> : loading ? <div className="discover-grid" role="status" aria-label={t("正在加载作品")}>
         {Array.from({ length: 8 }, (_, index) => <div className="discover-placeholder" key={index} />)}
       </div> : videos.length ? <div className="discover-grid">{videos.map(video => {
         const mark = marks[video.key];
@@ -332,13 +337,13 @@ export function Discovery({ active, connected, connectionError, reconnect, rows,
             event.preventDefault(); setConfirmed(undefined); setMenu(video);
           }}>
           <button type="button" className="video-pick" aria-pressed={selected.has(video.key)}
-            aria-label={`选择 ${video.title}`} onClick={() => toggle(video)} disabled={!connected}>
+            aria-label={t("选择 {title}", { title: video.title })} onClick={() => toggle(video)} disabled={!connected}>
             <div className="video-cover"><Cover video={video} />
               <div className="video-marks">
-                {status && <span className="mark-download">{status === "past" ? "下载过" : "下载中"}</span>}
-                {video.version && <span>{video.version === "uncensored" ? "无码" : "中文字幕"}</span>}
+                {status && <span className="mark-download">{t(status === "past" ? "下载过" : "下载中")}</span>}
+                {video.version && <span>{t(video.version === "uncensored" ? "无码" : "中文字幕")}</span>}
                 {mark?.membership && <span className={`mark-${mark.membership}`}>
-                  {mark.membership === "white" ? "白名单作者" : "黑名单作者"}</span>}
+                  {t(mark.membership === "white" ? "白名单作者" : "黑名单作者")}</span>}
               </div>
               {mark?.artist && <span className="mark-artist" title={mark.artist}>{mark.artist}</span>}
               {video.duration && <span className="mark-duration">{video.duration}</span>}
@@ -346,46 +351,46 @@ export function Discovery({ active, connected, connectionError, reconnect, rows,
             <span className="video-title" title={video.title}>{video.title}</span>
           </button>
           <div className="video-actions">
-            <Button title="在浏览器中打开" aria-label={`打开 ${video.title}`} disabled={!connected} onClick={() => void open(video)}><ExternalLink size={15} /></Button>
-            {scope?.site === "Hanime1" && <Button disabled={!connected} onClick={() => { setConfirmed(undefined); setMenu(video); }}>创作者</Button>}
+            <Button title={t("在浏览器中打开")} aria-label={t("打开 {title}", { title: video.title })} disabled={!connected} onClick={() => void open(video)}><ExternalLink size={15} /></Button>
+            {scope?.site === "Hanime1" && <Button disabled={!connected} onClick={() => { setConfirmed(undefined); setMenu(video); }}>{t("创作者")}</Button>}
           </div>
         </article>;
-      })}</div> : <section className="discover-state"><Film size={26} /><h2>{scope ? "这一页没有作品" : connected ? "正在加载站点" : "正在等待下载服务"}</h2>
-        {scope && <p>{scope.page > 1 ? "可返回上一页继续查看。" : "换一个搜索词或分类试试。"}</p>}
+      })}</div> : <section className="discover-state"><Film size={26} /><h2>{t(scope ? "这一页没有作品" : connected ? "正在加载站点" : "正在等待下载服务")}</h2>
+        {scope && <p>{t(scope.page > 1 ? "可返回上一页继续查看。" : "换一个搜索词或分类试试。")}</p>}
       </section>}
     </div>
     {scope && <footer className="discover-pagination">
-      <Button disabled={!connected || loading || scope.page <= 1} onClick={() => void load({ ...scope, page: scope.page - 1 })}><ChevronLeft size={16} /> 上一页</Button>
-      <span>第 {scope.page} 页</span>
-      <Button disabled={!connected || loading || !!failure || !listing?.hasNext} onClick={() => void load({ ...scope, page: scope.page + 1 })}>下一页 <ChevronRight size={16} /></Button>
+      <Button disabled={!connected || loading || scope.page <= 1} onClick={() => void load({ ...scope, page: scope.page - 1 })}><ChevronLeft size={16} /> {t("上一页")}</Button>
+      <span>{t("第 {page} 页", { page: scope.page })}</span>
+      <Button disabled={!connected || loading || !!failure || !listing?.hasNext} onClick={() => void load({ ...scope, page: scope.page + 1 })}>{t("下一页")} <ChevronRight size={16} /></Button>
     </footer>}
     <dialog className="discover-dialog" ref={dialog} aria-labelledby="review-title" onCancel={event => {
       if (submitting) event.preventDefault();
     }} onClose={() => { setReview(false); setAllowUnknown(false); }}>
-      <header><h2 id="review-title">审核下载 · {selected.size} 项</h2>
-        <Button aria-label="关闭审核" disabled={submitting} onClick={() => dialog.current?.close()}><X size={17} /></Button></header>
+      <header><h2 id="review-title">{t("审核下载 · {n} 项", { n: selected.size })}</h2>
+        <Button aria-label={t("关闭审核")} disabled={submitting} onClick={() => dialog.current?.close()}><X size={17} /></Button></header>
       <ul>{[...selected.values()].map(video => <li key={video.key}><div>{video.title}
-        {receipts[video.key] && <small>{labels[receipts[video.key]] || "暂未提交"}</small>}</div>
-        <Button disabled={submitting} aria-label={`移除 ${video.title}`} onClick={() => toggle(video)}><X size={15} /></Button>
+        {receipts[video.key] && <small>{t(labels[receipts[video.key]] || "暂未提交")}</small>}</div>
+        <Button disabled={submitting} aria-label={t("移除 {title}", { title: video.title })} onClick={() => toggle(video)}><X size={15} /></Button>
       </li>)}</ul>
       {Object.values(receipts).includes("confirm_creator") && <label>
-        <input type="checkbox" checked={allowUnknown} onChange={event => setAllowUnknown(event.target.checked)} /> 确认继续下载创作者待确认的作品
+        <input type="checkbox" checked={allowUnknown} onChange={event => setAllowUnknown(event.target.checked)} /> {t("确认继续下载创作者待确认的作品")}
       </label>}
       {review && message && <p role="status">{message}</p>}
       <footer className="actions">
-        <Button disabled={!connected || submitting || !selected.size} onClick={() => void submit(false)}>存入待下载</Button>
-        <Button className="primary" disabled={!connected || submitting || !selected.size} onClick={() => void submit(true)}>{submitting ? "提交中…" : "开始下载"}</Button>
+        <Button disabled={!connected || submitting || !selected.size} onClick={() => void submit(false)}>{t("存入待下载")}</Button>
+        <Button className="primary" disabled={!connected || submitting || !selected.size} onClick={() => void submit(true)}>{t(submitting ? "提交中…" : "开始下载")}</Button>
       </footer>
     </dialog>
     <dialog className="discover-dialog creator-dialog" ref={decision} aria-labelledby="creator-title" onClose={() => setMenu(undefined)}>
-      {menu && <><header><h2 id="creator-title">创作者名单</h2>
-        <Button aria-label="关闭创作者名单" onClick={() => decision.current?.close()}><X size={17} /></Button></header>
-        <p>{marks[menu.key]?.artist || "创作者待确认"}</p>
+      {menu && <><header><h2 id="creator-title">{t("创作者名单")}</h2>
+        <Button aria-label={t("关闭创作者名单")} onClick={() => decision.current?.close()}><X size={17} /></Button></header>
+        <p>{marks[menu.key]?.artist || t("创作者待确认")}</p>
         <footer className="actions">
           {confirmed ? <Button onClick={() => void editCreator(menu, confirmed)}>
-            确认加入{confirmed === "white" ? "白名单" : "黑名单"}</Button> : <>
-            <Button disabled={!marks[menu.key]?.artist} onClick={() => setConfirmed("white")}>加入白名单</Button>
-            <Button disabled={!marks[menu.key]?.artist} onClick={() => setConfirmed("black")}>加入黑名单</Button>
+            {t(confirmed === "white" ? "确认加入白名单" : "确认加入黑名单")}</Button> : <>
+            <Button disabled={!marks[menu.key]?.artist} onClick={() => setConfirmed("white")}>{t("加入白名单")}</Button>
+            <Button disabled={!marks[menu.key]?.artist} onClick={() => setConfirmed("black")}>{t("加入黑名单")}</Button>
           </>}
         </footer></>}
     </dialog>

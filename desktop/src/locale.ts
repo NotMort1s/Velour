@@ -26,7 +26,8 @@ export function formatTaskTime(seconds: number, language: Language) {
 
 // The source text doubles as the fallback for surfaces still being translated.
 // Columns are Traditional Chinese, English, Japanese, and Thai.
-const labels: Record<string, readonly [string, string, string, string]> = {
+export type LocaleCatalog = Record<string, readonly [string, string, string, string]>;
+const labels: LocaleCatalog = {
   "工作区": ["工作區", "Workspace", "ワークスペース", "พื้นที่ทำงาน"],
   "SpaceUI 预览": ["SpaceUI 預覽", "SpaceUI Preview", "SpaceUI プレビュー", "SpaceUI รุ่นตัวอย่าง"],
   "发现": ["探索", "Discover", "探す", "ค้นหา"],
@@ -127,7 +128,9 @@ const labels: Record<string, readonly [string, string, string, string]> = {
   "已添加 {n} 条任务。": ["已新增 {n} 筆任務。", "Added {n} tasks.", "{n} 件のタスクを追加しました。", "เพิ่ม {n} งานแล้ว"],
 };
 
-export function translator(language: Language) {
+export function translator(language: Language, surface?: LocaleCatalog) {
   const index = languages.findIndex(([code]) => code === language) - 1;
-  return (source: string) => labels[source]?.[index] ?? source;
+  return (source: string, values: Record<string, string | number> = {}) =>
+    (surface?.[source]?.[index] ?? labels[source]?.[index] ?? source)
+      .replace(/\{(\w+)\}/g, (token, name: string) => Object.hasOwn(values, name) ? String(values[name]) : token);
 }

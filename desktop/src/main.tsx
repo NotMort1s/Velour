@@ -331,7 +331,7 @@ function App() {
       </nav>
       <div className="service"><span className={hello ? "health ready" : "health"} />{t(hello ? "下载服务已连接" : "下载服务未连接")}</div>
     </aside>
-    <Discovery active={discovering} connected={!!hello && !closing} connectionError={error} reconnect={connect}
+    <Discovery language={language} active={discovering} connected={!!hello && !closing} connectionError={error} reconnect={connect}
       rows={snapshot.rows} downloadChanged={refresh} />
     <Tracking active={tracking} connected={!!hello && !closing} error={error} reconnect={connect}
       refreshTasks={refresh} onPending={setPendingWorks} queueRows={snapshot.rows} />
