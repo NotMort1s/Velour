@@ -9,21 +9,25 @@ import sys
 from uuid import uuid4
 
 
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 
 class Workbench:
     def __init__(self, root):
         from uav_downloader.core import config
+        from uav_downloader.core.subscriptions import Subscriber
         from uav_downloader.core.task_service import TaskService
         from uav_downloader.i18n.locales import set_lang
 
         self.root = root
         self.destination = str(root / 'Downloads')
         set_lang('zh-Hans')
-        self.service = TaskService(config.queue_csv_path())
+        config.load_cf_overrides()
+        self.queue = config.queue_csv_path()
+        self.service = TaskService(self.queue, subscriber=Subscriber(self.queue))
         self.service.ready.result()
+        self.discovery = None
         self.closed = False
         self._session = uuid4().hex
         self._revision = 0
@@ -45,13 +49,43 @@ class Workbench:
             return self.add(params)
         if method == 'tasks.action':
             return self.act(params)
+        if method.startswith('browse.'):
+            return self.browse(method, params)
         if method == 'app.shutdown':
+            if self.discovery:
+                self.discovery.close()
             self.service.close().result()
             self.closed = True
             return {'saved': True}
         raise ValueError('无法处理此操作。')
 
+    def browse(self, method, params):
+        if self.discovery is None:
+            from uav_downloader.entrypoints.workbench_discovery import Discovery
+
+            self.discovery = Discovery(self.service, self.queue, self.destination)
+        browser = self.discovery
+        if method == 'browse.options':
+            return browser.options()
+        if method == 'browse.load':
+            return browser.load(params)
+        if method == 'browse.status':
+            return browser.status(params.get('revision'))
+        if method == 'browse.credits':
+            return browser.credit_status(params.get('revision'))
+        if method == 'browse.select':
+            return browser.selection(params.get('keys'))
+        if method == 'browse.submit':
+            return browser.submit(params)
+        if method == 'browse.open':
+            return browser.open_work(params.get('key'))
+        if method == 'browse.creator':
+            return browser.edit_creator(params)
+        raise ValueError('未知的发现页操作。')
+
     def snapshot(self, cursor=None):
+        from uav_downloader.apps.downloads import ACTIVE_STATES, QUEUED_STATES, SAVED_STATE
+        from uav_downloader.core.subscriptions import work_key
         from uav_downloader.core.task_outcome import effective_outcome, is_completed_successfully
 
         manager = self.service.manager
@@ -75,6 +109,9 @@ class Workbench:
             outcome = effective_outcome(item)
             rows[job_id] = {
                 'id': job_id, 'url': item.url, 'title': item.name or item.url,
+                'workKey': work_key(item.url), 'local': item.local,
+                'queued': item.state in ACTIVE_STATES | QUEUED_STATES | {SAVED_STATE, '已暫停'}
+                and item.state not in {'取消中', '停止中'},
                 'state': item.state, 'action': item.action, 'progress': item.progress,
                 'speed': item.speed, 'eta': item.eta, 'error': item.error, 'destination': item.dest,
                 'complete': is_completed_successfully(item), 'video': outcome.video,
@@ -186,7 +223,7 @@ def serve(app, source, sink):
                 if method == 'hello':
                     initialized = True
                 response = {'id': identifier, 'result': result}
-                if method in {'tasks.add', 'tasks.action'}:
+                if method in {'tasks.add', 'tasks.action', 'browse.submit'}:
                     replies[identifier] = (request, response)
                     if len(replies) > 32:
                         replies.popitem(last=False)

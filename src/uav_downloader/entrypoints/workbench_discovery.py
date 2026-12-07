@@ -1,0 +1,254 @@
+"""Discovery commands for the isolated desktop preview."""
+
+import csv
+from pathlib import Path
+import sqlite3
+import time
+from urllib.parse import urlsplit
+import webbrowser
+
+from uav_downloader.core import config
+from uav_downloader.core.browse_draft import available_pick, read_draft, save_draft
+from uav_downloader.core.browse_service import BROWSERS, fetch_listing, hanime_filter_url, video_badge
+from uav_downloader.core.latest_job import LatestJob
+from uav_downloader.core.preferences import read_browse_preferences
+from uav_downloader.core.stop import StopContext, StopReason, stop_scope
+from uav_downloader.core.subscriptions import canonical_watch, work_key
+from uav_downloader.i18n.locales import T
+from uav_downloader.sites.hanime1 import Hanime1BrowseError, Hanime1Browser
+
+
+LISTING_TIMEOUT = 30
+
+
+def image_url(value):
+    try:
+        parts = urlsplit(str(value or ''))
+        if parts.scheme == 'https' and parts.hostname and not (parts.username or parts.password):
+            return parts.geturl()
+    except ValueError:
+        pass
+    return ''
+
+
+class Discovery:
+    def __init__(self, service, queue, destination, *, fetcher=fetch_listing):
+        self.service = service
+        self.destination = destination
+        self.fetcher = fetcher
+        self.worker = LatestJob()
+        self.credit_worker = LatestJob()
+        self.stop = StopContext()
+        self.credit_stop = StopContext()
+        self.revision = 0
+        self.pending = None
+        self.credits = None
+        self.page = []
+        self.categories = {}
+        self.known = {}
+        self.selected = []
+        self.draft_path = Path(queue).with_suffix('.browse-draft.csv')
+        self.draft_error = False
+        self.draft_changed = False
+        try:
+            picks = read_draft(self.draft_path)
+        except (OSError, ValueError, csv.Error):
+            self.draft_error, picks = True, []
+        for pick in picks:
+            if available_pick(pick['url']):
+                self.known[work_key(pick['url'])] = pick
+        self.selected = list(self.known)
+
+    def card(self, video):
+        url = video['url']
+        return {'key': work_key(url), 'url': url, 'title': str(video.get('title') or url),
+                'thumbnail': image_url(video.get('thumbnail')), 'duration': str(video.get('duration') or ''),
+                'version': video_badge(url, video.get('title'))}
+
+    def options(self):
+        browse = read_browse_preferences()
+        settings = config.get_subscriber_preferences()
+        return {'sites': browse['browse_site_order'], 'site': browse['browse_default_site'],
+                'filters': Hanime1Browser.filter_catalog(),
+                'skipDownloaded': settings['select_skip_downloaded'],
+                'skipBlacklist': settings['select_skip_blacklist'],
+                'draft': [self.card(self.known[key]) for key in self.selected],
+                'draftError': self.draft_error}
+
+    def load(self, params):
+        site = params.get('site')
+        page, query, category = params.get('page', 1), params.get('query', ''), params.get('category', '')
+        filters = params.get('filters', {})
+        if (site not in BROWSERS or type(page) is not int or not 1 <= page <= 10000
+                or not isinstance(query, str) or len(query) > 250 or not isinstance(category, str)
+                or not isinstance(filters, dict)):
+            raise ValueError('站点、搜索或页码无效。')
+        categories = self.categories.get(site, {})
+        if category and category not in categories:
+            raise ValueError('分类已失效。请重新选择站点。')
+        base = categories.get(category, '')
+        language = T('missav_lang') if site == 'MissAV' else T('supjav_lang') if site == 'SupJav' else ''
+        if site == 'Hanime1' and (filters or query.strip()):
+            base, query = hanime_filter_url(dict(filters, query=query.strip())), ''
+        self.stop.request(StopReason.CANCEL)
+        self.credit_stop.request(StopReason.CANCEL)
+        self.stop = stop = StopContext()
+        self.revision += 1
+        self.page, self.credits = [], None
+
+        def fetch():
+            with stop_scope(stop):
+                return self.fetcher(site, base, query.strip(), page, language,
+                                    cancel_check=stop.requested.is_set)
+
+        self.pending = self.worker.submit(fetch)
+        self.deadline = time.monotonic() + LISTING_TIMEOUT
+        self.requested = site, page
+        self.result = None
+        return {'revision': self.revision}
+
+    def status(self, revision):
+        if revision != self.revision or self.pending is None:
+            return {'status': 'stale'}
+        if self.result is not None:
+            return self.result
+        site, page = self.requested
+        if not self.pending.done():
+            if time.monotonic() < self.deadline:
+                return {'status': 'loading'}
+            self.stop.request(StopReason.CANCEL)
+            self.result = {'status': 'error', 'message': '站点请求超过 30 秒。请重试或检查连接。',
+                           'diagnostic': {'reason': 'timeout', 'stage': 'listing', 'site': site}}
+            return self.result
+        try:
+            data = self.pending.result()
+        except Hanime1BrowseError as error:
+            raw = error.diagnostic
+            diagnostic = {key: raw[key] for key in ('reason', 'stage', 'status', 'retry_after', 'proxy') if key in raw}
+            self.result = {'status': 'error', 'message': 'Hanime1 页面请求失败。', 'diagnostic': diagnostic}
+        except Exception as error:
+            self.result = {'status': 'error', 'message': '请求失败。请检查连接或稍后重试。',
+                           'diagnostic': {'type': type(error).__name__, 'site': site}}
+        else:
+            categories = {str(index): entry['url'] for index, entry in enumerate(data['categories'])}
+            self.categories[site] = categories
+            items = {work_key(video['url']): video for video in data['videos']
+                     if available_pick(video.get('url', ''))}
+            self.known.update(items)
+            self.page = list(items)
+            if len(self.known) > 4000:
+                keep = set(self.selected) | set(items)
+                self.known = {key: video for key, video in self.known.items() if key in keep}
+            self.result = {'status': 'ready', 'page': page, 'hasNext': bool(items),
+                           'categories': [{'id': str(index), 'name': entry['name']}
+                                          for index, entry in enumerate(data['categories'])],
+                           'videos': [self.card(video) for video in items.values()]}
+            if site == 'Hanime1':
+                try:
+                    self.result['marks'] = self.cached_marks()
+                except (OSError, sqlite3.Error, ValueError):
+                    pass
+        return self.result
+
+    def cached_marks(self):
+        subscriber = self.service.subscriber
+        urls = [self.known[key]['url'] for key in self.page if canonical_watch(self.known[key]['url'])]
+        return {work_key(url): mark for url, mark in subscriber.classifications(urls).items()}
+
+    def credit_status(self, revision):
+        if revision != self.revision:
+            return {'status': 'stale'}
+        subscriber = self.service.subscriber
+        urls = [self.known[key]['url'] for key in self.page if canonical_watch(self.known[key]['url'])]
+        if not urls or not subscriber:
+            return {'status': 'ready', 'marks': {}}
+        if self.credits is None:
+            self.credit_stop = stop = StopContext()
+
+            def identify():
+                with stop_scope(stop):
+                    cached = subscriber.classifications(urls)
+                    unchecked = [url for url in urls if not cached.get(url, {}).get('checked')]
+                    subscriber.prepare_credits(unchecked, stop.requested.is_set)
+                    return subscriber.classifications(urls)
+
+            self.credits = self.credit_worker.submit(identify)
+        if not self.credits.done():
+            return {'status': 'loading'}
+        try:
+            return {'status': 'ready', 'marks': {work_key(url): mark for url, mark in self.credits.result().items()}}
+        except (OSError, sqlite3.Error, ValueError):
+            return {'status': 'ready', 'marks': {}}
+
+    def selection(self, keys):
+        if (not isinstance(keys, list) or len(keys) > 4000
+                or any(not isinstance(key, str) or key not in self.known for key in keys)):
+            raise ValueError('所选作品已失效，请刷新后重试。')
+        self.selected = list(dict.fromkeys(keys))
+        self.draft_changed = True
+        return {'count': len(self.selected)}
+
+    def submit(self, params):
+        keys = params.get('keys')
+        self.selection(keys)
+        videos = [self.known[key] for key in self.selected]
+        start = params.get('start') is True
+        result = self.service.submit('add_batch', videos, self.destination, start, {
+            'entry': 'browse_batch', 'allow_unknown': params.get('allowUnknown') is True,
+        }).result()
+        duplicates, skipped = set(result['duplicate_urls']), result['skipped']
+        records, retained = [], []
+        for key, video in zip(self.selected, videos):
+            url = video['url']
+            if url in skipped:
+                status = skipped[url]
+            elif url not in result['job_urls']:
+                status = 'unsupported'
+            elif result['job_urls'][url] in duplicates:
+                status = 'duplicate'
+            else:
+                status = 'accepted'
+            records.append({'key': key, 'status': status})
+            if status != 'accepted':
+                retained.append(key)
+        self.service.submit('save').result()
+        self.selected = retained
+        self.persist()
+        return records
+
+    def open_work(self, key):
+        if key not in self.known:
+            raise ValueError('作品链接已失效。')
+        link = self.known[key]['url']
+        if not image_url(link) or not webbrowser.open(link):
+            raise ValueError('无法打开作品网页。')
+        return {'opened': True}
+
+    def edit_creator(self, params):
+        key, target = params.get('key'), params.get('target')
+        if key not in self.known or not canonical_watch(self.known[key]['url']) or target not in {'white', 'black'}:
+            raise ValueError('此作品暂时无法设置创作者名单。')
+        url = self.known[key]['url']
+        subscriber = self.service.subscriber
+        current = subscriber.classifications([url]).get(url, {})
+        if not current.get('artist') or current.get('artist') != params.get('artist'):
+            raise ValueError('创作者待确认，名单未修改。')
+        subscriber.set_work_creator_list(url, target)
+        mark = subscriber.classifications([url])[url]
+        if mark.get('membership') != target:
+            raise ValueError('缺少可核对的创作者来源，名单未修改。')
+        self.credits = None
+        return {'refresh': config.get_subscriber_preferences()['browse_refresh_after_creator_edit'],
+                'mark': mark}
+
+    def persist(self):
+        if self.draft_changed and not self.draft_error:
+            save_draft(self.draft_path, [self.known[key] for key in self.selected])
+            self.draft_changed = False
+
+    def close(self):
+        self.stop.request(StopReason.SHUTDOWN)
+        self.credit_stop.request(StopReason.SHUTDOWN)
+        self.worker.close()
+        self.credit_worker.close()
+        self.persist()

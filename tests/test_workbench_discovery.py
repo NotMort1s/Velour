@@ -1,0 +1,103 @@
+import time
+import threading
+
+from uav_downloader.entrypoints.workbench import Workbench
+from uav_downloader.entrypoints.workbench_discovery import Discovery
+from uav_downloader.sites.hanime1 import Hanime1BrowseError
+
+
+def test_discovery_ignores_replaced_search_and_keeps_cross_page_draft(tmp_path, monkeypatch):
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    app = Workbench(tmp_path)
+    queries = []
+
+    def fetch(site, base, query, page, language, *, cancel_check):
+        queries.append((site, base, query, page))
+        return {
+            'categories': [{'name': '最新', 'url': 'https://supjav.com/'}],
+            'videos': [{'url': f'https://supjav.com/{page}.html', 'title': f'作品 {page}',
+                        'thumbnail': 'https://img.supjav.com/test.jpg'}],
+        }
+
+    def load(page):
+        return app.execute('browse.load', {'site': 'SupJav', 'query': '作品', 'page': page})['revision']
+
+    def result(revision):
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            reply = app.execute('browse.status', {'revision': revision})
+            if reply['status'] != 'loading':
+                return reply
+            time.sleep(.01)
+        raise AssertionError('Discovery worker did not return')
+
+    app.discovery = Discovery(app.service, app.queue, app.destination, fetcher=fetch)
+    try:
+        stale = load(1)
+        current = load(2)
+        assert result(stale)['status'] == 'stale'
+        second, = result(current)['videos']
+        assert queries[-1] == ('SupJav', '', '作品', 2)
+        first, = result(load(1))['videos']
+        assert first['key'] != second['key']
+        assert app.execute('browse.select', {'keys': [first['key'], second['key']]}) == {'count': 2}
+        assert app.execute('app.shutdown', {})['saved']
+        app = Workbench(tmp_path)
+        draft = app.execute('browse.options', {})['draft']
+        assert [item['key'] for item in draft] == [first['key'], second['key']]
+        one, = app.execute('browse.submit', {'keys': [first['key']], 'start': False})
+        assert one['status'] == 'accepted'
+        duplicate, = app.execute('browse.submit', {'keys': [first['key']], 'start': False})
+        assert duplicate['status'] == 'duplicate'
+        row, = app.snapshot()['rows']
+        assert row['workKey'] == first['key'] and row['queued']
+    finally:
+        if not app.closed:
+            assert app.execute('app.shutdown', {})['saved']
+
+
+def test_discovery_diagnostic_excludes_request_details(tmp_path, monkeypatch):
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    app = Workbench(tmp_path)
+
+    def denied(*args, **kwargs):
+        raise Hanime1BrowseError('challenge', 'https://hanime1.me/search?private=unsafe', 'listing', status=403)
+
+    app.discovery = Discovery(app.service, app.queue, app.destination, fetcher=denied)
+    try:
+        request = app.execute('browse.load', {'site': 'Hanime1'})
+        try:
+            app.discovery.pending.result(timeout=3)
+        except Hanime1BrowseError:
+            pass
+        result = app.execute('browse.status', request)
+        assert result['status'] == 'error'
+        assert result['diagnostic']['status'] == 403
+        assert result['diagnostic']['reason'] == 'challenge'
+        assert 'unsafe' not in str(result)
+    finally:
+        assert app.execute('app.shutdown', {})['saved']
+
+
+def test_discovery_timeout_cancels_the_active_request(tmp_path, monkeypatch):
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    app = Workbench(tmp_path)
+    release = threading.Event()
+    app.discovery = Discovery(app.service, app.queue, app.destination,
+                              fetcher=lambda *args, **kwargs: release.wait(3))
+    try:
+        revision = app.execute('browse.load', {'site': 'Hanime1'})
+        assert app.execute('browse.status', revision)['status'] == 'loading'
+        app.discovery.deadline = 0
+        timeout = app.execute('browse.status', revision)
+        assert timeout['diagnostic']['reason'] == 'timeout'
+        assert app.discovery.stop.requested.is_set()
+        release.set()
+        app.discovery.pending.result(timeout=3)
+        assert app.execute('browse.status', revision) == timeout
+    finally:
+        release.set()
+        assert app.execute('app.shutdown', {})['saved']

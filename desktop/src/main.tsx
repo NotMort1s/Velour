@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Compass, Download, Info, ListFilter, Plus, Radio, Settings2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Discovery } from "./discovery";
 import "./workbench.css";
 
 type Row = {
@@ -12,6 +13,7 @@ type Row = {
   progress: number; speed: string; eta: string; error: string; destination: string;
   complete: boolean; video: string; subtitle: string;
   resume: string; scheduledAt: number; retryAt: number;
+  workKey: string; local: boolean; queued: boolean;
 };
 type Snapshot = { rows: Row[]; cursor: string | null; paused: boolean };
 type Update = { cursor: string; paused: boolean; notices: string[] } & (
@@ -78,7 +80,9 @@ function App() {
   const [closing, setClosing] = useState(false);
   const busy = mutating || closing;
   const [connecting, setConnecting] = useState(true);
-  const [settings, setSettings] = useState(() => localStorage.getItem("uav-preview-page") === "settings");
+  const [page, setPage] = useState(() => localStorage.getItem("uav-preview-page") || "downloads");
+  const settings = page === "settings";
+  const discovering = page === "discovery";
   const [light, setLight] = useState(() => localStorage.getItem("uav-preview-theme") === "light");
   const scroll = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
@@ -125,7 +129,7 @@ function App() {
   async function connect() {
     setConnecting(true);
     try {
-      const info = await request<Hello>("hello", { protocol: 2 });
+      const info = await request<Hello>("hello", { protocol: 3 });
       await refresh(true);
       setError("");
       setHello(info);
@@ -138,8 +142,8 @@ function App() {
 
   useEffect(() => { void connect(); }, []);
   useEffect(() => {
-    localStorage.setItem("uav-preview-page", settings ? "settings" : "downloads");
-  }, [settings]);
+    localStorage.setItem("uav-preview-page", page);
+  }, [page]);
   useEffect(() => {
     document.documentElement.dataset.theme = light ? "light" : "dark";
     document.documentElement.classList.toggle("dark", !light);
@@ -242,14 +246,16 @@ function App() {
     <aside className="rail" aria-label="工作区">
       <div className="brand"><span className="brand-icon"><Download size={19} /></span><span>UAV Browser<small>SpaceUI 预览</small></span></div>
       <nav>
-        <Button className="nav-button" disabled title="发现将在后续预览中开放"><Compass size={17} /> <span>发现</span></Button>
-        <Button className="nav-button" aria-current={!settings ? "page" : undefined} onClick={() => setSettings(false)}><Download size={17} /> <span>下载</span></Button>
+        <Button className="nav-button" aria-current={discovering ? "page" : undefined} onClick={() => setPage("discovery")}><Compass size={17} /> <span>发现</span></Button>
+        <Button className="nav-button" aria-current={page === "downloads" ? "page" : undefined} onClick={() => setPage("downloads")}><Download size={17} /> <span>下载</span></Button>
         <Button className="nav-button" disabled title="追踪将在后续预览中开放"><Radio size={17} /> <span>追踪</span></Button>
-        <Button className="nav-button" aria-current={settings ? "page" : undefined} onClick={() => setSettings(true)}><Settings2 size={17} /> <span>设置</span></Button>
+        <Button className="nav-button" aria-current={settings ? "page" : undefined} onClick={() => setPage("settings")}><Settings2 size={17} /> <span>设置</span></Button>
       </nav>
       <div className="service"><span className={hello ? "health ready" : "health"} />{hello ? "下载服务已连接" : "下载服务未连接"}</div>
     </aside>
-    <main className="main">
+    <Discovery active={discovering} connected={!!hello && !closing} connectionError={error} reconnect={connect}
+      rows={snapshot.rows} downloadChanged={refresh} />
+    <main className="main" hidden={discovering}>
       <header className="page-header">
         <div><h1>{settings ? "设置" : "下载"}</h1>{!settings && <p>{snapshot.rows.length} 条任务</p>}</div>
         {!settings && <Button className="primary" disabled={!hello || busy} onClick={() => { setAdding(!adding); setAddResult([]); }}><Plus size={17} /> 添加链接</Button>}
@@ -322,7 +328,7 @@ function App() {
         </div>
       </>}
     </main>
-    {!settings && inspector && <aside className="inspector" aria-label="任务详情" onKeyDown={event => { if (event.key === "Escape") closeDetails(); }}>
+    {!settings && !discovering && inspector && <aside className="inspector" aria-label="任务详情" onKeyDown={event => { if (event.key === "Escape") closeDetails(); }}>
       <header><h2>任务详情</h2><Button aria-label="关闭详情" onClick={closeDetails}><X size={17}/></Button></header>
       <h3>{inspector.title}</h3>
       <dl><dt>状态</dt><dd>{statusLabels[inspector.state] || inspector.state}</dd>
