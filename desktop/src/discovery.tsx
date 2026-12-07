@@ -29,7 +29,18 @@ const diagnostics: Record<string, string> = {
   rate: "站点限制了请求频率", challenge: "站点要求浏览器验证",
   network: "无法连接站点", timeout: "请求超时", proxy: "代理无法连接", forbidden: "站点拒绝了访问",
   dns: "无法解析站点域名", tls: "无法建立安全连接", server: "站点服务器暂时不可用",
-  page: "站点返回的页面无法识别",
+  page: "站点返回的页面无法识别", missing: "站点找不到请求的页面",
+  redirect: "站点跳转到了未受支持的域名", http: "站点返回了 HTTP 错误",
+};
+const connectionModes: Record<string, string> = { direct: "直连", system: "跟随系统", manual: "手动代理" };
+const connectionStages: Record<string, string> = { listing: "读取作品列表", session: "建立站点会话" };
+const recovery: Record<string, string> = {
+  timeout: "可在「设置 → 连接」核对代理方式，再重试。",
+  network: "可先用浏览器确认站点是否可访问，再核对应用的连接设置。",
+  proxy: "请在「设置 → 连接」核对代理状态与地址。",
+  page: "可打开站点核对页面是否正常，再重试当前筛选。",
+  challenge: "请先在系统浏览器中检查该站点的访问状态。",
+  rate: "请稍后重试，避免连续刷新。",
 };
 
 function Cover({ video }: { video: Video }) {
@@ -293,8 +304,16 @@ export function Discovery({ active, connected, connectionError, reconnect, rows,
       {failure ? <section className="discover-state" role="alert">
         <h2>无法加载作品</h2>
         <p>{diagnostics[String(failure.diagnostic?.reason)] || failure.message}</p>
-        {!!failure.diagnostic?.status && <p>HTTP {failure.diagnostic.status}</p>}
-        {!!failure.diagnostic?.retry_after && <p>建议等待 {failure.diagnostic.retry_after} 秒后重试。</p>}
+        {failure.diagnostic && <dl className="discover-diagnostic">
+          {failure.diagnostic.site && <div><dt>站点</dt><dd>{failure.diagnostic.site}</dd></div>}
+          {failure.diagnostic.stage && <div><dt>阶段</dt><dd>{connectionStages[String(failure.diagnostic.stage)] || failure.diagnostic.stage}</dd></div>}
+          {failure.diagnostic.proxy && <div><dt>连接方式</dt><dd>{connectionModes[String(failure.diagnostic.proxy)] || failure.diagnostic.proxy}</dd></div>}
+          {!!failure.diagnostic.status && <div><dt>HTTP 状态</dt><dd>{failure.diagnostic.status}</dd></div>}
+          {typeof failure.diagnostic.elapsed_ms === "number" &&
+            <div><dt>耗时</dt><dd>{(failure.diagnostic.elapsed_ms / 1000).toFixed(1)} 秒</dd></div>}
+        </dl>}
+        {!!failure.diagnostic?.retry_after ? <p>建议等待 {failure.diagnostic.retry_after} 秒后重试。</p>
+          : recovery[String(failure.diagnostic?.reason)] && <p>{recovery[String(failure.diagnostic?.reason)]}</p>}
         <div className="actions">
           {scope && <Button onClick={() => void load(scope)} disabled={!connected}>重试</Button>}
           {failure.diagnostic && <Button onClick={() => {

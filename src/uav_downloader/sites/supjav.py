@@ -1040,7 +1040,7 @@ class SupJavBrowser:
         if reason == 'blocked':
             raise MirrorsBlockedError(url)
         if reason != 'ok':
-            raise RuntimeError(
+            raise ListingResponseError(
                 'SupJav returned an unrecognized listing page. '
                 'Check the network/proxy and Cloudflare settings, then retry.')
         soup = BeautifulSoup(resp.content, 'html.parser')

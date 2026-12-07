@@ -44,6 +44,21 @@ class MirrorsBlockedError(Exception):
     pass
 
 
+class MirrorRequestError(RuntimeError):
+    """Safe structured failure data for the listing and download interfaces."""
+
+    def __init__(self, message, *, statuses=(), network=False, redirect=False, challenge=False):
+        super().__init__(message)
+        self.statuses = tuple(sorted(statuses))
+        self.network = network
+        self.redirect = redirect
+        self.challenge = challenge
+
+
+class ListingResponseError(RuntimeError):
+    """The site responded but the listing could not be recognized."""
+
+
 class DownloadIncompleteError(Exception):
     """A resumable segment download stopped with a few chunks outstanding."""
 
@@ -285,7 +300,9 @@ def fetch_with_mirrors(scraper, url, site_key, validate, timeout=15, headers_fac
             details.append('untrusted redirect rejected')
         if saw_challenge:
             details.append('some attempts also encountered a site challenge')
-        raise RuntimeError(f'{site_label}: ' + '; '.join(details))
+        raise MirrorRequestError(f'{site_label}: ' + '; '.join(details),
+                                 statuses=http_failures, network=saw_transport_failure,
+                                 redirect=saw_untrusted_redirect, challenge=saw_challenge)
     return None, None, ('empty' if saw_real or not saw_challenge else 'blocked')
 
 # ── Global speed limiter (token bucket) ──────────────────────────

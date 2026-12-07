@@ -239,6 +239,8 @@ h2 { margin: 0; font-weight: 600; }
 }
 .discover-state { display: grid; justify-items: start; gap: 10px; padding: 44px 24px; color: var(--muted); }
 .discover-state h2 { color: var(--ink); }
+.discover-diagnostic { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 2px 0; }
+.discover-diagnostic dd { margin: 3px 0 0; color: var(--ink); }
 .discover-pagination { justify-content: center; padding-top: 9px; border-top: 1px solid var(--line); }
 .discover-dialog {
   margin: auto;

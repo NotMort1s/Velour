@@ -7,6 +7,8 @@ import time
 from urllib.parse import urlsplit
 import webbrowser
 
+from requests.exceptions import ConnectionError, HTTPError, ProxyError, SSLError, Timeout
+
 from uav_downloader.core import config
 from uav_downloader.core.browse_draft import available_pick, read_draft, save_draft
 from uav_downloader.core.browse_service import BROWSERS, fetch_listing, hanime_filter_url, video_badge
@@ -15,10 +17,51 @@ from uav_downloader.core.preferences import read_browse_preferences
 from uav_downloader.core.stop import StopContext, StopReason, stop_scope
 from uav_downloader.core.subscriptions import canonical_watch, work_key
 from uav_downloader.i18n.locales import T
+from uav_downloader.sites.base import ListingResponseError, MirrorRequestError, MirrorsBlockedError
 from uav_downloader.sites.hanime1 import Hanime1BrowseError, Hanime1Browser
 
 
 LISTING_TIMEOUT = 30
+
+
+def _failure_details(error):
+    if isinstance(error, Hanime1BrowseError):
+        return {key: error.diagnostic[key] for key in ('reason', 'stage', 'status', 'retry_after', 'proxy')
+                if key in error.diagnostic}
+    if isinstance(error, MirrorsBlockedError):
+        return {'reason': 'challenge'}
+    if isinstance(error, ListingResponseError):
+        return {'reason': 'page'}
+    if isinstance(error, ProxyError):
+        return {'reason': 'proxy'}
+    if isinstance(error, SSLError):
+        return {'reason': 'tls'}
+    if isinstance(error, Timeout):
+        return {'reason': 'timeout'}
+    if isinstance(error, ConnectionError):
+        return {'reason': 'network'}
+    statuses = ()
+    if isinstance(error, MirrorRequestError):
+        statuses = error.statuses
+        if not statuses:
+            return {'reason': 'redirect' if error.redirect else 'network' if error.network else 'challenge'}
+    elif isinstance(error, HTTPError) and error.response is not None:
+        statuses = (error.response.status_code,)
+    if statuses:
+        if 429 in statuses:
+            reason = 'rate'
+        elif 403 in statuses or 401 in statuses:
+            reason = 'forbidden'
+        elif 407 in statuses:
+            reason = 'proxy'
+        elif all(500 <= code < 600 for code in statuses):
+            reason = 'server'
+        elif statuses == (404,):
+            reason = 'missing'
+        else:
+            reason = 'http'
+        return {'reason': reason, 'status': statuses[0] if len(statuses) == 1 else '/'.join(map(str, statuses))}
+    return {'reason': 'unknown', 'type': type(error).__name__}
 
 
 def image_url(value):
@@ -102,8 +145,9 @@ class Discovery:
                                     cancel_check=stop.requested.is_set)
 
         self.pending = self.worker.submit(fetch)
-        self.deadline = time.monotonic() + LISTING_TIMEOUT
-        self.requested = site, page
+        self.start_time = time.monotonic()
+        self.deadline = self.start_time + LISTING_TIMEOUT
+        self.requested = site, page, config.get_proxy_mode()
         self.result = None
         return {'revision': self.revision}
 
@@ -112,23 +156,23 @@ class Discovery:
             return {'status': 'stale'}
         if self.result is not None:
             return self.result
-        site, page = self.requested
+        site, page, proxy = self.requested
+        diagnostic = {'site': site, 'stage': 'listing', 'proxy': proxy,
+                      'elapsed_ms': round((time.monotonic() - self.start_time) * 1000)}
         if not self.pending.done():
             if time.monotonic() < self.deadline:
                 return {'status': 'loading'}
             self.stop.request(StopReason.CANCEL)
-            self.result = {'status': 'error', 'message': '站点请求超过 30 秒。请重试或检查连接。',
-                           'diagnostic': {'reason': 'timeout', 'stage': 'listing', 'site': site}}
+            self.result = {'status': 'error', 'message': '站点列表请求超时。',
+                           'diagnostic': dict(diagnostic, reason='timeout')}
             return self.result
         try:
             data = self.pending.result()
-        except Hanime1BrowseError as error:
-            raw = error.diagnostic
-            diagnostic = {key: raw[key] for key in ('reason', 'stage', 'status', 'retry_after', 'proxy') if key in raw}
-            self.result = {'status': 'error', 'message': 'Hanime1 页面请求失败。', 'diagnostic': diagnostic}
         except Exception as error:
-            self.result = {'status': 'error', 'message': '请求失败。请检查连接或稍后重试。',
-                           'diagnostic': {'type': type(error).__name__, 'site': site}}
+            details = _failure_details(error)
+            diagnostic.update(details)
+            self.result = {'status': 'error', 'message': '请求失败。请查看连接诊断或稍后重试。',
+                           'diagnostic': diagnostic}
         else:
             categories = {str(index): entry['url'] for index, entry in enumerate(data['categories'])}
             self.categories[site] = categories

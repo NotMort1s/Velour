@@ -1,6 +1,8 @@
 import time
 import threading
 
+import pytest
+
 from uav_downloader.entrypoints.workbench import Workbench
 from uav_downloader.entrypoints.workbench_discovery import Discovery
 from uav_downloader.sites.hanime1 import Hanime1BrowseError
@@ -76,7 +78,36 @@ def test_discovery_diagnostic_excludes_request_details(tmp_path, monkeypatch):
         assert result['status'] == 'error'
         assert result['diagnostic']['status'] == 403
         assert result['diagnostic']['reason'] == 'challenge'
+        assert result['diagnostic']['site'] == 'Hanime1'
         assert 'unsafe' not in str(result)
+    finally:
+        assert app.execute('app.shutdown', {})['saved']
+
+
+def test_mirror_diagnostic_preserves_response_statuses_without_exception_text(tmp_path, monkeypatch):
+    from uav_downloader.core import config
+    from uav_downloader.sites.base import MirrorRequestError
+
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    monkeypatch.setattr(config, 'get_proxy_mode', lambda: 'direct')
+    app = Workbench(tmp_path)
+
+    def throttled(*args, **kwargs):
+        raise MirrorRequestError('https://name:secret@example.test/', statuses={429, 502})
+
+    app.discovery = Discovery(app.service, app.queue, app.destination, fetcher=throttled)
+    try:
+        request = app.execute('browse.load', {'site': 'SupJav'})
+        with pytest.raises(MirrorRequestError):
+            app.discovery.pending.result(timeout=3)
+        result = app.execute('browse.status', request)
+        assert result['status'] == 'error'
+        details = result['diagnostic']
+        assert details == {'reason': 'rate', 'site': 'SupJav', 'stage': 'listing',
+                           'proxy': 'direct', 'status': '429/502', 'elapsed_ms': details['elapsed_ms']}
+        assert details['elapsed_ms'] >= 0
+        assert 'secret' not in str(result)
     finally:
         assert app.execute('app.shutdown', {})['saved']
 
