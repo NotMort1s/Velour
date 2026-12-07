@@ -28,6 +28,9 @@ export function formatTaskTime(seconds: number, language: Language) {
 // Columns are Traditional Chinese, English, Japanese, and Thai.
 export type LocaleCatalog = Record<string, readonly [string, string, string, string]>;
 const labels: LocaleCatalog = {
+  "手动代理": ["手動代理", "Manual proxy", "手動プロキシ", "พร็อกซีที่กำหนดเอง"],
+  "直连": ["直接連線", "Direct", "直接接続", "เชื่อมต่อโดยตรง"],
+  "站点": ["網站", "Site", "サイト", "เว็บไซต์"],
   "{n} 项新作品待确认": ["{n} 項新作品待確認", "{n} new works await confirmation", "確認待ちの新着作品 {n} 件", "มีผลงานใหม่รอยืนยัน {n} รายการ"],
   "请求超时": ["請求逾時", "Request timed out", "リクエストがタイムアウトしました", "คำขอหมดเวลา"],
   "站点要求浏览器验证": ["網站要求瀏覽器驗證", "The site requires browser verification", "サイトがブラウザー認証を要求しています", "เว็บไซต์ต้องการการยืนยันผ่านเบราว์เซอร์"],

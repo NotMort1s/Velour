@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { FolderOpen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { languageOf, languages, translator, type Language } from "./locale";
+import { settingsLabels } from "./settings-locale";
 
 export type Theme = "dark" | "light" | "system";
 type PrefValue = string | number | boolean | string[];
@@ -20,7 +21,6 @@ const groups: [Group, string][] = [
   ["download", "下载"], ["connection", "连接"], ["subtitles", "字幕"],
   ["appearance", "外观"], ["notifications", "通知"], ["updates", "更新"], ["migration", "数据迁移"],
 ];
-const choices = (values: [string, string][]) => values.map(([value, label]) => <option key={value} value={value}>{label}</option>);
 const providers: [string, string][] = [
   ["local", "本地翻译"], ["openai", "OpenAI"], ["anthropic", "Anthropic"], ["gemini", "Gemini"], ["openai-compatible", "OpenAI 兼容服务"],
 ];
@@ -37,7 +37,9 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
     language: Language; onLanguage: (language: Language) => void;
     onTheme: (theme: Theme) => void; onDirty: (dirty: boolean) => void; resetSignal: number;
     onUpdate: (version: string) => void; onCloseError: string; reconnect: () => Promise<void> }) {
-  const t = translator(language);
+  const t = translator(language, settingsLabels);
+  const choices = (values: [string, string][]) => values.map(([value, label]) =>
+    <option key={value} value={value}>{t(label)}</option>);
   const [group, setGroup] = useState<Group>("download");
   const [prefs, setPrefs] = useState<Prefs>();
   const [draft, setDraft] = useState<Prefs>({});
@@ -147,7 +149,7 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
 
   function change(next: Group) {
     if (next === group || busy) return;
-    if (dirty && !window.confirm("当前设置有未保存的修改。放弃修改并切换分组？")) return;
+    if (dirty && !window.confirm(t("当前设置有未保存的修改。放弃修改并切换分组？"))) return;
     if ("theme" in draft && typeof prefs?.theme === "string") onTheme(prefs.theme as Theme);
     setGroup(next);
     setDraft({}); setFeedback(undefined);
@@ -183,15 +185,15 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
 
   const value = (key: string) => draft[key] ?? prefs?.[key];
   const textField = (key: string, name: string, type = "text", attrs: { min?: number; max?: number; step?: string; placeholder?: string } = {}) =>
-    <label key={key} className="settings-field">{name}<input aria-label={name} type={type} required={type === "number"} {...attrs}
+    <label key={key} className="settings-field">{t(name)}<input aria-label={t(name)} type={type} required={type === "number"} {...attrs}
       value={String(value(key) ?? "")} onChange={event => edit(key, event.target.value)} /></label>;
   const selectField = (key: string, name: string, options: [string, string][]) =>
-    <label key={key} className="settings-field">{name}<select aria-label={name} value={String(key === "theme" ? theme : value(key) ?? "")}
+    <label key={key} className="settings-field">{t(name)}<select aria-label={t(name)} value={String(key === "theme" ? theme : value(key) ?? "")}
       onChange={event => { edit(key, event.target.value); if (key === "theme") onTheme(event.target.value as Theme); }}>
       {choices(options)}</select></label>;
   const toggle = (key: string, name: string) =>
     <label className="settings-toggle"><input type="checkbox" checked={value(key) === true}
-      onChange={event => edit(key, event.target.checked)} />{name}</label>;
+      onChange={event => edit(key, event.target.checked)} />{t(name)}</label>;
   const disabled = busy || !connected;
   const canInstall = updateMode === "signed";
   const updateBusy = ["checking", "downloading"].includes(update?.status ?? "");
@@ -206,12 +208,12 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
     {(onCloseError || feedback) && <div className={`notice ${onCloseError || feedback?.error ? "danger" : ""}`}
       role={onCloseError || feedback?.error ? "alert" : "status"}>
       {onCloseError || feedback?.text}
-      {onCloseError && <Button onClick={() => void reconnect()}>重新连接</Button>}
-      {!onCloseError && feedback?.error && !prefs && <Button onClick={() => void load()}>重试读取</Button>}
+      {onCloseError && <Button onClick={() => void reconnect()}>{t("重新连接")}</Button>}
+      {!onCloseError && feedback?.error && !prefs && <Button onClick={() => void load()}>{t("重试读取")}</Button>}
     </div>}
     <div className="settings-scroll">
-      {group === "migration" ? <MigrationPanel profilePath={profilePath} /> :
-      !prefs ? <p>{connected ? "正在读取设置…" : "正在等待下载服务…"}</p> : <>
+      {group === "migration" ? <MigrationPanel profilePath={profilePath} language={language} /> :
+      !prefs ? <p>{t(connected ? "正在读取设置…" : "正在等待下载服务…")}</p> : <>
         <form className="settings-form" onSubmit={event => { event.preventDefault(); save(); }}>
           <fieldset disabled={disabled} className="settings-grid">
             {group === "download" && <>
@@ -219,7 +221,7 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
                 <Button type="button" onClick={() => void perform(async () => {
                   const path = await invoke<string | null>("choose_download_folder");
                   if (path) edit("download_directory", path);
-                })}><FolderOpen size={16} /> 选择目录</Button></div>
+                })}><FolderOpen size={16} /> {t("选择目录")}</Button></div>
               {textField("minimum_free_gb", "最低剩余空间（GiB）", "number", { min: 0, max: 1024, step: "any" })}
               {textField("download_concurrency", "同时下载任务数", "number", { min: 1, max: 32 })}
               {textField("max_workers_per_video", "每个视频的下载线程", "number", { min: 1, max: 16 })}
@@ -234,21 +236,22 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
             {group === "connection" && <>
               {selectField("proxy_mode", "代理模式", [["direct", "直连"], ["system", "跟随系统"], ["manual", "手动代理"]])}
               {value("proxy_mode") === "manual" && textField("proxy_url", "手动代理地址", "password",
-                { placeholder: prefs.proxy_has_credentials ? "已有凭据，留空保留" : "http://127.0.0.1:7890" })}
-              {value("proxy_mode") === "manual" && !!prefs.proxy_endpoint && <p className="settings-note">已配置 {String(prefs.proxy_endpoint)}</p>}
+                { placeholder: prefs.proxy_has_credentials ? t("已有凭据，留空保留") : "http://127.0.0.1:7890" })}
+              {value("proxy_mode") === "manual" && !!prefs.proxy_endpoint && <p className="settings-note">{t("已配置 {endpoint}", { endpoint: String(prefs.proxy_endpoint) })}</p>}
               {selectField("browse_default_site", "发现页默认站点", (prefs.browse_site_order as string[]).map(site => [site, site]))}
               <Button type="button" onClick={() => void perform(async () => {
                 const result = await request<{ status: string; endpoint: string }>("settings.system-proxy");
-                setFeedback({ text: result.endpoint ? `系统代理 ${result.endpoint}` : `系统代理未返回可用地址（${result.status}）` });
-              })}>检测系统代理</Button>
+                setFeedback({ text: result.endpoint ? t("系统代理 {endpoint}", { endpoint: result.endpoint })
+                  : t("系统代理未返回可用地址（{status}）", { status: result.status }) });
+              })}>{t("检测系统代理")}</Button>
             </>}
             {group === "subtitles" && <>
               {selectField("subtitle_mode", "默认字幕", [["none", "关闭"], ["ja", "日文"], ["en", "英文"], ["zh", "中文"], ["all", "全部"]])}
               {selectField("recognition_quality", "识别质量", [["auto", "自动"], ["quality", "优先质量"], ["balanced", "平衡"], ["fast", "优先速度"]])}
             </>}
             {group === "appearance" && <>
-              {selectField("theme", t("主题"), [["dark", t("深色")], ["light", t("浅色")], ["system", t("跟随系统")]])}
-              {selectField("lang", t("界面语言"), languages.map(([code, label]) => [code, label]))}
+              {selectField("theme", "主题", [["dark", "深色"], ["light", "浅色"], ["system", "跟随系统"]])}
+              {selectField("lang", "界面语言", languages.map(([code, label]) => [code, label]))}
               <label className="settings-field">{t("预览数据目录")}<code>{profilePath}</code></label>
             </>}
             {group === "notifications" && toggle("notify_on_complete", "下载完成时在应用内提示")}
@@ -267,23 +270,23 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
           void perform(async () => {
             const saved = await request<Site>("settings.save-site", { values: { host: site.host, ua: agent, ...(cookie ? { cookie } : {}) } });
             setSite(saved); setAgent(saved.ua); setCookie("");
-          }, "站点访问设置已保存。");
+          }, t("站点访问设置已保存。"));
         }}>
-          <h2>站点访问</h2>
+          <h2>{t("站点访问")}</h2>
           <fieldset disabled={disabled} className="settings-grid">
-            <label className="settings-field">站点<select aria-label="站点访问域名" value={site.host} onChange={event => {
-              if (!siteDirty || window.confirm("放弃尚未保存的站点设置？")) void loadSite(event.target.value);
+            <label className="settings-field">{t("站点")}<select aria-label={t("站点访问域名")} value={site.host} onChange={event => {
+              if (!siteDirty || window.confirm(t("放弃尚未保存的站点设置？"))) void loadSite(event.target.value);
             }}>{choices(site.available.map(host => [host, host]))}</select></label>
-            <label className="settings-field">用户代理<input aria-label="站点用户代理" value={agent} onChange={event => setAgent(event.target.value)} /></label>
-            <label className="settings-field">站点凭据<input type="password" aria-label="站点凭据" value={cookie}
-              placeholder={site.has_cookie ? "已保存，留空保留" : "可留空"} onChange={event => setCookie(event.target.value)} /></label>
+            <label className="settings-field">{t("用户代理")}<input aria-label={t("站点用户代理")} value={agent} onChange={event => setAgent(event.target.value)} /></label>
+            <label className="settings-field">{t("站点凭据")}<input type="password" aria-label={t("站点凭据")} value={cookie}
+              placeholder={t(site.has_cookie ? "已保存，留空保留" : "可留空")} onChange={event => setCookie(event.target.value)} /></label>
           </fieldset>
           <footer className="actions"><Button type="button" disabled={disabled || (!site.has_cookie && !site.ua)} onClick={() => {
-            if (window.confirm("清除该站点的访问配置？")) void perform(async () => {
+            if (window.confirm(t("清除该站点的访问配置？"))) void perform(async () => {
               const saved = await request<Site>("settings.save-site", { values: { host: site.host, clear: true } });
               setSite(saved); setAgent(saved.ua); setCookie("");
-            }, "站点访问设置已清除。");
-          }}>清除站点设置</Button><Button type="submit" disabled={disabled || !siteDirty}>保存站点设置</Button></footer>
+            }, t("站点访问设置已清除。"));
+          }}>{t("清除站点设置")}</Button><Button type="submit" disabled={disabled || !siteDirty}>{t("保存站点设置")}</Button></footer>
         </form>}
         {group === "subtitles" && profile && <form className="settings-form" onSubmit={event => {
           event.preventDefault();
@@ -293,57 +296,57 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
               values: { provider: profile.provider, ...other, ...(api_key ? { api_key } : {}) },
             });
             setProfile(saved); setTranslationDraft({ base_url: saved.base_url, model: saved.model, api_key: "" });
-          }, "翻译服务已保存。");
+          }, t("翻译服务已保存。"));
         }}>
-          <h2>翻译服务</h2>
+          <h2>{t("翻译服务")}</h2>
           <fieldset className="settings-grid" disabled={disabled}>
-            <label className="settings-field">服务提供方<select aria-label="翻译服务提供方" value={profile.provider} onChange={event => {
-              if (!profileDirty || window.confirm("放弃尚未保存的翻译设置？")) void loadProfile(event.target.value);
+            <label className="settings-field">{t("服务提供方")}<select aria-label={t("翻译服务提供方")} value={profile.provider} onChange={event => {
+              if (!profileDirty || window.confirm(t("放弃尚未保存的翻译设置？"))) void loadProfile(event.target.value);
             }}>{choices(providers)}</select></label>
             {profile.provider !== "local" && <>
-              <label className="settings-field">服务地址<input aria-label="翻译服务地址" value={translationDraft.base_url} onChange={event => setTranslationDraft({ ...translationDraft, base_url: event.target.value })} /></label>
-              <label className="settings-field">模型<input aria-label="翻译模型" value={translationDraft.model} onChange={event => setTranslationDraft({ ...translationDraft, model: event.target.value })} /></label>
-              <label className="settings-field">API 密钥<input aria-label="翻译 API 密钥" type="password" placeholder={profile.key_source === "protected" ? "已保存，留空保留" : profile.key_source === "environment" ? "由环境变量提供" : "可留空"}
+              <label className="settings-field">{t("服务地址")}<input aria-label={t("翻译服务地址")} value={translationDraft.base_url} onChange={event => setTranslationDraft({ ...translationDraft, base_url: event.target.value })} /></label>
+              <label className="settings-field">{t("模型")}<input aria-label={t("翻译模型")} value={translationDraft.model} onChange={event => setTranslationDraft({ ...translationDraft, model: event.target.value })} /></label>
+              <label className="settings-field">{t("API 密钥")}<input aria-label={t("翻译 API 密钥")} type="password" placeholder={t(profile.key_source === "protected" ? "已保存，留空保留" : profile.key_source === "environment" ? "由环境变量提供" : "可留空")}
                 value={translationDraft.api_key} onChange={event => setTranslationDraft({ ...translationDraft, api_key: event.target.value })} /></label>
             </>}
           </fieldset>
           <footer className="actions">
             {profile.key_source === "protected" && <Button type="button" disabled={disabled} onClick={() => {
-              if (!window.confirm("清除已保存的翻译密钥？")) return;
+              if (!window.confirm(t("清除已保存的翻译密钥？"))) return;
               void perform(async () => {
                 const saved = await request<Profile>("settings.save-translation", { values: {
                   provider: profile.provider, base_url: profile.base_url, model: profile.model, clear_key: true,
                 } });
                 setProfile(saved); setTranslationDraft({ base_url: saved.base_url, model: saved.model, api_key: "" });
-              }, "翻译密钥已清除。");
-            }}>清除已存密钥</Button>}
-            <Button type="submit" disabled={disabled}>使用并保存此服务</Button>
+              }, t("翻译密钥已清除。"));
+            }}>{t("清除已存密钥")}</Button>}
+            <Button type="submit" disabled={disabled}>{t("使用并保存此服务")}</Button>
           </footer>
         </form>}
         {group === "updates" && <section className="settings-form">
-          <h2>发布版本</h2>
-          <p>当前版本 {update?.version || "—"}</p>
-          <p role="status">{update?.status === "available" ? (update.cancelled ? "已取消下载。" : `发现 SpaceUI ${update.latest}`)
-            : update?.status === "downloading" ? `正在下载并验证 SpaceUI ${update.latest}…`
-            : update?.status === "ready" ? `SpaceUI ${update.latest} 已下载。安装前会校验发布签名。`
-            : update?.status === "download_failed" ? update.error : updateLabels[update?.status ?? "idle"]}</p>
-          {update?.status === "downloading" && <progress className="update-progress" aria-label="更新下载进度"
+          <h2>{t("发布版本")}</h2>
+          <p>{t("当前版本 {version}", { version: update?.version || "—" })}</p>
+          <p role="status">{update?.status === "available" ? (update.cancelled ? t("已取消下载。") : t("发现 SpaceUI {version}", { version: update.latest ?? "" }))
+            : update?.status === "downloading" ? t("正在下载并验证 SpaceUI {version}…", { version: update.latest ?? "" })
+            : update?.status === "ready" ? t("SpaceUI {version} 已下载。安装前会校验发布签名。", { version: update.latest ?? "" })
+            : update?.status === "download_failed" ? update.error : t(updateLabels[update?.status ?? "idle"] ?? updateLabels.idle)}</p>
+          {update?.status === "downloading" && <progress className="update-progress" aria-label={t("更新下载进度")}
             max={update.total || 1} value={update.done || 0} />}
-          {updateMode === "portable" && <p className="settings-note">免安装版请从发布页下载新版并解压到新目录。</p>}
-          {updateMode === "unconfigured" && <p className="settings-note">当前构建未配置发布公钥，请从发布页获取新版。</p>}
+          {updateMode === "portable" && <p className="settings-note">{t("免安装版请从发布页下载新版并解压到新目录。")}</p>}
+          {updateMode === "unconfigured" && <p className="settings-note">{t("当前构建未配置发布公钥，请从发布页获取新版。")}</p>}
           <div className="actions">
             <Button disabled={disabled || updateBusy || update?.status === "ready"} onClick={() => void perform(async () =>
-              setUpdate(await request<Update>("updates.check")))}>手动检查</Button>
+              setUpdate(await request<Update>("updates.check")))}>{t("手动检查")}</Button>
             {canInstall && updateOffer && <Button className="primary" disabled={disabled} onClick={() => void perform(async () =>
-              setUpdate(await request<Update>("updates.download")))}>下载更新</Button>}
+              setUpdate(await request<Update>("updates.download")))}>{t("下载更新")}</Button>}
             {update?.status === "downloading" && <Button disabled={disabled} onClick={() => void perform(async () =>
-              setUpdate(await request<Update>("updates.cancel")))}>取消下载</Button>}
+              setUpdate(await request<Update>("updates.cancel")))}>{t("取消下载")}</Button>}
             {canInstall && update?.status === "ready" && <Button className="primary" disabled={disabled || dirty} onClick={() => {
-              if (window.confirm("保存下载队列并退出 Browser，打开更新安装程序？进行中的下载将停止。")) {
+              if (window.confirm(t("保存下载队列并退出 Browser，打开更新安装程序？进行中的下载将停止。"))) {
                 void perform(async () => { await invoke("desktop_update_install"); });
               }
-            }}>退出并安装</Button>}
-            <Button disabled={disabled} onClick={() => void perform(async () => { await request("updates.open"); })}>打开发布页</Button>
+            }}>{t("退出并安装")}</Button>}
+            <Button disabled={disabled} onClick={() => void perform(async () => { await request("updates.open"); })}>{t("打开发布页")}</Button>
           </div>
         </section>}
       </>}
@@ -359,7 +362,8 @@ type MigrationReport = { tasks: number; subscriptions: boolean; settings: boolea
   authors: number; works: number; drafts: number; resumeTasks: number; missingPaths: number };
 const workspaceNames = { original: "原预览配置", migrated: "旧版迁移副本" };
 
-function MigrationPanel({ profilePath }: { profilePath?: string }) {
+function MigrationPanel({ profilePath, language }: { profilePath?: string; language: Language }) {
+  const t = translator(language, settingsLabels);
   const [status, setStatus] = useState<MigrationStatus>();
   const [queue, setQueue] = useState("");
   const [credentials, setCredentials] = useState(false);
@@ -379,54 +383,58 @@ function MigrationPanel({ profilePath }: { profilePath?: string }) {
     setStatus(result);
     setQueue(previous => previous || result.source || "");
   }
-  useEffect(() => { void run("正在读取迁移状态…", load); }, []);
+  useEffect(() => { void run(t("正在读取迁移状态…"), load); }, []);
   const report = status?.report;
 
-  return <section className="settings-form" aria-label="旧版 Browser 数据迁移">
-    <h2>旧版 Browser 数据迁移</h2>
+  return <section className="settings-form" aria-label={t("旧版 Browser 数据迁移")}>
+    <h2>{t("旧版 Browser 数据迁移")}</h2>
     {busy && <p role="status">{busy}</p>}
     {error && <p className="notice danger" role="alert">{error}</p>}
-    {!status && !!error && <Button onClick={() => void run("正在读取迁移状态…", load)}>重试</Button>}
+    {!status && !!error && <Button onClick={() => void run(t("正在读取迁移状态…"), load)}>{t("重试")}</Button>}
     {status && <>
       <dl className="migration-status">
-        <div><dt>当前使用</dt><dd>{workspaceNames[status.current]}</dd></div>
-        <div><dt>下次启动</dt><dd>{workspaceNames[status.next]}</dd></div>
+        <div><dt>{t("当前使用")}</dt><dd>{t(workspaceNames[status.current])}</dd></div>
+        <div><dt>{t("下次启动")}</dt><dd>{t(workspaceNames[status.next])}</dd></div>
       </dl>
       {profilePath && <p className="settings-note"><code>{profilePath}</code></p>}
-      {!status.managed ? <p>此窗口从指定的数据目录启动。请从默认入口重新打开以切换配置。</p>
+      {!status.managed ? <p>{t("此窗口从指定的数据目录启动。请从默认入口重新打开以切换配置。")}</p>
         : status.ready ? <>
-          {report && <p role="status">复制完成。共 {report.tasks} 条任务记录、{report.drafts} 条发现草稿、{report.resumeTasks} 项任务的续传缓存。
-            {report.subscriptions && `订阅库含 ${report.authors} 位作者和 ${report.works} 条作品记录。`}</p>}
-          {!!report?.missingPaths && <p className="settings-note">{report.missingPaths} 个旧版下载目录无法访问，相关任务将使用新目录。</p>}
-          <p className="settings-note">两个配置分别保存。切换后请关闭并重新打开预览。迁移副本首次使用时已关闭启动时订阅检查和更新检查，可在各自的设置页重新开启。</p>
+          {report && <p role="status">{t("复制完成。共 {tasks} 条任务记录、{drafts} 条发现草稿、{resume} 项任务的续传缓存。", {
+              tasks: report.tasks, drafts: report.drafts, resume: report.resumeTasks,
+            })}
+            {report.subscriptions && <> {t("订阅库含 {authors} 位作者和 {works} 条作品记录。", {
+              authors: report.authors, works: report.works,
+            })}</>}</p>}
+          {!!report?.missingPaths && <p className="settings-note">{t("{n} 个旧版下载目录无法访问，相关任务将使用新目录。", { n: report.missingPaths })}</p>}
+          <p className="settings-note">{t("两个配置分别保存。切换后请关闭并重新打开预览。迁移副本首次使用时已关闭启动时订阅检查和更新检查，可在各自的设置页重新开启。")}</p>
           <div className="actions">
-            <Button disabled={!!busy || status.next === "migrated"} onClick={() => void run("正在保存启动选择…", async () =>
+            <Button disabled={!!busy || status.next === "migrated"} onClick={() => void run(t("正在保存启动选择…"), async () =>
               setStatus(await invoke<MigrationStatus>("migration_select", { migrated: true }))
-            )}>下次启动使用迁移副本</Button>
-            <Button disabled={!!busy || status.next === "original"} onClick={() => void run("正在保存启动选择…", async () =>
+            )}>{t("下次启动使用迁移副本")}</Button>
+            <Button disabled={!!busy || status.next === "original"} onClick={() => void run(t("正在保存启动选择…"), async () =>
               setStatus(await invoke<MigrationStatus>("migration_select", { migrated: false }))
-            )}>下次启动使用原预览配置</Button>
+            )}>{t("下次启动使用原预览配置")}</Button>
           </div>
         </> : <form className="migration-form" onSubmit={event => {
           event.preventDefault();
-          void run("正在复制并校验旧版数据…", async () => {
+          void run(t("正在复制并校验旧版数据…"), async () => {
             await invoke<MigrationReport>("migration_prepare", { queue: queue.trim(), includeCredentials: credentials });
             await load();
           });
         }}>
-          <p className="settings-note">先关闭旧版 Browser。迁移会复制下载记录、发现草稿、订阅数据和可识别的续传缓存。未完成任务使用独立下载目录，旧版成品保留在原目录供查看。</p>
+          <p className="settings-note">{t("先关闭旧版 Browser。迁移会复制下载记录、发现草稿、订阅数据和可识别的续传缓存。未完成任务使用独立下载目录，旧版成品保留在原目录供查看。")}</p>
           <div className="settings-directory">
-            <label className="settings-field">旧版下载记录 CSV
+            <label className="settings-field">{t("旧版下载记录 CSV")}
               <input value={queue} disabled={!!busy} onChange={event => setQueue(event.target.value)} required />
             </label>
-            <Button type="button" disabled={!!busy} onClick={() => void run("正在打开文件选择器…", async () => {
+            <Button type="button" disabled={!!busy} onClick={() => void run(t("正在打开文件选择器…"), async () => {
               const path = await invoke<string | null>("choose_migration_queue");
               if (path) setQueue(path);
-            })}><FolderOpen size={16} /> 选择 CSV</Button>
+            })}><FolderOpen size={16} /> {t("选择 CSV")}</Button>
           </div>
           <label className="settings-toggle"><input type="checkbox" checked={credentials} disabled={!!busy}
-            onChange={event => setCredentials(event.target.checked)} />同时复制站点、代理和翻译凭据</label>
-          <div className="actions"><Button className="primary" type="submit" disabled={!!busy || !queue.trim()}>创建迁移副本</Button></div>
+            onChange={event => setCredentials(event.target.checked)} />{t("同时复制站点、代理和翻译凭据")}</label>
+          <div className="actions"><Button className="primary" type="submit" disabled={!!busy || !queue.trim()}>{t("创建迁移副本")}</Button></div>
         </form>}
     </>}
   </section>;
