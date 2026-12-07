@@ -12,6 +12,7 @@ use std::{
 };
 use tauri::{Emitter, Manager};
 mod migration;
+mod update_install;
 
 #[derive(Default)]
 struct Core {
@@ -36,7 +37,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn launch(profile: &Path) -> Result<Self, String> {
+    fn launch(profile: &Path, version: &str) -> Result<Self, String> {
         let errlog = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -45,6 +46,7 @@ impl Worker {
         let mut child = Command::new(core_executable()?)
             .arg("--profile")
             .arg(profile)
+            .args(["--desktop-version", version])
             .current_dir(profile)
             .env("PYTHONUTF8", "1")
             .creation_flags(0x08000000)
@@ -152,7 +154,7 @@ fn communicate(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Va
         let profiles = app.state::<migration::Profiles>();
         let profile = profiles.launch_path()?;
         std::fs::create_dir_all(profile).map_err(|err| err.to_string())?;
-        *worker = Some(Worker::launch(profile)?);
+        *worker = Some(Worker::launch(profile, &app.package_info().version.to_string())?);
     }
     worker.as_mut().expect("worker is initialized").request(method, params)
 }
@@ -169,7 +171,8 @@ async fn core_request(app: tauri::AppHandle, method: String, params: Value) -> R
         | "tracking.settings" | "tracking.assign"
         | "settings.get" | "settings.save" | "settings.system-proxy"
         | "settings.translation" | "settings.save-translation" | "settings.site" | "settings.save-site"
-        | "updates.startup" | "updates.status" | "updates.check" | "updates.open") {
+        | "updates.startup" | "updates.status" | "updates.check" | "updates.open"
+        | "updates.download" | "updates.cancel") {
         return Err("此操作没有开放给界面。".into());
     }
     tauri::async_runtime::spawn_blocking(move || communicate(&app, &method, params))
@@ -269,6 +272,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             core_request, choose_download_folder, choose_migration_queue,
             migration::migration_status, migration::migration_prepare, migration::migration_select,
+            update_install::desktop_update_supported, update_install::desktop_update_install,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {

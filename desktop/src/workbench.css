@@ -134,6 +134,7 @@ h2 { margin: 0; font-weight: 600; }
 .migration-status dt { color: var(--muted); }
 .migration-status dd { margin: 3px 0 0; font-weight: 600; }
 .migration-form { display: grid; gap: 12px; margin-top: 12px; }
+.update-progress { display: block; width: min(100%, 360px); accent-color: var(--accent); margin: 12px 0; }
 .workspace-notice {
   position: fixed;
   z-index: 3;

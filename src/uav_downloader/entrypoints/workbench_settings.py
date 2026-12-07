@@ -1,4 +1,4 @@
-"""Settings and read-only update commands for the SpaceUI desktop."""
+"""Settings and update commands for the SpaceUI desktop."""
 
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -6,7 +6,7 @@ import webbrowser
 
 from uav_downloader import metadata
 from uav_downloader.core import config, updater
-from uav_downloader.core.update_service import UpdateService
+from uav_downloader.entrypoints.workbench_updates import RELEASES_PAGE, WorkbenchUpdates
 
 
 GROUPS = {
@@ -36,8 +36,10 @@ class WorkbenchSettings:
     def __init__(self, app, *, updates=None):
         self.app = app
         self.service = app.service
-        self.updates = updates or UpdateService()
+        self.updates = updates or WorkbenchUpdates(app.root)
         self.update_future = None
+        self.release = None
+        self.installer = None
         self.startup_done = False
         self.automatic = False
         self.update = {'status': 'idle'}
@@ -105,38 +107,78 @@ class WorkbenchSettings:
             return self._status()
         if method == 'updates.check':
             self._status()
-            if self.update_future is None:
+            if self.update_future is None and self.installer is None:
                 self._check(automatic=False)
             return self._status()
         if method == 'updates.status':
             return self._status()
         if method == 'updates.open':
-            if not webbrowser.open(f'https://github.com/{metadata.GITHUB_REPOSITORY}/releases'):
+            if not webbrowser.open(RELEASES_PAGE):
                 raise ValueError('无法打开发布页面。')
             return {'opened': True}
+        if method == 'updates.download':
+            self._status()
+            if self.update['status'] not in ('available', 'download_failed') or self.release is None:
+                raise ValueError('请先检查可用的 SpaceUI 安装包。')
+            self.update_future = self.updates.download(self.release)
+            self.update = {'status': 'downloading', 'latest': self.release.version}
+            return self._status()
+        if method == 'updates.cancel':
+            if self.update['status'] == 'downloading':
+                self.updates.cancel()
+            return self._status()
+        if method == 'updates.install-info':
+            self._status()
+            if self.update['status'] != 'ready' or self.installer is None:
+                raise ValueError('请先下载并校验更新安装包。')
+            return {'path': str(self.installer), 'sha256': self.release.sha256, 'size': self.release.size}
         raise ValueError('未知设置操作。')
 
     def _check(self, *, automatic):
         self.automatic = automatic
+        self.release = None
         self.update = {'status': 'checking'}
         self.update_future = self.updates.check()
 
     def _status(self):
         if self.update_future and self.update_future.done():
-            try:
-                release = self.update_future.result()
-            except Exception:
-                release = None
-            self.update_future = None
-            if self.automatic and config.get_subscriber_preferences()['disable_auto_update']:
-                self.update = {'status': 'disabled'}
-            elif not release:
-                self.update = {'status': 'failed'}
+            future, self.update_future = self.update_future, None
+            if self.update['status'] == 'downloading':
+                self._download_result(future)
             else:
-                latest = release.get('version', '')
-                self.update = {'status': 'available' if updater.is_newer(latest, metadata.VERSION) else 'current',
-                               'latest': latest}
-        return dict(self.update, version=metadata.VERSION, automatic=self.automatic)
+                self._check_result(future)
+        status = dict(self.update, version=self.app.desktop_version, automatic=self.automatic)
+        if self.update['status'] == 'downloading':
+            status.update(done=self.updates.progress(), total=self.release.size)
+        return status
+
+    def _check_result(self, future):
+        if self.automatic and config.get_subscriber_preferences()['disable_auto_update']:
+            self.update = {'status': 'disabled'}
+            return
+        try:
+            self.release = future.result()
+        except Exception:
+            self.update = {'status': 'failed'}
+            return
+        if not self.release:
+            self.update = {'status': 'no_release'}
+            return
+        latest = self.release.version
+        self.update = {'status': 'available' if updater.is_newer(latest, self.app.desktop_version) else 'current',
+                       'latest': latest}
+
+    def _download_result(self, future):
+        latest = self.release.version
+        try:
+            self.installer = future.result()
+        except InterruptedError:
+            self.update = {'status': 'available', 'latest': latest, 'cancelled': True}
+        except Exception as error:
+            message = str(error) if type(error) in {RuntimeError, ValueError} else '无法写入更新安装包。请检查磁盘空间和权限。'
+            self.update = {'status': 'download_failed', 'latest': latest, 'error': message}
+        else:
+            self.update = {'status': 'ready', 'latest': latest}
 
     def close(self):
         self.updates.close()

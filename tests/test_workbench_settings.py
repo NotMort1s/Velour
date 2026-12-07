@@ -7,6 +7,7 @@ from uav_downloader.apps import downloads
 from uav_downloader.core import config
 from uav_downloader.entrypoints.workbench import Workbench
 from uav_downloader.entrypoints.workbench_settings import WorkbenchSettings
+from uav_downloader.entrypoints.workbench_updates import Release
 
 
 @pytest.fixture
@@ -67,7 +68,7 @@ def test_settings_redact_credentials_and_separate_update_startup_policy(preview)
         def check(self):
             self.calls += 1
             ready = Future()
-            ready.set_result({'version': '9.8.7'})
+            ready.set_result(Release('9.8.7', 'fixture', 0, ''))
             return ready
 
         def close(self):

@@ -118,7 +118,7 @@ def _remove_quiet(path):
         pass
 
 
-def download_asset(url, dest_path, progress_cb=None, timeout=60, cancel_check=None):
+def download_asset(url, dest_path, progress_cb=None, timeout=60, cancel_check=None, expected_size=None):
     part_path = dest_path + '.part'
     _remove_quiet(part_path)
     try:
@@ -135,15 +135,17 @@ def download_asset(url, dest_path, progress_cb=None, timeout=60, cancel_check=No
                         raise InterruptedError('Update cancelled')
                     if not chunk:
                         continue
-                    f.write(chunk)
                     downloaded += len(chunk)
+                    if expected_size is not None and downloaded > expected_size:
+                        raise ValueError('Update exceeds its published size')
+                    f.write(chunk)
                     if progress_cb:
                         try:
                             progress_cb(downloaded, total)
                         except Exception:
                             pass
 
-        if os.path.getsize(part_path) <= 3_000_000:
+        if downloaded <= 3_000_000 or (expected_size is not None and downloaded != expected_size):
             _remove_quiet(part_path)
             return False
         with open(part_path, 'rb') as f:

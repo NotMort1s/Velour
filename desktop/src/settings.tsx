@@ -9,7 +9,8 @@ type Prefs = Record<string, PrefValue>;
 type Group = "download" | "connection" | "subtitles" | "appearance" | "notifications" | "updates" | "migration";
 type Profile = { provider: string; base_url: string; model: string; key_source: string };
 type Site = { host: string; ua: string; has_cookie: boolean; available: string[] };
-type Update = { status: string; version: string; latest?: string; automatic?: boolean };
+type Update = { status: string; version: string; latest?: string; automatic?: boolean;
+  done?: number; total?: number; error?: string; cancelled?: boolean };
 type Feedback = { text: string; error?: boolean };
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
@@ -26,6 +27,7 @@ const numberFields = new Set(["minimum_free_gb", "download_concurrency", "max_wo
 const updateLabels: Record<string, string> = {
   idle: "尚未检查", checking: "正在检查发布版本…", disabled: "已按设置跳过启动检查",
   failed: "无法读取发布信息。请检查连接后重试。", current: "当前版本已是最新",
+  no_release: "目前没有发布可安装的 SpaceUI 更新。",
 };
 
 export function SettingsPanel({ active, connected, profilePath, theme, onTheme, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
@@ -43,6 +45,7 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
   const [cookie, setCookie] = useState("");
   const [agent, setAgent] = useState("");
   const [update, setUpdate] = useState<Update>();
+  const [canInstall, setCanInstall] = useState(false);
   const startup = useRef(false);
   const readID = useRef(0);
   const checkedNotice = useRef("");
@@ -71,12 +74,15 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
     void request<Update>("updates.startup").then(setUpdate).catch(() => setUpdate({ status: "failed", version: "" }));
   }, [connected]);
   useEffect(() => {
-    if (update?.status !== "checking" || !connected) return;
+    if (!connected || !["checking", "downloading"].includes(update?.status ?? "")) return;
     const timer = setTimeout(() => {
       void request<Update>("updates.status").then(setUpdate).catch(() => setUpdate({ status: "failed", version: "" }));
     }, 420);
     return () => clearTimeout(timer);
   }, [update, connected]);
+  useEffect(() => {
+    if (active && group === "updates") void invoke<boolean>("desktop_update_supported").then(setCanInstall).catch(() => setCanInstall(false));
+  }, [active, group]);
   useEffect(() => {
     if (update?.automatic && update.status === "available" && update.latest && update.latest !== checkedNotice.current) {
       checkedNotice.current = update.latest;
@@ -174,6 +180,8 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
     <label className="settings-toggle"><input type="checkbox" checked={value(key) === true}
       onChange={event => edit(key, event.target.checked)} />{name}</label>;
   const disabled = busy || !connected;
+  const updateBusy = ["checking", "downloading"].includes(update?.status ?? "");
+  const updateOffer = update?.status === "available" || update?.status === "download_failed";
 
   return <main className="main preferences" hidden={!active}>
     <header className="page-header"><div><h1>设置</h1><p>UAV Browser</p></div></header>
@@ -300,11 +308,25 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
         {group === "updates" && <section className="settings-form">
           <h2>发布版本</h2>
           <p>当前版本 {update?.version || "—"}</p>
-          <p role="status">{update?.status === "available" ? `发现发布版本 ${update.latest}` : updateLabels[update?.status ?? "idle"]}</p>
-          <p className="settings-note">SpaceUI 预览可查看发布信息，安装更新仍需手动选择对应安装包。</p>
+          <p role="status">{update?.status === "available" ? (update.cancelled ? "已取消下载。" : `发现 SpaceUI ${update.latest}`)
+            : update?.status === "downloading" ? `正在下载并验证 SpaceUI ${update.latest}…`
+            : update?.status === "ready" ? `SpaceUI ${update.latest} 已通过完整性校验，可以安装。`
+            : update?.status === "download_failed" ? update.error : updateLabels[update?.status ?? "idle"]}</p>
+          {update?.status === "downloading" && <progress className="update-progress" aria-label="更新下载进度"
+            max={update.total || 1} value={update.done || 0} />}
+          {!canInstall && <p className="settings-note">免安装版请从发布页下载新版并解压到新目录。</p>}
           <div className="actions">
-            <Button disabled={disabled || update?.status === "checking"} onClick={() => void perform(async () =>
+            <Button disabled={disabled || updateBusy || update?.status === "ready"} onClick={() => void perform(async () =>
               setUpdate(await request<Update>("updates.check")))}>手动检查</Button>
+            {canInstall && updateOffer && <Button className="primary" disabled={disabled} onClick={() => void perform(async () =>
+              setUpdate(await request<Update>("updates.download")))}>下载更新</Button>}
+            {update?.status === "downloading" && <Button disabled={disabled} onClick={() => void perform(async () =>
+              setUpdate(await request<Update>("updates.cancel")))}>取消下载</Button>}
+            {canInstall && update?.status === "ready" && <Button className="primary" disabled={disabled || dirty} onClick={() => {
+              if (window.confirm("保存下载队列并退出 Browser，打开更新安装程序？进行中的下载将停止。")) {
+                void perform(async () => { await invoke("desktop_update_install"); });
+              }
+            }}>退出并安装</Button>}
             <Button disabled={disabled} onClick={() => void perform(async () => { await request("updates.open"); })}>打开发布页</Button>
           </div>
         </section>}

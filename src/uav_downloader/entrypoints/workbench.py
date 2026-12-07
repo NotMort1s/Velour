@@ -7,6 +7,7 @@ from pathlib import Path
 from queue import Empty
 import sys
 from uuid import uuid4
+from uav_downloader.metadata import VERSION
 
 
 PROTOCOL_VERSION = 5
@@ -14,13 +15,14 @@ MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 
 class Workbench:
-    def __init__(self, root):
+    def __init__(self, root, *, desktop_version=VERSION):
         from uav_downloader.core import config
         from uav_downloader.core.subscriptions import Subscriber
         from uav_downloader.core.task_service import TaskService
         from uav_downloader.i18n.locales import set_lang
 
         self.root = root
+        self.desktop_version = desktop_version
         configured = config.get_download_directory()
         self.destination = configured if configured and Path(configured).is_absolute() else str(root / 'Downloads')
         self.notify_on_complete = config.get_notify_on_complete()
@@ -44,12 +46,10 @@ class Workbench:
 
     def execute(self, method, params):
         if method == 'hello':
-            from uav_downloader.metadata import VERSION
-
             if params.get('protocol') != PROTOCOL_VERSION:
                 raise ValueError('界面与下载服务的协议版本不匹配。')
             self._tracking().begin()
-            return {'protocol': PROTOCOL_VERSION, 'version': VERSION,
+            return {'protocol': PROTOCOL_VERSION, 'version': self.desktop_version,
                     'profile': str(self.root), 'destination': self.destination, 'theme': self.theme}
         if method == 'tasks.snapshot':
             return self.snapshot(params.get('cursor'))
@@ -335,6 +335,7 @@ def serve(app, source, sink):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', required=True, type=Path)
+    parser.add_argument('--desktop-version', default=VERSION)
     parser.add_argument('--prepare-legacy-profile', type=Path, metavar='QUEUE_CSV')
     parser.add_argument('--legacy-data', type=Path)
     parser.add_argument('--include-credentials', action='store_true')
@@ -379,7 +380,7 @@ def main():
             import fcntl
 
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        app = Workbench(root)
+        app = Workbench(root, desktop_version=options.desktop_version)
         try:
             serve(app, sys.stdin.buffer, wire)
         finally:
