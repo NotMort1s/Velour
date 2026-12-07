@@ -154,16 +154,60 @@ fn communicate(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Va
 #[tauri::command]
 async fn core_request(app: tauri::AppHandle, method: String, params: Value) -> Result<Value, String> {
     if !matches!(method.as_str(), "hello" | "tasks.snapshot" | "tasks.add" | "tasks.action"
+        | "tasks.product" | "tasks.undo-remove"
         | "browse.options" | "browse.load" | "browse.status" | "browse.credits"
         | "browse.select" | "browse.submit" | "browse.open" | "browse.creator"
         | "tracking.status" | "tracking.refresh" | "tracking.check" | "tracking.cancel"
         | "tracking.identify" | "tracking.scan" | "tracking.resolve" | "tracking.apply"
         | "tracking.author" | "tracking.clear" | "tracking.submit" | "tracking.ignore"
-        | "tracking.settings" | "tracking.assign") {
+        | "tracking.settings" | "tracking.assign"
+        | "settings.get" | "settings.save" | "settings.system-proxy"
+        | "settings.translation" | "settings.save-translation" | "settings.site" | "settings.save-site"
+        | "updates.startup" | "updates.status" | "updates.check" | "updates.open") {
         return Err("此操作没有开放给界面。".into());
     }
     tauri::async_runtime::spawn_blocking(move || communicate(&app, &method, params))
         .await.map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+async fn choose_download_folder(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    let owner = window.hwnd().map_err(|err| err.to_string())?.0 as isize;
+    let (send, mut receive) = tauri::async_runtime::channel(1);
+    window.run_on_main_thread(move || {
+        let _ = send.try_send(show_folder_picker(owner));
+    }).map_err(|err| err.to_string())?;
+    receive.recv().await.ok_or("目录选择器已关闭。")?
+        .map_err(|err| format!("无法打开 Windows 目录选择器（{}）。", err.code()))
+}
+
+fn show_folder_picker(owner: isize) -> windows::core::Result<Option<String>> {
+    use windows::{
+        core::{w, HRESULT},
+        Win32::{
+            Foundation::HWND,
+            System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER},
+            UI::Shell::{
+                FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
+                FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+            },
+        },
+    };
+    const CANCELLED: HRESULT = HRESULT(0x800704C7_u32 as i32);
+    // The Tauri window thread already owns the STA and remains alive until the dialog closes.
+    unsafe {
+        let picker: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+        picker.SetOptions(picker.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
+        picker.SetTitle(w!("选择下载目录"))?;
+        match picker.Show(Some(HWND(owner as *mut _))) {
+            Err(err) if err.code() == CANCELLED => return Ok(None),
+            result => result?,
+        }
+        let name = picker.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let path = name.to_string();
+        CoTaskMemFree(Some(name.0.cast()));
+        path.map(Some).map_err(Into::into)
+    }
 }
 
 fn save_and_stop(app: &tauri::AppHandle) -> Result<(), String> {
@@ -193,7 +237,7 @@ fn request_close(app: tauri::AppHandle) {
 fn main() {
     tauri::Builder::default()
         .manage(Core::default())
-        .invoke_handler(tauri::generate_handler![core_request])
+        .invoke_handler(tauri::generate_handler![core_request, choose_download_folder])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();

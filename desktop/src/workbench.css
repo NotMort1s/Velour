@@ -100,10 +100,44 @@ h2 { margin: 0; font-weight: 600; }
 .inspector h3 { margin: 16px 0; color: var(--ink); overflow-wrap: anywhere; font-weight: 650; }
 .inspector dt { color: var(--muted); margin-top: 14px; }
 .inspector dd { margin: 3px 0; overflow-wrap: anywhere; }
-.settings { padding: 8px 26px 26px; overflow: auto; }
-.settings h2 { margin: 18px 0 9px; }
-.settings p { color: var(--muted); margin: 12px 0 4px; }
-.settings code { overflow-wrap: anywhere; }
+.settings-scroll { min-height: 0; overflow: auto; padding: 18px 24px 28px; }
+.preferences .notice { margin: 12px 24px 0; }
+.settings-form { max-width: 860px; padding: 14px 0 16px; border-bottom: 1px solid var(--line); }
+.settings-form + .settings-form { margin-top: 10px; }
+.settings-form h2 { margin: 0 0 12px; }
+.settings-form p { margin: 6px 0; }
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr));
+  gap: 12px 18px;
+  padding: 0;
+  border: 0;
+}
+.settings-field { display: grid; gap: 5px; min-width: 0; color: var(--muted); }
+.settings-field input, .settings-field select {
+  min-width: 0;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--ink);
+}
+.settings-field code { overflow-wrap: anywhere; user-select: all; }
+.settings-directory { grid-column: 1 / -1; display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+.settings-directory .settings-field { flex: 1 1 220px; }
+.settings-toggle { display: flex; gap: 8px; align-items: center; }
+.settings-toggle input { flex: 0 0 auto; }
+.settings-form footer, .settings-form > .actions { margin-top: 12px; }
+.settings-note { color: var(--muted); overflow-wrap: anywhere; }
+.workspace-notice {
+  position: fixed;
+  z-index: 3;
+  right: 12px;
+  bottom: 12px;
+  max-width: min(510px, calc(100vw - 24px));
+  margin: 0;
+}
 
 @media (max-width: 1000px) {
   .inspector { position: fixed; z-index: 2; inset-block: 0; inset-inline-end: 0; width: min(320px, 80vw); box-shadow: -12px 0 30px #0a0e1d66; }
@@ -285,4 +319,6 @@ h2 { margin: 0; font-weight: 600; }
   .tracking-tabs, .tracking-scroll { padding-inline: 12px; }
   .tracking .notice { margin-inline: 12px; }
   .tracking-list > li { align-items: flex-start; flex-wrap: wrap; }
+  .settings-scroll { padding-inline: 12px; }
+  .preferences .notice { margin-inline: 12px; }
 }

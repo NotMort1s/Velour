@@ -1,0 +1,98 @@
+from concurrent.futures import Future
+from pathlib import Path
+
+import pytest
+
+from uav_downloader.apps import downloads
+from uav_downloader.core import config
+from uav_downloader.entrypoints.workbench import Workbench
+from uav_downloader.entrypoints.workbench_settings import WorkbenchSettings
+
+
+@pytest.fixture
+def preview(tmp_path, monkeypatch):
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    app = Workbench(tmp_path)
+    try:
+        yield app
+    finally:
+        if not app.closed:
+            app.execute('app.shutdown', {})
+
+
+def test_download_preferences_apply_to_new_tasks_and_keep_old_destinations(preview, tmp_path, monkeypatch):
+    first_url = 'https://supjav.com/111.html'
+    second_url = 'https://supjav.com/222.html'
+    previous = preview.destination
+    assert preview.execute('tasks.add', {'urls': [first_url]})[0]['status'] == 'accepted'
+    first = preview.snapshot()['rows'][0]
+    changed = tmp_path / 'CustomDownloads'
+    values = {'download_directory': str(changed), 'minimum_free_gb': 3.5, 'download_concurrency': 3}
+    result = preview.execute('settings.save', {'group': 'download', 'values': values})
+    assert all(result[key] == value for key, value in values.items())
+    assert preview.service.manager.max_concurrent == 3
+    assert preview.execute('tasks.add', {'urls': [second_url]})[0]['status'] == 'accepted'
+    first_again, second = preview.snapshot()['rows']
+    assert first == first_again
+    assert first_again['destination'] == previous and second['destination'] == str(changed)
+    with pytest.raises(ValueError):
+        preview.execute('settings.save', {'group': 'download', 'values': {'minimum_free_gb': 99999}})
+    assert preview.execute('settings.get', {})['minimum_free_gb'] == 3.5
+    def no_space(_path):
+        return type('Disk', (), {'free': 1024})()
+    monkeypatch.setattr(downloads.shutil, 'disk_usage', no_space)
+    blocked, = preview.execute('tasks.action', {'action': 'start', 'ids': [second['id']]})
+    assert not blocked['accepted'] and '3.5 GiB' in blocked['error']
+    assert config.get_download_directory() == str(changed)
+
+
+def test_settings_redact_credentials_and_separate_update_startup_policy(preview):
+    secret = 'fixture-only-secret'
+    result = preview.execute('settings.save', {'group': 'connection', 'values': {
+        'proxy_mode': 'manual', 'proxy_url': f'http://tester:{secret}@127.0.0.1:7890',
+    }})
+    assert result['proxy_url'] == '' and result['proxy_has_credentials']
+    assert result['proxy_endpoint'] == 'http://127.0.0.1:7890'
+    assert secret not in str(result)
+    result = preview.execute('settings.save-site', {'values': {
+        'host': 'hanime1.me', 'cookie': secret, 'ua': 'Test Agent',
+    }})
+    assert result['has_cookie'] and secret not in str(result)
+
+    class Updates:
+        def __init__(self):
+            self.calls = 0
+
+        def check(self):
+            self.calls += 1
+            ready = Future()
+            ready.set_result({'version': '9.8.7'})
+            return ready
+
+        def close(self):
+            pass
+
+    fake = Updates()
+    preview.preferences.close()
+    preview.preferences = WorkbenchSettings(preview, updates=fake)
+    preview.execute('settings.save', {'group': 'updates', 'values': {'disable_auto_update': True}})
+    assert preview.execute('updates.startup', {})['status'] == 'disabled'
+    assert fake.calls == 0
+    manual = preview.execute('updates.check', {})
+    assert manual['status'] == 'available' and not manual['automatic'] and fake.calls == 1
+    assert preview.execute('updates.startup', {}) == manual
+
+
+def test_task_history_removal_can_be_undone_and_leaves_files_alone(preview):
+    url = 'https://supjav.com/333.html'
+    preview.service.manager.add_item(url, state='已下載', dest=preview.destination)
+    row = preview.snapshot()['rows'][0]
+    product = Path(preview.destination) / 'keep.txt'
+    product.parent.mkdir(exist_ok=True)
+    product.write_text('preserve', encoding='utf-8')
+    removed = preview.execute('tasks.action', {'action': 'remove', 'ids': [row['id']]})
+    assert removed == {'count': 1, 'undoable': True}
+    assert not preview.snapshot()['rows'] and product.read_text(encoding='utf-8') == 'preserve'
+    assert preview.execute('tasks.undo-remove', {}) == {'restored': True}
+    assert preview.snapshot()['rows'][0]['id'] == row['id']

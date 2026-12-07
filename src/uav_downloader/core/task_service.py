@@ -913,7 +913,9 @@ class TaskService:
             except Exception as exc:
                 if isinstance(exc, StorageWriteError):
                     self._stop_for_storage_error()
-                if write_key is not None:
+                # Rejected input never reached persistence and must not be
+                # replayed as a pending write during shutdown.
+                if write_key is not None and not isinstance(exc, (ValueError, TypeError)):
                     self._failed_writes[write_key] = action, deepcopy(args), exc
                 future.set_exception(exc)
             else:

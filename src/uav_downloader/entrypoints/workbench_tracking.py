@@ -40,6 +40,10 @@ class Tracking:
     def _changed(self):
         self.version += 1
 
+    def set_destination(self, path):
+        self.destination = path
+        self._changed()
+
     def begin(self):
         if self.begun:
             return

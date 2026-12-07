@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Discovery } from "./discovery";
 import { Tracking } from "./tracking";
+import { SettingsPanel, type Theme } from "./settings";
 import "./workbench.css";
 
 type Row = {
@@ -16,12 +17,13 @@ type Row = {
   resume: string; scheduledAt: number; retryAt: number;
   workKey: string; local: boolean; queued: boolean;
   source: string; creator: string;
+  canCancel: boolean; hasVideo: boolean;
 };
 type Snapshot = { rows: Row[]; cursor: string | null; paused: boolean };
 type Update = { cursor: string; paused: boolean; notices: string[] } & (
   { rows: Row[] } | { base: string; changes: Row[]; order?: string[] }
 );
-type Hello = { protocol: number; profile: string; destination: string };
+type Hello = { protocol: number; profile: string; destination: string; theme?: Theme };
 type ActionResult = { id: string; accepted: boolean; error?: string };
 type AddResult = { url: string; status: string; error?: string };
 
@@ -87,7 +89,18 @@ function App() {
   const discovering = page === "discovery";
   const tracking = page === "tracking";
   const [pendingWorks, setPendingWorks] = useState(0);
-  const [light, setLight] = useState(() => localStorage.getItem("uav-preview-theme") === "light");
+  const [theme, setTheme] = useState<Theme>(() => {
+    const saved = localStorage.getItem("uav-preview-theme");
+    return saved === "light" || saved === "system" ? saved : "dark";
+  });
+  const [dirtySettings, setDirtySettings] = useState(false);
+  const [resetSettings, setResetSettings] = useState(0);
+  const [nextPage, setNextPage] = useState("");
+  const [newRelease, setNewRelease] = useState("");
+  const [undoable, setUndoable] = useState(false);
+  const [taskDecision, setTaskDecision] = useState<{ action: "remove" | "cancel"; ids: string[] }>();
+  const discardDialog = useRef<HTMLDialogElement>(null);
+  const taskDialog = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
   const detailTrigger = useRef<HTMLElement | null>(null);
@@ -133,7 +146,8 @@ function App() {
   async function connect() {
     setConnecting(true);
     try {
-      const info = await request<Hello>("hello", { protocol: 4 });
+      const info = await request<Hello>("hello", { protocol: 5 });
+      if (info.theme) setTheme(info.theme);
       await refresh(true);
       setError("");
       setHello(info);
@@ -149,10 +163,26 @@ function App() {
     localStorage.setItem("uav-preview-page", page);
   }, [page]);
   useEffect(() => {
-    document.documentElement.dataset.theme = light ? "light" : "dark";
-    document.documentElement.classList.toggle("dark", !light);
-    localStorage.setItem("uav-preview-theme", light ? "light" : "dark");
-  }, [light]);
+    const preference = window.matchMedia("(prefers-color-scheme: light)");
+    const apply = () => {
+      const light = theme === "light" || (theme === "system" && preference.matches);
+      document.documentElement.dataset.theme = light ? "light" : "dark";
+      document.documentElement.classList.toggle("dark", !light);
+    };
+    apply();
+    preference.addEventListener("change", apply);
+    return () => preference.removeEventListener("change", apply);
+  }, [theme]);
+
+  function navigate(target: string) {
+    if (page === target) return;
+    if (settings && dirtySettings) {
+      setNextPage(target);
+      discardDialog.current?.showModal();
+      return;
+    }
+    setPage(target);
+  }
   useEffect(() => {
     setSelected(previous => {
       const current = new Set([...previous].filter(id => visibleIds.has(id)));
@@ -217,7 +247,7 @@ function App() {
 
   function act(action: string, ids: string[]) {
     void mutate(async () => {
-      const result = await request<ActionResult[] | { accepted: boolean }>("tasks.action", { action, ids });
+      const result = await request<ActionResult[] | { accepted?: boolean; count?: number; undoable?: boolean }>("tasks.action", { action, ids });
       if (Array.isArray(result)) {
         const succeeded = new Set(result.filter(item => item.accepted).map(item => item.id));
         setSelected(previous => new Set([...previous].filter(id => !succeeded.has(id))));
@@ -226,7 +256,24 @@ function App() {
           const row = snapshot.rows.find(task => task.id === item.id);
           return [row?.title, item.error || "操作未接受，请检查任务状态。"].filter(Boolean).join(" · ");
         }).join("\n"));
+      } else if (action === "remove") {
+        setUndoable(!!result.undoable);
+        setDetail(previous => ids.includes(previous) ? "" : previous);
+        setNotice(`已移除 ${result.count ?? 0} 条任务记录。`);
+      } else if (action === "cancel") {
+        setNotice(`已请求取消 ${result.count ?? 0} 项任务。`);
       }
+    });
+  }
+
+  function confirmTaskAction(action: "remove" | "cancel", ids: string[]) {
+    setTaskDecision({ action, ids });
+    taskDialog.current?.showModal();
+  }
+
+  function taskProduct(action: string, row: Row) {
+    void mutate(async () => {
+      await request("tasks.product", { action, id: row.id });
     });
   }
 
@@ -250,12 +297,14 @@ function App() {
     <aside className="rail" aria-label="工作区">
       <div className="brand"><span className="brand-icon"><Download size={19} /></span><span>UAV Browser<small>SpaceUI 预览</small></span></div>
       <nav>
-        <Button className="nav-button" aria-current={discovering ? "page" : undefined} onClick={() => setPage("discovery")}><Compass size={17} /> <span>发现</span></Button>
-        <Button className="nav-button" aria-current={page === "downloads" ? "page" : undefined} onClick={() => setPage("downloads")}><Download size={17} /> <span>下载</span></Button>
-        <Button className="nav-button" aria-current={tracking ? "page" : undefined} onClick={() => setPage("tracking")}>
+        <Button className="nav-button" aria-current={discovering ? "page" : undefined} onClick={() => navigate("discovery")}><Compass size={17} /> <span>发现</span></Button>
+        <Button className="nav-button" aria-current={page === "downloads" ? "page" : undefined} onClick={() => navigate("downloads")}><Download size={17} /> <span>下载</span></Button>
+        <Button className="nav-button" aria-current={tracking ? "page" : undefined} onClick={() => navigate("tracking")}>
           <Radio size={17} /> <span>追踪</span>{pendingWorks > 0 && <small className="tracking-nav-count" title={`${pendingWorks} 项新作品待确认`}>{pendingWorks}</small>}
         </Button>
-        <Button className="nav-button" aria-current={settings ? "page" : undefined} onClick={() => setPage("settings")}><Settings2 size={17} /> <span>设置</span></Button>
+        <Button className="nav-button" aria-current={settings ? "page" : undefined} onClick={() => navigate("settings")}><Settings2 size={17} /> <span>设置</span>
+          {newRelease && <small className="tracking-nav-count" title={`发现发布版本 ${newRelease}`}>新</small>}
+        </Button>
       </nav>
       <div className="service"><span className={hello ? "health ready" : "health"} />{hello ? "下载服务已连接" : "下载服务未连接"}</div>
     </aside>
@@ -263,19 +312,47 @@ function App() {
       rows={snapshot.rows} downloadChanged={refresh} />
     <Tracking active={tracking} connected={!!hello && !closing} error={error} reconnect={connect}
       refreshTasks={refresh} onPending={setPendingWorks} queueRows={snapshot.rows} />
-    <main className="main" hidden={discovering || tracking}>
+    <SettingsPanel active={settings} connected={!!hello && !closing} profilePath={hello?.profile}
+      theme={theme} onTheme={setTheme} onDirty={setDirtySettings} resetSignal={resetSettings}
+      onUpdate={setNewRelease} onCloseError={error} reconnect={connect} />
+    <dialog className="discover-dialog" ref={discardDialog} aria-labelledby="discard-settings">
+      <h2 id="discard-settings">设置有未保存的修改</h2>
+      <p>切换页面后，本次没有保存的修改将被放弃。</p>
+      <footer className="actions">
+        <Button onClick={() => discardDialog.current?.close()}>继续编辑</Button>
+        <Button onClick={() => {
+          setResetSettings(resetSettings + 1);
+          setPage(nextPage);
+          discardDialog.current?.close();
+        }}>放弃修改并离开</Button>
+      </footer>
+    </dialog>
+    <dialog className="discover-dialog" ref={taskDialog} aria-labelledby="task-decision">
+      <h2 id="task-decision">{taskDecision?.action === "remove" ? "移除任务记录？" : "取消所选任务？"}</h2>
+      <p>{taskDecision?.action === "remove" ? "移除所选记录，保留已经下载的文件。" : "停止所选任务并清理尚未完成的下载缓存。"}</p>
+      <footer className="actions"><Button onClick={() => taskDialog.current?.close()}>返回</Button>
+        <Button onClick={() => {
+          taskDialog.current?.close();
+          if (taskDecision) act(taskDecision.action, taskDecision.ids);
+        }}>{taskDecision?.action === "remove" ? "移除记录" : "确认取消任务"}</Button></footer>
+    </dialog>
+    {page !== "downloads" && notice && !closing && <div className="notice workspace-notice" role="status">
+      <Info size={16} /><span>{notice}</span><Button aria-label="关闭提示" onClick={() => setNotice("")}><X size={16} /></Button>
+    </div>}
+    <main className="main" hidden={discovering || tracking || settings}>
       <header className="page-header">
-        <div><h1>{settings ? "设置" : "下载"}</h1>{!settings && <p>{snapshot.rows.length} 条任务</p>}</div>
-        {!settings && <Button className="primary" disabled={!hello || busy} onClick={() => { setAdding(!adding); setAddResult([]); }}><Plus size={17} /> 添加链接</Button>}
+        <div><h1>下载</h1><p>{snapshot.rows.length} 条任务</p></div>
+        <Button className="primary" disabled={!hello || busy} onClick={() => { setAdding(!adding); setAddResult([]); }}><Plus size={17} /> 添加链接</Button>
       </header>
       {error && <div role="alert" className="notice danger">{error}<Button disabled={connecting} onClick={() => void connect()}>重新连接</Button></div>}
       {closing ? <div role="status" className="notice">正在保存下载队列…</div>
         : notice && <div role="status" className="notice"><Info size={17}/><span>{notice}</span><Button aria-label="关闭提示" onClick={() => setNotice("")}><X size={16}/></Button></div>}
-      {settings ? <section className="settings" aria-label="预览设置">
-        <h2>外观</h2><label><input type="checkbox" checked={light} onChange={event => setLight(event.target.checked)}/> 使用浅色主题</label>
-        <h2>隔离数据</h2><p>试用配置和任务保存在独立目录。</p><code>{hello?.profile || "下载服务尚未就绪"}</code>
-        <p>下载目标</p><code>{hello?.destination || "下载服务尚未就绪"}</code>
-      </section> : <>
+      {undoable && <div className="notice"><Button disabled={busy || !hello} onClick={() => void mutate(async () => {
+        const result = await request<{ restored: boolean }>("tasks.undo-remove");
+        setUndoable(false);
+        setNotice(result.restored ? "任务记录已恢复。" : "当前记录无法恢复。");
+      })}>撤销移除</Button></div>}
+      <>
         {adding && <section className="composer" aria-label="添加链接">
           <label htmlFor="links">作品链接</label>
           <TextArea id="links" autoFocus rows={3} value={draft} onChange={event => setDraft(event.target.value)} placeholder="粘贴作品链接，每行一条" />
@@ -297,7 +374,10 @@ function App() {
         {snapshot.paused && <div className="notice" role="status">队列调度已暂停。新任务会等待，恢复调度后可以继续已暂停的任务。</div>}
         {chosen.length > 0 && <div className="batch"><span>已选 {chosen.length} 项</span>{bulkActions.map(action =>
           <Button key={action} disabled={busy || !hello} onClick={() => act(action, chosen.filter(row => row.action === action).map(row => row.id))}>
-            {actionNames[action]} {chosen.filter(row => row.action === action).length} 项</Button>)}<Button onClick={() => setSelected(new Set())}>清除选择</Button></div>}
+            {actionNames[action]} {chosen.filter(row => row.action === action).length} 项</Button>)}
+          {chosen.some(row => row.canCancel) && <Button disabled={busy || !hello}
+            onClick={() => confirmTaskAction("cancel", chosen.filter(row => row.canCancel).map(row => row.id))}>取消所选任务</Button>}
+          <Button onClick={() => setSelected(new Set())}>清除选择</Button></div>}
         <div className="list-header row-grid">
           <input type="checkbox" aria-label="选择当前筛选的全部任务" checked={allChecked} disabled={!rows.length}
             onChange={event => setSelected(event.target.checked ? new Set(visibleIds) : new Set())} />
@@ -335,11 +415,19 @@ function App() {
             })}
           </div>}
         </div>
-      </>}
+      </>
     </main>
     {!settings && !discovering && !tracking && inspector && <aside className="inspector" aria-label="任务详情" onKeyDown={event => { if (event.key === "Escape") closeDetails(); }}>
       <header><h2>任务详情</h2><Button aria-label="关闭详情" onClick={closeDetails}><X size={17}/></Button></header>
       <h3>{inspector.title}</h3>
+      <div className="actions">
+        <Button disabled={busy || !hello} onClick={() => taskProduct("folder", inspector)}>打开保存目录</Button>
+        {inspector.hasVideo && <Button disabled={busy || !hello} onClick={() => taskProduct("watch", inspector)}>打开视频</Button>}
+        {inspector.hasVideo && ["failed", "cancelled", "interrupted", "paused"].includes(inspector.subtitle) &&
+          <Button disabled={busy || !hello} onClick={() => taskProduct("subtitles", inspector)}>继续处理字幕</Button>}
+        {inspector.canCancel ? <Button disabled={busy || !hello} onClick={() => confirmTaskAction("cancel", [inspector.id])}>取消任务</Button>
+          : !inspector.queued && <Button disabled={busy || !hello} onClick={() => confirmTaskAction("remove", [inspector.id])}>移除记录</Button>}
+      </div>
       <dl><dt>状态</dt><dd>{statusLabels[inspector.state] || inspector.state}</dd>
         <dt>保存位置</dt><dd>{inspector.destination || "—"}</dd><dt>来源</dt><dd>{inspector.url}</dd>
         {inspector.source === "subscription" && <><dt>追踪</dt><dd>订阅下载{inspector.creator && ` · ${inspector.creator}`}</dd></>}

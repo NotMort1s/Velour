@@ -60,6 +60,7 @@ export function Tracking({ active, connected, error, reconnect, refreshTasks, on
   const [selection, setSelection] = useState(new Set<string>());
   const [candidates, setCandidates] = useState(new Set<string>());
   const [directory, setDirectory] = useState("");
+  const directoryEdited = useRef(false);
   const [link, setLink] = useState("");
   const [recursive, setRecursive] = useState(false);
   const [resolve, setResolve] = useState<Candidate>();
@@ -101,7 +102,7 @@ export function Tracking({ active, connected, error, reconnect, refreshTasks, on
         cursor.current = value.cursor;
         if ("authors" in value) {
           setView(value);
-          setDirectory(previous => previous || value.scanDirectory);
+          if (!directoryEdited.current) setDirectory(value.scanDirectory);
         }
       } catch (problem) {
         if (running && active) setMessage(String(problem));
@@ -280,7 +281,9 @@ export function Tracking({ active, connected, error, reconnect, refreshTasks, on
         <form className="tracking-tools" onSubmit={event => {
           event.preventDefault(); setCandidates(new Set()); void command("scan", { directory, recursive });
         }}>
-          <input aria-label="作品目录" placeholder="输入本地作品目录" value={directory} onChange={event => setDirectory(event.target.value)} />
+          <input aria-label="作品目录" placeholder="输入本地作品目录" value={directory} onChange={event => {
+            directoryEdited.current = true; setDirectory(event.target.value);
+          }} />
           <label><input type="checkbox" checked={recursive} onChange={event => setRecursive(event.target.checked)} /> 包含子目录</label>
           <Button type="submit" disabled={locked || !directory.trim()}>从本地作品找作者</Button>
         </form>

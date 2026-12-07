@@ -9,7 +9,7 @@ import sys
 from uuid import uuid4
 
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 
@@ -21,7 +21,11 @@ class Workbench:
         from uav_downloader.i18n.locales import set_lang
 
         self.root = root
-        self.destination = str(root / 'Downloads')
+        configured = config.get_download_directory()
+        self.destination = configured if configured and Path(configured).is_absolute() else str(root / 'Downloads')
+        self.notify_on_complete = config.get_notify_on_complete()
+        theme = config._load_prefs().get('theme')
+        self.theme = theme if theme in ('dark', 'light', 'system') else None
         set_lang('zh-Hans')
         config.load_cf_overrides()
         self.queue = config.queue_csv_path()
@@ -29,12 +33,14 @@ class Workbench:
         self.service.ready.result()
         self.discovery = None
         self.tracking = None
+        self.preferences = None
         self.closed = False
         self._session = uuid4().hex
         self._revision = 0
         self._items = {}
         self._rows = {}
         self._paused = False
+        self._seen_snapshot = False
 
     def execute(self, method, params):
         if method == 'hello':
@@ -44,26 +50,48 @@ class Workbench:
                 raise ValueError('界面与下载服务的协议版本不匹配。')
             self._tracking().begin()
             return {'protocol': PROTOCOL_VERSION, 'version': VERSION,
-                    'profile': str(self.root), 'destination': self.destination}
+                    'profile': str(self.root), 'destination': self.destination, 'theme': self.theme}
         if method == 'tasks.snapshot':
             return self.snapshot(params.get('cursor'))
         if method == 'tasks.add':
             return self.add(params)
         if method == 'tasks.action':
             return self.act(params)
+        if method == 'tasks.product':
+            return self.product(params)
+        if method == 'tasks.undo-remove':
+            restored = self.service.submit('undo_remove').result()
+            if restored:
+                self.service.submit('save').result()
+            return {'restored': bool(restored)}
         if method.startswith('browse.'):
             return self.browse(method, params)
         if method.startswith('tracking.'):
             return self._tracking().execute(method.split('.', 1)[1], params)
+        if method.startswith(('settings.', 'updates.')):
+            if self.preferences is None:
+                from uav_downloader.entrypoints.workbench_settings import WorkbenchSettings
+
+                self.preferences = WorkbenchSettings(self)
+            return self.preferences.execute(method, params)
         if method == 'app.shutdown':
             if self.discovery:
                 self.discovery.close()
             if self.tracking:
                 self.tracking.close()
+            if self.preferences:
+                self.preferences.close()
             self.service.close().result()
             self.closed = True
             return {'saved': True}
         raise ValueError('无法处理此操作。')
+
+    def set_destination(self, path):
+        self.destination = path
+        if self.discovery:
+            self.discovery.destination = path
+        if self.tracking:
+            self.tracking.set_destination(path)
 
     def _tracking(self):
         if self.tracking is None:
@@ -127,6 +155,7 @@ class Workbench:
                 'id': job_id, 'url': item.url, 'title': item.name or item.url,
                 'workKey': work_key(item.url), 'local': item.local,
                 'source': item.task_source, 'creator': item.creator_name,
+                'canCancel': item.can_cancel, 'hasVideo': item.has_video,
                 'queued': item.state in ACTIVE_STATES | QUEUED_STATES | {SAVED_STATE, '已暫停'}
                 and item.state not in {'取消中', '停止中'},
                 'state': item.state, 'action': item.action, 'progress': item.progress,
@@ -138,6 +167,13 @@ class Workbench:
         order = list(rows)
         order_changed = order != list(previous)
         changed = [row for job_id, row in rows.items() if row != previous.get(job_id)]
+        if self.notify_on_complete and self._seen_snapshot:
+            completed = [row for row in changed if not row['local'] and row['video'] == 'succeeded'
+                         and previous.get(row['id'], {}).get('video') != 'succeeded']
+            if completed:
+                notices.append(f'已完成下载：{completed[0]["title"]}' if len(completed) == 1
+                               else f'已完成 {len(completed)} 项下载。')
+        self._seen_snapshot = True
         self._items = items
         paused = manager.dispatch_paused
         if changed or order_changed or paused != self._paused:
@@ -187,6 +223,8 @@ class Workbench:
         return result
 
     def act(self, params):
+        from uav_downloader.apps.downloads import ACTIVE_STATES, QUEUED_STATES
+
         action = params.get('action')
         if action in {'pause_all', 'resume_dispatch'}:
             return {'accepted': bool(self.service.submit(action).result())}
@@ -194,10 +232,21 @@ class Workbench:
         if (not isinstance(ids, list) or not ids or len(ids) > 20_000
                 or any(not isinstance(task_id, str) for task_id in ids)):
             raise ValueError('请选择要操作的任务。')
+        rows = {item.job_id or item.url: item for item in self.service.manager.snapshot_items()}
+        if action == 'cancel':
+            urls = [rows[key].url for key in dict.fromkeys(ids) if key in rows and rows[key].can_cancel]
+            count = self.service.submit('cancel_many', urls).result()
+            return {'count': count}
+        if action == 'remove':
+            records = [rows[key] for key in dict.fromkeys(ids) if key in rows]
+            if not records or any(row.state in ACTIVE_STATES | QUEUED_STATES for row in records):
+                raise ValueError('请等待正在运行的任务停止后再移除记录。')
+            can_undo = self.service.submit('remove_records', [row.job_id for row in records], False).result()
+            self.service.submit('save').result()
+            return {'count': len(records), 'undoable': bool(can_undo)}
         service_action = {'start': 'retry', 'retry': 'retry', 'resume': 'resume', 'pause': 'pause'}.get(action)
         if not service_action:
             raise ValueError('任务操作无效。')
-        rows = {item.job_id or item.url: item for item in self.service.manager.snapshot_items()}
         result = []
         for task_id in dict.fromkeys(ids):
             item = rows.get(task_id)
@@ -210,6 +259,35 @@ class Workbench:
             except (OSError, ValueError) as error:
                 result.append({'id': task_id, 'accepted': False, 'error': str(error)})
         return result
+
+    def product(self, params):
+        action = params.get('action')
+        key = params.get('id')
+        row = next((row for row in self.service.manager.snapshot_items() if (row.job_id or row.url) == key), None)
+        if row is None or action not in {'folder', 'watch', 'subtitles'}:
+            raise ValueError('任务已变更，请刷新后重试。')
+        if action == 'folder':
+            directory = Path(row.url).parent if row.local else Path(row.dest)
+            if not directory.is_absolute() or not directory.is_dir():
+                raise ValueError('此任务的保存目录不存在或无法访问。')
+            os.startfile(directory)
+            return {'accepted': True}
+
+        path = Path(row.url) if row.local else Path(row.dest) / row.output_filename
+        suffixes = {'.mp4', '.mkv', '.ts', '.mov', '.m4v', '.webm', '.avi'}
+        trusted = (row.has_video and path.is_absolute() and path.suffix.lower() in suffixes
+                   and not path.is_symlink() and path.is_file())
+        if trusted and not row.local:
+            trusted = (row.error_code != 'subtitle_source_changed'
+                       and path.resolve().parent == Path(row.dest).resolve()
+                       and path.stat().st_size == row.output_bytes)
+        if not trusted:
+            raise ValueError('找不到可验证的视频文件。请检查任务的保存目录。')
+        if action == 'subtitles':
+            self.service.submit('product_subtitles', row.job_id, '').result()
+        else:
+            os.startfile(path)
+        return {'accepted': True}
 
 
 def serve(app, source, sink):
