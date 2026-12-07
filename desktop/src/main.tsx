@@ -1,0 +1,290 @@
+import { Button, SearchInput, TextArea } from "@spacedrive/primitives";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { Compass, Download, Info, ListFilter, Plus, Radio, Settings2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "./workbench.css";
+
+type Row = {
+  id: string; url: string; title: string; state: string; action: string;
+  progress: number; speed: string; eta: string; error: string; destination: string;
+  complete: boolean; video: string; subtitle: string;
+};
+type Snapshot = { rows: Row[]; notices: string[]; paused: boolean };
+type Hello = { protocol: number; profile: string; destination: string };
+type ActionResult = { id: string; accepted: boolean; error?: string };
+type AddResult = { url: string; status: string; error?: string };
+
+const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
+const actionNames: Record<string, string> = { start: "开始", pause: "暂停", resume: "继续", retry: "重试" };
+const statusLabels: Record<string, string> = {
+  "待下載": "待下载", "準備中": "准备中", "下載中": "下载中", "已暫停": "已暂停", "暫停中": "暂停中",
+  "等待中": "等待中", "等待重試": "等待重试", "已排程": "已排程", "重新排隊中": "重新排队中",
+  "已下載": "已下载", "未偵測到日語語音": "未检测到日语语音", "已取消": "已取消",
+  "取消中": "取消中", "停止中": "停止中", "未完成": "未完成", "封鎖/解析失敗": "访问受限或解析失败",
+  "字幕準備中": "字幕准备中", "字幕辨識中": "字幕识别中", "字幕翻譯中": "字幕翻译中"
+};
+const outcomeLabels: Record<string, string> = {
+  pending: "等待处理", succeeded: "成功", failed: "失败", paused: "已暂停", cancelled: "已取消",
+  interrupted: "已中断", no_speech: "无可识别语音", not_requested: "未启用", satisfied: "已有字幕",
+};
+const filters = [{ id: "all", name: "全部" }, { id: "pending", name: "待处理" }, { id: "complete", name: "已完成" }];
+
+function App() {
+  const [hello, setHello] = useState<Hello | null>(null);
+  const [snapshot, setSnapshot] = useState<Snapshot>({ rows: [], notices: [], paused: false });
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [detail, setDetail] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [addResult, setAddResult] = useState<AddResult[]>([]);
+  const [mutating, setMutating] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const busy = mutating || closing;
+  const [connecting, setConnecting] = useState(true);
+  const [settings, setSettings] = useState(false);
+  const [light, setLight] = useState(() => localStorage.getItem("uav-preview-theme") === "light");
+  const scroll = useRef<HTMLDivElement>(null);
+  const pending = useRef(false);
+  const detailTrigger = useRef<HTMLElement | null>(null);
+  const closeDetails = () => {
+    setDetail("");
+    detailTrigger.current?.focus();
+  };
+
+  const rows = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return snapshot.rows.filter(row =>
+      (filter === "all" || (filter === "complete") === row.complete) &&
+      (!term || row.title.toLowerCase().includes(term) || row.url.toLowerCase().includes(term)));
+  }, [snapshot.rows, filter, query]);
+  const visibleIds = useMemo(() => new Set(rows.map(row => row.id)), [rows]);
+  const chosen = useMemo(() => rows.filter(row => selected.has(row.id)), [rows, selected]);
+  const inspector = snapshot.rows.find(row => row.id === detail);
+  const virtual = useVirtualizer({
+    count: rows.length, getScrollElement: () => scroll.current, estimateSize: () => 58,
+    getItemKey: index => rows[index].id, overscan: 9,
+  });
+
+  async function refresh() {
+    const value = await request<Snapshot>("tasks.snapshot");
+    setSnapshot(current => JSON.stringify(current.rows) === JSON.stringify(value.rows)
+      && current.paused === value.paused ? current : value);
+    if (value.notices.length) setNotice(value.notices.join("\n"));
+  }
+
+  async function connect() {
+    setConnecting(true);
+    try {
+      const info = await request<Hello>("hello", { protocol: 1 });
+      await refresh();
+      setError("");
+      setHello(info);
+    } catch (problem) {
+      setError(String(problem));
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  useEffect(() => { void connect(); }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = light ? "light" : "dark";
+    document.documentElement.classList.toggle("dark", !light);
+    localStorage.setItem("uav-preview-theme", light ? "light" : "dark");
+  }, [light]);
+  useEffect(() => {
+    setSelected(previous => {
+      const current = new Set([...previous].filter(id => visibleIds.has(id)));
+      return current.size === previous.size ? previous : current;
+    });
+  }, [visibleIds]);
+  useEffect(() => {
+    if (!hello || closing) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      try {
+        if (!pending.current) await refresh();
+      } catch (problem) {
+        if (!stopped) {
+          setHello(null);
+          setError(String(problem));
+        }
+      }
+      if (!stopped) timer = setTimeout(tick, 900);
+    };
+    timer = setTimeout(tick, 900);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [hello, closing]);
+  useEffect(() => {
+    const listeners: (() => void)[] = [];
+    let disposed = false;
+    const keep = (cleanup: () => void) => {
+      if (disposed) cleanup(); else listeners.push(cleanup);
+    };
+    void listen("uav-closing", () => setClosing(true)).then(keep).catch(() => {});
+    void listen<string>("uav-close-failed", event => {
+      setClosing(false);
+      setNotice(`关闭未完成。请再次关闭以重试。\n${event.payload}`);
+    }).then(keep).catch(() => {});
+    return () => {
+      disposed = true;
+      listeners.forEach(cleanup => cleanup());
+    };
+  }, []);
+
+  function changeScope(change: () => void) {
+    change();
+    virtual.scrollToOffset(0);
+  }
+
+  async function mutate(run: () => Promise<void>) {
+    if (pending.current || closing || !hello) return;
+    pending.current = true;
+    setMutating(true);
+    setNotice("");
+    try {
+      await run();
+      await refresh();
+    } catch (problem) {
+      setNotice(String(problem));
+    } finally {
+      pending.current = false;
+      setMutating(false);
+    }
+  }
+
+  function act(action: string, ids: string[]) {
+    void mutate(async () => {
+      const result = await request<ActionResult[] | { accepted: boolean }>("tasks.action", { action, ids });
+      if (Array.isArray(result)) {
+        const succeeded = new Set(result.filter(item => item.accepted).map(item => item.id));
+        setSelected(previous => new Set([...previous].filter(id => !succeeded.has(id))));
+        const failed = result.filter(item => !item.accepted);
+        if (failed.length) setNotice(failed.map(item => {
+          const row = snapshot.rows.find(task => task.id === item.id);
+          return [row?.title, item.error || "操作未接受，请检查任务状态。"].filter(Boolean).join(" · ");
+        }).join("\n"));
+      }
+    });
+  }
+
+  function add(start: boolean) {
+    void mutate(async () => {
+      const urls = [...new Set(draft.split(/\s+/).filter(Boolean))];
+      const result = await request<AddResult[]>("tasks.add", { urls, start });
+      setAddResult(result);
+      setDraft(result.filter(item => item.status !== "accepted").map(item => item.url).join("\n"));
+      if (result.every(item => item.status === "accepted")) {
+        setAdding(false);
+        setNotice(`已添加 ${result.length} 条任务。`);
+      }
+    });
+  }
+
+  const allChecked = rows.length > 0 && chosen.length === rows.length;
+  const bulkActions = [...new Set(chosen.map(row => row.action).filter(Boolean))];
+
+  return <div className="workspace">
+    <aside className="rail" aria-label="工作区">
+      <div className="brand"><span className="brand-icon"><Download size={19} /></span><span>UAV Browser<small>SpaceUI 预览</small></span></div>
+      <nav>
+        <Button className="nav-button" disabled title="发现将在后续预览中开放"><Compass size={17} /> <span>发现</span></Button>
+        <Button className="nav-button" aria-current={!settings ? "page" : undefined} onClick={() => setSettings(false)}><Download size={17} /> <span>下载</span></Button>
+        <Button className="nav-button" disabled title="追踪将在后续预览中开放"><Radio size={17} /> <span>追踪</span></Button>
+        <Button className="nav-button" aria-current={settings ? "page" : undefined} onClick={() => setSettings(true)}><Settings2 size={17} /> <span>设置</span></Button>
+      </nav>
+      <div className="service"><span className={hello ? "health ready" : "health"} />{hello ? "下载服务已连接" : "下载服务未连接"}</div>
+    </aside>
+    <main className="main">
+      <header className="page-header">
+        <div><h1>{settings ? "设置" : "下载"}</h1>{!settings && <p>{snapshot.rows.length} 条任务</p>}</div>
+        {!settings && <Button className="primary" disabled={!hello || busy} onClick={() => { setAdding(!adding); setAddResult([]); }}><Plus size={17} /> 添加链接</Button>}
+      </header>
+      {error && <div role="alert" className="notice danger">{error}<Button disabled={connecting} onClick={() => void connect()}>重新连接</Button></div>}
+      {closing ? <div role="status" className="notice">正在保存下载队列…</div>
+        : notice && <div role="status" className="notice"><Info size={17}/><span>{notice}</span><Button aria-label="关闭提示" onClick={() => setNotice("")}><X size={16}/></Button></div>}
+      {settings ? <section className="settings" aria-label="预览设置">
+        <h2>外观</h2><label><input type="checkbox" checked={light} onChange={event => setLight(event.target.checked)}/> 使用浅色主题</label>
+        <h2>隔离数据</h2><p>试用配置和任务保存在独立目录。</p><code>{hello?.profile || "下载服务尚未就绪"}</code>
+        <p>下载目标</p><code>{hello?.destination || "下载服务尚未就绪"}</code>
+      </section> : <>
+        {adding && <section className="composer" aria-label="添加链接">
+          <label htmlFor="links">作品链接</label>
+          <TextArea id="links" autoFocus rows={3} value={draft} onChange={event => setDraft(event.target.value)} placeholder="粘贴作品链接，每行一条" />
+          {!!addResult.length && <ul role="status" className="results">{addResult.filter(item => item.status !== "accepted").map(item =>
+            <li key={item.url}>{item.error || (item.status === "duplicate" ? "已有任务" : "链接暂不支持")} · {item.url}</li>)}</ul>}
+          <div className="actions"><Button disabled={!draft.trim() || busy} onClick={() => add(false)}>存入待下载</Button>
+            <Button className="primary" disabled={!draft.trim() || busy} onClick={() => add(true)}>开始下载</Button>
+            <Button onClick={() => setAdding(false)}>关闭</Button></div>
+        </section>}
+        <div className="toolbar">
+          <SearchInput aria-label="搜索任务" placeholder="搜索任务" value={query} onChange={event => changeScope(() => setQuery(event.target.value))} />
+          <div className="filters" aria-label="任务状态"><ListFilter size={16} />{filters.map(item =>
+            <Button key={item.id} aria-pressed={filter === item.id} onClick={() => changeScope(() => setFilter(item.id))}>{item.name}</Button>)}</div>
+          {snapshot.rows.length > 0 && <Button className="queue-action" disabled={busy || !hello}
+            onClick={() => act(snapshot.paused ? "resume_dispatch" : "pause_all", [])}>
+            {snapshot.paused ? "恢复队列调度" : "暂停整个队列"}</Button>}
+        </div>
+        {snapshot.paused && <div className="notice" role="status">队列调度已暂停。新任务会等待，恢复调度后可以继续已暂停的任务。</div>}
+        {chosen.length > 0 && <div className="batch"><span>已选 {chosen.length} 项</span>{bulkActions.map(action =>
+          <Button key={action} disabled={busy || !hello} onClick={() => act(action, chosen.filter(row => row.action === action).map(row => row.id))}>
+            {actionNames[action]} {chosen.filter(row => row.action === action).length} 项</Button>)}<Button onClick={() => setSelected(new Set())}>清除选择</Button></div>}
+        <div className="list-header row-grid">
+          <input type="checkbox" aria-label="选择当前筛选的全部任务" checked={allChecked} disabled={!rows.length}
+            onChange={event => setSelected(event.target.checked ? new Set(visibleIds) : new Set())} />
+          <span>任务</span><span>状态</span><span>进度</span><span>操作</span>
+        </div>
+        <div className="table-scroll" ref={scroll}>
+          {!rows.length ? <div className="empty"><Download size={29} />
+            <h2>{connecting ? "正在连接下载服务" : !hello ? "下载服务未就绪" : snapshot.rows.length ? "没有匹配的任务" : "下载队列为空"}</h2>
+            {hello && !snapshot.rows.length && <Button onClick={() => setAdding(true)}>添加第一个任务</Button>}
+          </div> : <div className="virtual-table" style={{ height: virtual.getTotalSize() }}>
+            {virtual.getVirtualItems().map(({ index, start }) => {
+              const row = rows[index];
+              return <div key={row.id} className="task-row row-grid" style={{ transform: `translateY(${start}px)` }} data-selected={selected.has(row.id)}>
+                <input type="checkbox" aria-label={`选择 ${row.title}`} checked={selected.has(row.id)} onChange={event => {
+                  const checked = event.target.checked;
+                  setSelected(current => {
+                    const next = new Set(current);
+                    if (checked) next.add(row.id); else next.delete(row.id);
+                    return next;
+                  });
+                }} />
+                <button className="task-name" title={row.title} onClick={event => {
+                  detailTrigger.current = event.currentTarget;
+                  setDetail(row.id);
+                }}><strong>{row.title}</strong><span>{row.destination}</span></button>
+                <span className={row.error ? "task-error" : ""}>{statusLabels[row.state] || row.state}</span>
+                <div className="transfer">
+                  {row.progress >= 0 ? <><progress aria-label="任务进度" max={100} value={row.progress} /><span>{row.progress}% {row.speed}</span></> : <span>{row.speed || "—"}</span>}
+                </div>
+                <div className="row-actions">{row.action && <Button disabled={busy || !hello} onClick={() => act(row.action, [row.id])}>{actionNames[row.action]}</Button>}</div>
+              </div>;
+            })}
+          </div>}
+        </div>
+      </>}
+    </main>
+    {!settings && inspector && <aside className="inspector" aria-label="任务详情" onKeyDown={event => { if (event.key === "Escape") closeDetails(); }}>
+      <header><h2>任务详情</h2><Button aria-label="关闭详情" onClick={closeDetails}><X size={17}/></Button></header>
+      <h3>{inspector.title}</h3>
+      <dl><dt>状态</dt><dd>{statusLabels[inspector.state] || inspector.state}</dd>
+        <dt>保存位置</dt><dd>{inspector.destination || "—"}</dd><dt>来源</dt><dd>{inspector.url}</dd>
+        <dt>视频</dt><dd>{outcomeLabels[inspector.video] || inspector.video}</dd>
+        <dt>字幕</dt><dd>{outcomeLabels[inspector.subtitle] || inspector.subtitle}</dd>
+        {inspector.eta && <><dt>预计剩余</dt><dd>{inspector.eta}</dd></>}
+        {inspector.error && <><dt>错误详情</dt><dd className="task-error">{inspector.error}</dd></>}
+      </dl>
+    </aside>}
+  </div>;
+}
+
+createRoot(document.getElementById("root")!).render(<App />);

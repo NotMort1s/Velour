@@ -1,0 +1,199 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use serde_json::{json, Value};
+use std::{
+    io::{BufRead, BufReader, Write},
+    os::windows::process::CommandExt,
+    path::Path,
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::{atomic::{AtomicBool, Ordering}, mpsc, Mutex},
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{Emitter, Manager};
+
+#[derive(Default)]
+struct Core {
+    worker: Mutex<Option<Worker>>,
+    closing: AtomicBool,
+}
+
+struct Worker {
+    child: Child,
+    input: ChildStdin,
+    lines: mpsc::Receiver<String>,
+    next_id: u64,
+    awaiting: Option<u64>,
+    shutdown_request: Option<u64>,
+    saved: bool,
+}
+
+impl Worker {
+    fn launch(profile: &Path) -> Result<Self, String> {
+        let mut executable = std::env::current_exe().map_err(|err| err.to_string())?;
+        executable.set_file_name("uav-workbench-core.exe");
+        let errlog = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(profile.join("service.log"))
+            .map_err(|err| err.to_string())?;
+        let mut child = Command::new(executable)
+            .arg("--profile")
+            .arg(profile)
+            .current_dir(profile)
+            .env("PYTHONUTF8", "1")
+            .creation_flags(0x08000000)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(errlog)
+            .spawn()
+            .map_err(|err| format!("无法启动下载服务。{err}"))?;
+        let input = child.stdin.take().expect("piped stdin");
+        let output = child.stdout.take().expect("piped stdout");
+        let (sender, lines) = mpsc::sync_channel(2);
+        thread::spawn(move || {
+            for line in BufReader::new(output).lines().map_while(Result::ok) {
+                if sender.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(Self { child, input, lines, next_id: 0, awaiting: None, shutdown_request: None, saved: false })
+    }
+
+    fn receive(&mut self, id: u64) -> Result<Value, String> {
+        let line = self.lines.recv_timeout(Duration::from_secs(30)).map_err(|err| {
+            if err == mpsc::RecvTimeoutError::Timeout {
+                "下载服务仍在处理。请稍后重试。"
+            } else {
+                "下载服务已断开。请重新连接。"
+            }.to_string()
+        })?;
+        self.awaiting = None;
+        let value: Value = serde_json::from_str(&line).map_err(|_| "下载服务返回了无法读取的消息。")?;
+        if value["id"] != id {
+            return Err("下载服务返回了不匹配的消息。".into());
+        }
+        if let Some(error) = value["error"].as_str() {
+            return Err(error.to_owned());
+        }
+        value.get("result").cloned().ok_or_else(|| "下载服务没有返回结果。".into())
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        if let Some(prior) = self.awaiting {
+            let _ = self.receive(prior);
+            if self.awaiting.is_some() {
+                return Err("上一次操作仍未返回。请稍后核对任务状态。".into());
+            }
+        }
+        self.next_id += 1;
+        let id = self.next_id;
+        let message = json!({"id": id, "method": method, "params": params}).to_string();
+        if message.len() >= 2 * 1024 * 1024 {
+            return Err("操作的数据量过大。请减少本次处理的任务数量。".into());
+        }
+        writeln!(self.input, "{message}").and_then(|_| self.input.flush())
+            .map_err(|_| "无法向下载服务发送操作。".to_string())?;
+        self.awaiting = Some(id);
+        self.receive(id)
+    }
+
+    fn shutdown(&mut self) -> Result<(), String> {
+        if self.child.try_wait().map_err(|err| err.to_string())?.is_some() {
+            return Ok(());
+        }
+        if !self.saved {
+            if let Some(id) = self.shutdown_request {
+                let result = self.receive(id);
+                self.shutdown_request = self.awaiting;
+                result?;
+            } else {
+                let next = self.next_id + 1;
+                let result = self.request("app.shutdown", json!({}));
+                self.shutdown_request = self.awaiting.filter(|id| *id == next);
+                result?;
+            }
+            self.saved = true;
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while self.child.try_wait().map_err(|err| err.to_string())?.is_none() {
+            if Instant::now() >= deadline {
+                return Err("下载队列已保存，服务仍在退出。".into());
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        Ok(())
+    }
+}
+
+fn communicate(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Value, String> {
+    let profile = app.path().app_local_data_dir().map_err(|err| err.to_string())?;
+    let core = app.state::<Core>();
+    let mut worker = core.worker.lock().map_err(|err| err.to_string())?;
+    if core.closing.load(Ordering::Acquire) {
+        return Err("下载服务正在关闭。".into());
+    }
+    if let Some(current) = worker.as_mut() {
+        if current.child.try_wait().map_err(|err| err.to_string())?.is_some() {
+            *worker = None;
+        } else if current.saved || current.shutdown_request.is_some() {
+            return Err("下载服务正在退出，请再次关闭窗口。".into());
+        }
+    }
+    if worker.is_none() {
+        if method != "hello" {
+            return Err("下载服务尚未连接。".into());
+        }
+        std::fs::create_dir_all(&profile).map_err(|err| err.to_string())?;
+        *worker = Some(Worker::launch(&profile)?);
+    }
+    worker.as_mut().expect("worker is initialized").request(method, params)
+}
+
+#[tauri::command]
+async fn core_request(app: tauri::AppHandle, method: String, params: Value) -> Result<Value, String> {
+    if !matches!(method.as_str(), "hello" | "tasks.snapshot" | "tasks.add" | "tasks.action") {
+        return Err("此操作没有开放给界面。".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || communicate(&app, &method, params))
+        .await.map_err(|err| err.to_string())?
+}
+
+fn save_and_stop(app: &tauri::AppHandle) -> Result<(), String> {
+    let core = app.state::<Core>();
+    let mut worker = core.worker.lock().map_err(|err| err.to_string())?;
+    if let Some(current) = worker.as_mut() {
+        current.shutdown()?;
+    }
+    *worker = None;
+    Ok(())
+}
+
+fn request_close(app: tauri::AppHandle) {
+    if app.state::<Core>().closing.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let _ = app.emit("uav-closing", ());
+    tauri::async_runtime::spawn_blocking(move || match save_and_stop(&app) {
+        Ok(()) => app.exit(0),
+        Err(error) => {
+            app.state::<Core>().closing.store(false, Ordering::Release);
+            let _ = app.emit("uav-close-failed", error);
+        }
+    });
+}
+
+fn main() {
+    tauri::Builder::default()
+        .manage(Core::default())
+        .invoke_handler(tauri::generate_handler![core_request])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                request_close(window.app_handle().clone());
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("Unable to run UAV Browser Preview");
+}

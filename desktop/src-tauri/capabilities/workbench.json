@@ -1,0 +1,6 @@
+{
+  "identifier": "workbench",
+  "description": "Allow the Browser window to receive native close requests",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}
