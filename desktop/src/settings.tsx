@@ -31,6 +31,9 @@ const updateLabels: Record<string, string> = {
   failed: "无法读取发布信息。请检查连接后重试。", current: "当前版本已是最新",
   no_release: "目前没有发布可安装的 SpaceUI 更新。",
 };
+const proxyStatusLabels: Record<string, string> = {
+  pac: "系统使用代理配置脚本（PAC）", invalid: "系统代理地址格式无效", disabled: "系统未启用代理",
+};
 
 export function SettingsPanel({ active, connected, profilePath, theme, onTheme, language, onLanguage, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
   { active: boolean; connected: boolean; profilePath?: string; theme: Theme;
@@ -242,7 +245,7 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
               <Button type="button" onClick={() => void perform(async () => {
                 const result = await request<{ status: string; endpoint: string }>("settings.system-proxy");
                 setFeedback({ text: result.endpoint ? t("系统代理 {endpoint}", { endpoint: result.endpoint })
-                  : t("系统代理未返回可用地址（{status}）", { status: result.status }) });
+                  : t(proxyStatusLabels[result.status] ?? "系统代理未返回可用地址（{status}）", { status: result.status }) });
               })}>{t("检测系统代理")}</Button>
             </>}
             {group === "subtitles" && <>

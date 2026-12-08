@@ -1,6 +1,9 @@
 import type { LocaleCatalog } from "./locale";
 
 export const settingsLabels: LocaleCatalog = {
+  "系统使用代理配置脚本（PAC）": ["系統使用代理設定指令碼（PAC）", "System uses a proxy configuration script (PAC)", "システムはプロキシ設定スクリプト（PAC）を使用しています", "ระบบใช้สคริปต์กำหนดค่าพร็อกซี (PAC)"],
+  "系统代理地址格式无效": ["系統代理位址格式無效", "Invalid system proxy address format", "システムプロキシのアドレス形式が無効です", "รูปแบบที่อยู่พร็อกซีของระบบไม่ถูกต้อง"],
+  "系统未启用代理": ["系統未啟用代理伺服器", "System proxy is disabled", "システムプロキシは無効です", "พร็อกซีของระบบปิดอยู่"],
   "本地翻译": ["本機翻譯", "Local translation", "ローカル翻訳", "แปลในเครื่อง"],
   "OpenAI 兼容服务": ["OpenAI 相容服務", "OpenAI-compatible service", "OpenAI 互換サービス", "บริการที่รองรับ OpenAI"],
   "尚未检查": ["尚未檢查", "Not checked yet", "未確認", "ยังไม่ได้ตรวจสอบ"],
@@ -99,9 +102,9 @@ export const settingsLabels: LocaleCatalog = {
   "当前使用": ["目前使用", "Current profile", "現在のプロファイル", "โปรไฟล์ปัจจุบัน"],
   "下次启动": ["下次啟動", "Next launch", "次回起動時", "การเปิดครั้งถัดไป"],
   "此窗口从指定的数据目录启动。请从默认入口重新打开以切换配置。": ["此視窗從指定的資料目錄啟動。請從預設入口重新開啟以切換設定檔。", "This window uses a specified data folder. Reopen from the default entry point to switch profiles.", "このウィンドウは指定のデータフォルダーを使用しています。プロファイルを切り替えるには通常の方法で開き直してください。", "หน้าต่างนี้ใช้โฟลเดอร์ข้อมูลที่ระบุ เปิดแอปจากทางเข้าปกติอีกครั้งเพื่อสลับโปรไฟล์"],
-  "复制完成。共 {tasks} 条任务记录、{drafts} 条发现草稿、{resume} 项任务的续传缓存。": ["複製完成。共 {tasks} 筆任務記錄、{drafts} 筆探索草稿，以及 {resume} 項任務的續傳快取。", "Copy complete. Copied {tasks} task records, {drafts} Discover draft items, and resume data for {resume} tasks.", "コピーが完了しました。タスク履歴 {tasks} 件、「探す」の下書き {drafts} 件、再開データ {resume} 件をコピーしました。", "คัดลอกเสร็จแล้ว คัดลอกประวัติงาน {tasks} รายการ แบบร่างจากหน้าค้นหา {drafts} รายการ และข้อมูลดาวน์โหลดต่อ {resume} งาน"],
-  "订阅库含 {authors} 位作者和 {works} 条作品记录。": ["訂閱資料庫含 {authors} 位作者與 {works} 筆作品記錄。", "Subscriptions contain {authors} creators and {works} work records.", "購読データには作者 {authors} 人と作品 {works} 件が含まれます。", "ข้อมูลการติดตามมีผู้สร้าง {authors} รายและบันทึกผลงาน {works} รายการ"],
-  "{n} 个旧版下载目录无法访问，相关任务将使用新目录。": ["無法存取 {n} 個舊版下載目錄，相關任務將使用新目錄。", "Could not access {n} old download folders. The affected tasks will use the new folder.", "旧版のダウンロードフォルダー {n} 個にアクセスできません。該当するタスクは新しいフォルダーを使います。", "เข้าถึงโฟลเดอร์ดาวน์โหลดเดิม {n} โฟลเดอร์ไม่ได้ งานที่เกี่ยวข้องจะใช้โฟลเดอร์ใหม่"],
+  "复制完成。共 {tasks} 条任务记录、{drafts} 条发现草稿、{resume} 项任务的续传缓存。": ["複製完成。共 {tasks} 筆任務記錄、{drafts} 筆探索草稿，以及 {resume} 項任務的續傳快取。", "Copy complete. Included task records ({tasks}), Discover drafts ({drafts}), and tasks with resume data ({resume}).", "コピーが完了しました。タスク履歴 {tasks} 件、「探す」の下書き {drafts} 件、再開データ {resume} 件をコピーしました。", "คัดลอกเสร็จแล้ว คัดลอกประวัติงาน {tasks} รายการ แบบร่างจากหน้าค้นหา {drafts} รายการ และข้อมูลดาวน์โหลดต่อ {resume} งาน"],
+  "订阅库含 {authors} 位作者和 {works} 条作品记录。": ["訂閱資料庫含 {authors} 位作者與 {works} 筆作品記錄。", "Subscription data includes creators ({authors}) and work records ({works}).", "購読データには作者 {authors} 人と作品 {works} 件が含まれます。", "ข้อมูลการติดตามมีผู้สร้าง {authors} รายและบันทึกผลงาน {works} รายการ"],
+  "{n} 个旧版下载目录无法访问，相关任务将使用新目录。": ["無法存取 {n} 個舊版下載目錄，相關任務將使用新目錄。", "Old download folders unavailable ({n}). The affected tasks will use the new folder.", "旧版のダウンロードフォルダー {n} 個にアクセスできません。該当するタスクは新しいフォルダーを使います。", "เข้าถึงโฟลเดอร์ดาวน์โหลดเดิม {n} โฟลเดอร์ไม่ได้ งานที่เกี่ยวข้องจะใช้โฟลเดอร์ใหม่"],
   "两个配置分别保存。切换后请关闭并重新打开预览。迁移副本首次使用时已关闭启动时订阅检查和更新检查，可在各自的设置页重新开启。": ["兩個設定檔分開儲存。切換後請關閉並重新開啟預覽。移轉副本預設停用啟動時的訂閱檢查與更新檢查，可從各自的設定頁重新啟用。", "Each profile is saved separately. After switching, close and reopen the preview. Startup checks for subscriptions and updates begin disabled in the migrated copy. You can enable each in its settings.", "プロファイルは個別に保存されます。切り替え後はプレビューを開き直してください。移行したコピーでは起動時の購読確認と更新確認が初期状態で無効です。それぞれの設定で有効にできます。", "แต่ละโปรไฟล์บันทึกแยกกัน หลังสลับให้ปิดแล้วเปิดรุ่นตัวอย่างใหม่ สำเนาที่ย้ายมาจะปิดการตรวจสอบรายการติดตามและอัปเดตเมื่อเริ่มแอป คุณเปิดแต่ละรายการได้ในการตั้งค่าของรายการนั้น"],
   "正在保存启动选择…": ["正在儲存啟動選擇…", "Saving startup profile…", "次回起動時のプロファイルを保存中…", "กำลังบันทึกโปรไฟล์สำหรับเปิดแอป…"],
   "下次启动使用迁移副本": ["下次啟動使用移轉副本", "Use migrated copy on next launch", "次回は移行したコピーを使用", "ใช้สำเนาที่ย้ายมาเมื่อเปิดครั้งถัดไป"],

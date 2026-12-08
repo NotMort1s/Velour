@@ -152,7 +152,7 @@ function App() {
         cache = applyUpdate(current, replacement);
         notices.push(...replacement.notices);
       }
-      if (!cache) throw new Error("无法对齐队列状态。请重新连接下载服务。");
+      if (!cache) throw new Error(t("无法对齐队列状态。请重新连接下载服务。"));
       currentSnapshot.current = cache;
       setSnapshot(cache);
       if (notices.length) setNotice(notices.join("\n"));
@@ -239,13 +239,13 @@ function App() {
     void listen("uav-closing", () => setClosing(true)).then(keep).catch(() => {});
     void listen<string>("uav-close-failed", event => {
       setClosing(false);
-      setNotice(`关闭未完成。请再次关闭以重试。\n${event.payload}`);
+      setNotice(`${t("关闭未完成。请再次关闭以重试。")}\n${event.payload}`);
     }).then(keep).catch(() => {});
     return () => {
       disposed = true;
       listeners.forEach(cleanup => cleanup());
     };
-  }, []);
+  }, [language]);
 
   function changeScope(change: () => void) {
     change();
@@ -277,14 +277,14 @@ function App() {
         const failed = result.filter(item => !item.accepted);
         if (failed.length) setNotice(failed.map(item => {
           const row = snapshot.rows.find(task => task.id === item.id);
-          return [row?.title, item.error || "操作未接受，请检查任务状态。"].filter(Boolean).join(" · ");
+          return [row?.title, item.error || t("操作未接受，请检查任务状态。")].filter(Boolean).join(" · ");
         }).join("\n"));
       } else if (action === "remove") {
         setUndoable(!!result.undoable);
         setDetail(previous => ids.includes(previous) ? "" : previous);
-        setNotice(`已移除 ${result.count ?? 0} 条任务记录。`);
+        setNotice(t("已移除 {n} 条任务记录。", { n: result.count ?? 0 }));
       } else if (action === "cancel") {
-        setNotice(`已请求取消 ${result.count ?? 0} 项任务。`);
+        setNotice(t("已请求取消 {n} 项任务。", { n: result.count ?? 0 }));
       }
     });
   }
@@ -326,7 +326,7 @@ function App() {
           <Radio size={17} /> <span>{t("追踪")}</span>{pendingWorks > 0 && <small className="tracking-nav-count" title={t("{n} 项新作品待确认", { n: pendingWorks })}>{pendingWorks}</small>}
         </Button>
         <Button className="nav-button" aria-current={settings ? "page" : undefined} onClick={() => navigate("settings")}><Settings2 size={17} /> <span>{t("设置")}</span>
-          {newRelease && <small className="tracking-nav-count" title={`发现发布版本 ${newRelease}`}>新</small>}
+          {newRelease && <small className="tracking-nav-count" title={t("发现发布版本 {version}", { version: newRelease })}>{t("新")}</small>}
         </Button>
       </nav>
       <div className="service"><span className={hello ? "health ready" : "health"} />{t(hello ? "下载服务已连接" : "下载服务未连接")}</div>
@@ -340,28 +340,28 @@ function App() {
       theme={theme} onTheme={setTheme} onDirty={setDirtySettings} resetSignal={resetSettings}
       onUpdate={setNewRelease} onCloseError={error} reconnect={connect} />
     <dialog className="discover-dialog" ref={discardDialog} aria-labelledby="discard-settings">
-      <h2 id="discard-settings">设置有未保存的修改</h2>
-      <p>切换页面后，本次没有保存的修改将被放弃。</p>
+      <h2 id="discard-settings">{t("设置有未保存的修改")}</h2>
+      <p>{t("切换页面后，本次没有保存的修改将被放弃。")}</p>
       <footer className="actions">
-        <Button onClick={() => discardDialog.current?.close()}>继续编辑</Button>
+        <Button onClick={() => discardDialog.current?.close()}>{t("继续编辑")}</Button>
         <Button onClick={() => {
           setResetSettings(resetSettings + 1);
           setPage(nextPage);
           discardDialog.current?.close();
-        }}>放弃修改并离开</Button>
+        }}>{t("放弃修改并离开")}</Button>
       </footer>
     </dialog>
     <dialog className="discover-dialog" ref={taskDialog} aria-labelledby="task-decision">
-      <h2 id="task-decision">{taskDecision?.action === "remove" ? "移除任务记录？" : "取消所选任务？"}</h2>
-      <p>{taskDecision?.action === "remove" ? "移除所选记录，保留已经下载的文件。" : "停止所选任务并清理尚未完成的下载缓存。"}</p>
-      <footer className="actions"><Button onClick={() => taskDialog.current?.close()}>返回</Button>
+      <h2 id="task-decision">{t(taskDecision?.action === "remove" ? "移除任务记录？" : "取消所选任务？")}</h2>
+      <p>{t(taskDecision?.action === "remove" ? "移除所选记录，保留已经下载的文件。" : "停止所选任务并清理尚未完成的下载缓存。")}</p>
+      <footer className="actions"><Button onClick={() => taskDialog.current?.close()}>{t("返回")}</Button>
         <Button onClick={() => {
           taskDialog.current?.close();
           if (taskDecision) act(taskDecision.action, taskDecision.ids);
-        }}>{taskDecision?.action === "remove" ? "移除记录" : "确认取消任务"}</Button></footer>
+        }}>{t(taskDecision?.action === "remove" ? "移除记录" : "确认取消任务")}</Button></footer>
     </dialog>
     {page !== "downloads" && notice && !closing && <div className="notice workspace-notice" role="status">
-      <Info size={16} /><span>{notice}</span><Button aria-label="关闭提示" onClick={() => setNotice("")}><X size={16} /></Button>
+      <Info size={16} /><span>{notice}</span><Button aria-label={t("关闭提示")} onClick={() => setNotice("")}><X size={16} /></Button>
     </div>}
     <main className="main" hidden={discovering || tracking || settings}>
       <header className="page-header">
@@ -370,18 +370,18 @@ function App() {
       </header>
       {error && <div role="alert" className="notice danger">{error}<Button disabled={connecting} onClick={() => void connect()}>{t("重新连接")}</Button></div>}
       {closing ? <div role="status" className="notice">{t("正在保存下载队列…")}</div>
-        : notice && <div role="status" className="notice"><Info size={17}/><span>{notice}</span><Button aria-label="关闭提示" onClick={() => setNotice("")}><X size={16}/></Button></div>}
+        : notice && <div role="status" className="notice"><Info size={17}/><span>{notice}</span><Button aria-label={t("关闭提示")} onClick={() => setNotice("")}><X size={16}/></Button></div>}
       {undoable && <div className="notice"><Button disabled={busy || !hello} onClick={() => void mutate(async () => {
         const result = await request<{ restored: boolean }>("tasks.undo-remove");
         setUndoable(false);
-        setNotice(result.restored ? "任务记录已恢复。" : "当前记录无法恢复。");
-      })}>撤销移除</Button></div>}
+        setNotice(t(result.restored ? "任务记录已恢复。" : "当前记录无法恢复。"));
+      })}>{t("撤销移除")}</Button></div>}
       <>
         {adding && <section className="composer" aria-label={t("添加链接")}>
           <label htmlFor="links">{t("作品链接")}</label>
           <TextArea id="links" autoFocus rows={3} value={draft} onChange={event => setDraft(event.target.value)} placeholder={t("粘贴作品链接，每行一条")} />
           {!!addResult.length && <ul role="status" className="results">{addResult.map(item =>
-            <li key={item.url} data-accepted={item.status === "accepted"}>{addStatus[item.status]} · {item.url}
+            <li key={item.url} data-accepted={item.status === "accepted"}>{t(addStatus[item.status] ?? item.status)} · {item.url}
               {item.error && <div>{item.error}</div>}</li>)}</ul>}
           <div className="actions"><Button disabled={!draft.trim() || busy} onClick={() => add(false)}>{t("存入待下载")}</Button>
             <Button className="primary" disabled={!draft.trim() || busy} onClick={() => add(true)}>{t("开始下载")}</Button>
@@ -400,17 +400,17 @@ function App() {
             onClick={() => act(snapshot.paused ? "resume_dispatch" : "pause_all", [])}>
             {t(snapshot.paused ? "恢复队列调度" : "暂停整个队列")}</Button>}
         </div>
-        {snapshot.paused && <div className="notice" role="status">队列调度已暂停。新任务会等待，恢复调度后可以继续已暂停的任务。</div>}
+        {snapshot.paused && <div className="notice" role="status">{t("队列调度已暂停。新任务会等待，恢复调度后可以继续已暂停的任务。")}</div>}
         {chosen.length > 0 && <div className="batch"><span>{t("已选 {n} 项").replace("{n}", String(chosen.length))}</span>{bulkActions.map(action =>
           <Button key={action} disabled={busy || !hello} onClick={() => act(action, chosen.filter(row => row.action === action).map(row => row.id))}>
-            {t(actionNames[action])} {chosen.filter(row => row.action === action).length} 项</Button>)}
+            {t("{action} {n} 项", { action: t(actionNames[action]), n: chosen.filter(row => row.action === action).length })}</Button>)}
           {chosen.some(row => row.canCancel) && <Button disabled={busy || !hello}
-            onClick={() => confirmTaskAction("cancel", chosen.filter(row => row.canCancel).map(row => row.id))}>取消所选任务</Button>}
+            onClick={() => confirmTaskAction("cancel", chosen.filter(row => row.canCancel).map(row => row.id))}>{t("取消所选任务")}</Button>}
           <Button onClick={() => setSelected(new Set())}>{t("清除选择")}</Button></div>}
         <div className="list-header row-grid">
-          <input type="checkbox" aria-label="选择当前筛选的全部任务" checked={allChecked} disabled={!rows.length}
+          <input type="checkbox" aria-label={t("选择当前筛选的全部任务")} checked={allChecked} disabled={!rows.length}
             onChange={event => setSelected(event.target.checked ? new Set(visibleIds) : new Set())} />
-          <span>{t("任务")}</span><span>{t("状态")}</span><span>{group === "history" ? "最近更新" : "进度"}</span><span className="task-source">{t("来源")}</span><span>{t("操作")}</span>
+          <span>{t("任务")}</span><span>{t("状态")}</span><span>{t(group === "history" ? "最近更新" : "进度")}</span><span className="task-source">{t("来源")}</span><span>{t("操作")}</span>
         </div>
         <div className="table-scroll" ref={scroll}>
           {!rows.length ? <div className="empty"><Download size={29} />
@@ -423,7 +423,7 @@ function App() {
             {virtual.getVirtualItems().map(({ index, start }) => {
               const row = rows[index];
               return <div key={row.id} className="task-row row-grid" style={{ transform: `translateY(${start}px)` }} data-selected={selected.has(row.id)}>
-                <input type="checkbox" aria-label={`选择 ${row.title}`} checked={selected.has(row.id)} onChange={event => {
+                <input type="checkbox" aria-label={t("选择 {title}", { title: row.title })} checked={selected.has(row.id)} onChange={event => {
                   const checked = event.target.checked;
                   setSelected(current => {
                     const next = new Set(current);
@@ -435,12 +435,13 @@ function App() {
                   detailTrigger.current = event.currentTarget;
                   setDetail(row.id);
                 }}><strong>{row.title}</strong><span>{row.destination}</span></button>
-                <span className={row.error ? "task-error" : ""}>{t(group === "history" && !row.complete && row.subtitle !== "not_requested"
-                  ? `字幕${outcomeLabels[row.subtitle] || row.subtitle}` : statusLabels[row.state] || row.state)}</span>
+                <span className={row.error ? "task-error" : ""}>{group === "history" && !row.complete && row.subtitle !== "not_requested"
+                  ? t("字幕{status}", { status: t(outcomeLabels[row.subtitle] || row.subtitle) })
+                  : t(statusLabels[row.state] || row.state)}</span>
                 {group === "history" ? <span className="history-date">{row.updatedAt ? formatTime(row.updatedAt) : "—"}</span> : <div className="transfer">
-                  {row.progress >= 0 && <><progress aria-label="任务进度" max={100} value={row.progress} />
+                  {row.progress >= 0 && <><progress aria-label={t("任务进度")} max={100} value={row.progress} />
                     <span>{row.progress}% <span className="speed">{row.speed}</span></span></>}
-                  {row.progress < 0 && activeStates.has(row.state) && <progress aria-label="正在处理" />}
+                  {row.progress < 0 && activeStates.has(row.state) && <progress aria-label={t("正在处理")} />}
                 </div>}
                 <span className="task-source">{row.source === "subscription" ? t("订阅下载") : "—"}</span>
                 <div className="row-actions">{row.action && <Button disabled={busy || !hello} onClick={() => act(row.action, [row.id])}>{t(actionNames[row.action])}</Button>}</div>
@@ -463,16 +464,16 @@ function App() {
       </div>
       <dl><dt>{t("状态")}</dt><dd>{t(statusLabels[inspector.state] || inspector.state)}</dd>
         <dt>{t("保存位置")}</dt><dd>{inspector.destination || "—"}</dd><dt>{t("来源")}</dt><dd>{inspector.url}</dd>
-        {inspector.readOnly && <><dt>迁移</dt><dd>旧版成品保留在原目录，可只读查看。</dd></>}
-        {inspector.source === "subscription" && <><dt>{t("追踪")}</dt><dd>订阅下载{inspector.creator && ` · ${inspector.creator}`}</dd></>}
+        {inspector.readOnly && <><dt>{t("迁移")}</dt><dd>{t("旧版成品保留在原目录，可只读查看。")}</dd></>}
+        {inspector.source === "subscription" && <><dt>{t("追踪")}</dt><dd>{t("订阅下载")}{inspector.creator && ` · ${inspector.creator}`}</dd></>}
         <dt>{t("视频")}</dt><dd>{t(outcomeLabels[inspector.video] || inspector.video)}</dd>
         <dt>{t("字幕")}</dt><dd>{t(outcomeLabels[inspector.subtitle] || inspector.subtitle)}</dd>
         {!!inspector.updatedAt && <><dt>{t("最近更新")}</dt><dd>{formatTime(inspector.updatedAt)}</dd></>}
-        {resumeLabels[inspector.resume] && <><dt>续传</dt><dd>{resumeLabels[inspector.resume]}</dd></>}
-        {inspector.scheduledAt > 0 && <><dt>计划开始</dt><dd>{formatTime(inspector.scheduledAt)}</dd></>}
-        {inspector.retryAt > 0 && <><dt>下次重试</dt><dd>{formatTime(inspector.retryAt)}</dd></>}
-        {inspector.eta && <><dt>预计剩余</dt><dd>{inspector.eta}</dd></>}
-        {inspector.error && <><dt>错误详情</dt><dd className="task-error">{inspector.error}</dd></>}
+        {resumeLabels[inspector.resume] && <><dt>{t("续传")}</dt><dd>{t(resumeLabels[inspector.resume])}</dd></>}
+        {inspector.scheduledAt > 0 && <><dt>{t("计划开始")}</dt><dd>{formatTime(inspector.scheduledAt)}</dd></>}
+        {inspector.retryAt > 0 && <><dt>{t("下次重试")}</dt><dd>{formatTime(inspector.retryAt)}</dd></>}
+        {inspector.eta && <><dt>{t("预计剩余")}</dt><dd>{inspector.eta}</dd></>}
+        {inspector.error && <><dt>{t("错误详情")}</dt><dd className="task-error">{inspector.error}</dd></>}
       </dl>
     </aside>}
   </div>;
