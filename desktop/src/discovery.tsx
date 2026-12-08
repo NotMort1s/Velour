@@ -262,7 +262,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
         {!options && <option value="">{t("站点")}</option>}
         {options?.sites.map(site => <option key={site}>{site}</option>)}
       </select>
-      <SearchInput aria-label={t("搜索作品")} placeholder={t("搜索作品")} value={text} onChange={event => setText(event.target.value)} />
+      <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索作品")} placeholder={t("搜索作品")} value={text} onChange={event => setText(event.target.value)} />
       <Button type="submit" disabled={!scope || !connected}>{t("搜索")}</Button>
       {!!listing?.categories.length && <select aria-label={t("作品分类")} value={scope?.category ?? ""} disabled={!connected} onChange={event => {
         if (!scope) return;

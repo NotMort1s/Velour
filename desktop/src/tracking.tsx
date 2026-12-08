@@ -218,7 +218,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
       </form>}
       {tab === "works" && <>
         <div className="tracking-tools">
-          <SearchInput aria-label={t("搜索订阅作品")} placeholder={t("搜索作品或作者")} value={query} onChange={event => setQuery(event.target.value)} />
+          <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索订阅作品")} placeholder={t("搜索作品或作者")} value={query} onChange={event => setQuery(event.target.value)} />
           <select aria-label={t("作品状态")} value={filter} onChange={event => setFilter(event.target.value)}>
             <option value="pending">{t("未处理")}</option><option value="ready">{t("可下载")}</option><option value="queue">{t("已有任务或本地文件")}</option>
             <option value="ignored">{t("已忽略")}</option><option value="all">{t("全部")}</option>
@@ -261,7 +261,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
       </>}
       {(tab === "white" || tab === "black") && <>
         <div className="tracking-tools">
-          <SearchInput aria-label={t("搜索作者")} placeholder={t("搜索作者")} value={query} onChange={event => setQuery(event.target.value)} />
+          <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索作者")} placeholder={t("搜索作者")} value={query} onChange={event => setQuery(event.target.value)} />
           <Button disabled={locked || !view?.authors.some(row => row.list === tab)} onClick={() => {
             setClearList(tab); clear.current?.showModal();
           }}>{t(tab === "white" ? "清空白名单" : "清空黑名单")}</Button>

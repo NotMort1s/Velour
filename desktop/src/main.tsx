@@ -3,7 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Compass, Download, Info, ListFilter, Plus, Radio, Settings2, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Discovery } from "./discovery";
 import { Tracking } from "./tracking";
@@ -29,6 +29,7 @@ type Hello = { protocol: number; profile: string; destination: string; theme?: T
 type ActionResult = { id: string; accepted: boolean; error?: string };
 type AddResult = { url: string; status: string; error?: string };
 type TaskGroup = "pending" | "history" | "all";
+type AddOrigin = { page: string; element: HTMLElement | null };
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
 const actionNames: Record<string, string> = { start: "开始", pause: "暂停", resume: "继续", retry: "重试" };
@@ -108,7 +109,7 @@ function App() {
   });
   const [dirtySettings, setDirtySettings] = useState(false);
   const [resetSettings, setResetSettings] = useState(0);
-  const [nextPage, setNextPage] = useState("");
+  const [nextPage, setNextPage] = useState<{ page: string; addFrom?: AddOrigin }>();
   const [newRelease, setNewRelease] = useState("");
   const [undoable, setUndoable] = useState(false);
   const [taskDecision, setTaskDecision] = useState<{ action: "remove" | "cancel"; ids: string[] }>();
@@ -118,6 +119,9 @@ function App() {
   const pending = useRef(false);
   const detailTrigger = useRef<HTMLElement | null>(null);
   const detailPanel = useRef<HTMLElement | null>(null);
+  const linkInput = useRef<HTMLTextAreaElement>(null);
+  const addTrigger = useRef<HTMLButtonElement>(null);
+  const addReturn = useRef<AddOrigin>(null);
   const closeDetails = () => {
     setDetail("");
     detailTrigger.current?.focus({ preventScroll: true });
@@ -203,15 +207,75 @@ function App() {
     return () => preference.removeEventListener("change", apply);
   }, [theme]);
 
-  function navigate(target: string) {
-    if (page === target) return;
-    if (settings && dirtySettings) {
-      setNextPage(target);
+  function addOrigin(): AddOrigin {
+    const focus = document.activeElement;
+    return { page, element: focus instanceof HTMLElement && focus !== document.body ? focus : null };
+  }
+
+  function openAdd(origin = addOrigin()) {
+    if (!adding || page !== "downloads") {
+      addReturn.current = origin;
+    }
+    setAddResult([]);
+    setAdding(true);
+    requestAnimationFrame(() => linkInput.current?.focus());
+  }
+
+  function closeAdd() {
+    const returnTo = addReturn.current;
+    addReturn.current = null;
+    setAdding(false);
+    if (returnTo) setPage(returnTo.page);
+    requestAnimationFrame(() => {
+      const previous = returnTo?.element;
+      if (previous?.getClientRects().length) previous.focus({ preventScroll: true });
+      else addTrigger.current?.focus({ preventScroll: true });
+    });
+  }
+
+  function navigate(target: string, add = false) {
+    if (page === target && !add) return;
+    if (settings && dirtySettings && page !== target) {
+      setNextPage({ page: target, addFrom: add ? addOrigin() : undefined });
       discardDialog.current?.showModal();
       return;
     }
     setPage(target);
+    if (add) openAdd();
   }
+
+  const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
+    const target = event.target;
+    if (event.defaultPrevented || event.isComposing || event.repeat || !(target instanceof HTMLElement)
+        || document.querySelector("dialog[open]")) return;
+    if (event.key === "Escape" && adding && target.closest(".composer")) {
+      event.preventDefault();
+      closeAdd();
+      return;
+    }
+    if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
+    const key = event.key.toLowerCase();
+    if (key === "l" && hello && !busy) {
+      event.preventDefault();
+      navigate("downloads", true);
+    } else if (key === "f") {
+      const search = document.querySelector<HTMLInputElement>('main:not([hidden]) input[aria-keyshortcuts="Control+F"]');
+      if (search) {
+        event.preventDefault();
+        search.focus();
+      }
+    } else if (key === "a" && target.closest(".table-scroll, .list-header") && rows.length
+        && !target.closest('input:not([type="checkbox"]), textarea, [contenteditable="true"]')) {
+      event.preventDefault();
+      setSelected(new Set(visibleIds));
+    }
+  });
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => handleShortcut(event);
+    // SpaceUI inputs stop keydown propagation in the bubble phase.
+    window.addEventListener("keydown", listener, true);
+    return () => window.removeEventListener("keydown", listener, true);
+  }, []);
   useEffect(() => {
     setSelected(previous => {
       const current = new Set([...previous].filter(id => visibleIds.has(id)));
@@ -316,6 +380,7 @@ function App() {
       setAddResult(result);
       setDraft(result.filter(item => item.status !== "accepted").map(item => item.url).join("\n"));
       if (result.every(item => item.status === "accepted")) {
+        addReturn.current = null;
         setAdding(false);
         setNotice(t("已添加 {n} 条任务。").replace("{n}", String(result.length)));
       }
@@ -355,7 +420,10 @@ function App() {
         <Button onClick={() => discardDialog.current?.close()}>{t("继续编辑")}</Button>
         <Button onClick={() => {
           setResetSettings(resetSettings + 1);
-          setPage(nextPage);
+          if (nextPage) {
+            setPage(nextPage.page);
+            if (nextPage.addFrom) openAdd(nextPage.addFrom);
+          }
           discardDialog.current?.close();
         }}>{t("放弃修改并离开")}</Button>
       </footer>
@@ -375,7 +443,7 @@ function App() {
     <main className="main" hidden={discovering || tracking || settings}>
       <header className="page-header">
         <div><h1>{t("下载")}</h1><p>{t("{n} 条任务").replace("{n}", String(snapshot.rows.length))}</p></div>
-        <Button className="primary" disabled={!hello || busy} onClick={() => { setAdding(!adding); setAddResult([]); }}><Plus size={17} /> {t("添加链接")}</Button>
+        <Button ref={addTrigger} aria-keyshortcuts="Control+L" className="primary" disabled={!hello || busy} onClick={() => adding ? closeAdd() : openAdd()}><Plus size={17} /> {t("添加链接")}</Button>
       </header>
       {error && <div role="alert" className="notice danger">{error}<Button disabled={connecting} onClick={() => void connect()}>{t("重新连接")}</Button></div>}
       {closing ? <div role="status" className="notice">{t("正在保存下载队列…")}</div>
@@ -388,16 +456,16 @@ function App() {
       <>
         {adding && <section className="composer" aria-label={t("添加链接")}>
           <label htmlFor="links">{t("作品链接")}</label>
-          <TextArea id="links" autoFocus rows={3} value={draft} onChange={event => setDraft(event.target.value)} placeholder={t("粘贴作品链接，每行一条")} />
+          <TextArea ref={linkInput} id="links" autoFocus rows={3} value={draft} onChange={event => setDraft(event.target.value)} placeholder={t("粘贴作品链接，每行一条")} />
           {!!addResult.length && <ul role="status" className="results">{addResult.map(item =>
             <li key={item.url} data-accepted={item.status === "accepted"}>{t(addStatus[item.status] ?? item.status)} · {item.url}
               {item.error && <div>{item.error}</div>}</li>)}</ul>}
           <div className="actions"><Button disabled={!draft.trim() || busy} onClick={() => add(false)}>{t("存入待下载")}</Button>
             <Button className="primary" disabled={!draft.trim() || busy} onClick={() => add(true)}>{t("开始下载")}</Button>
-            <Button onClick={() => setAdding(false)}>{t("关闭")}</Button></div>
+            <Button onClick={closeAdd}>{t("关闭")}</Button></div>
         </section>}
         <div className="toolbar">
-          <SearchInput aria-label={t("搜索任务")} placeholder={t("搜索任务")} value={query} onChange={event => changeScope(() => setQuery(event.target.value))} />
+          <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索任务")} placeholder={t("搜索任务")} value={query} onChange={event => changeScope(() => setQuery(event.target.value))} />
           <div className="filters" role="group" aria-label={t("任务分组")}><ListFilter size={16} />{taskGroups.map(item =>
             <Button key={item.id} aria-pressed={group === item.id} onClick={() => changeScope(() => {
               setGroup(item.id);
@@ -417,7 +485,7 @@ function App() {
             onClick={() => confirmTaskAction("cancel", chosen.filter(row => row.canCancel).map(row => row.id))}>{t("取消所选任务")}</Button>}
           <Button onClick={() => setSelected(new Set())}>{t("清除选择")}</Button></div>}
         <div className="list-header row-grid">
-          <input type="checkbox" aria-label={t("选择当前筛选的全部任务")} checked={allChecked} disabled={!rows.length}
+          <input type="checkbox" aria-keyshortcuts="Control+A" aria-label={t("选择当前筛选的全部任务")} checked={allChecked} disabled={!rows.length}
             onChange={event => setSelected(event.target.checked ? new Set(visibleIds) : new Set())} />
           <span>{t("任务")}</span><span>{t("状态")}</span><span>{t(group === "history" ? "最近更新" : "进度")}</span><span className="task-source">{t("来源")}</span><span>{t("操作")}</span>
         </div>
@@ -427,7 +495,7 @@ function App() {
               : query.trim() || subscriptionOnly ? t("没有匹配的任务")
               : group === "history" ? t("暂无下载历史") : group === "pending" ? t("没有待处理的任务") : t("下载队列为空")}</h2>
             {hello && !snapshot.rows.length && group !== "history" && !query.trim() && !subscriptionOnly &&
-              <Button onClick={() => setAdding(true)}>{t("添加第一个任务")}</Button>}
+              <Button onClick={() => openAdd()}>{t("添加第一个任务")}</Button>}
           </div> : <div className="virtual-table" style={{ height: virtual.getTotalSize() }}>
             {virtual.getVirtualItems().map(({ index, start }) => {
               const row = rows[index];
