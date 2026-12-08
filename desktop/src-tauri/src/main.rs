@@ -14,6 +14,8 @@ use tauri::{Emitter, Manager};
 mod migration;
 mod update_install;
 
+const SAVED_WORKER_EXIT_TIMEOUT: Duration = Duration::from_secs(25);
+
 #[derive(Default)]
 struct Core {
     worker: Mutex<Option<Worker>>,
@@ -123,7 +125,8 @@ impl Worker {
             }
             self.saved = true;
         }
-        let deadline = Instant::now() + Duration::from_secs(5);
+        // The save acknowledgement precedes Python and PyInstaller process cleanup.
+        let deadline = Instant::now() + SAVED_WORKER_EXIT_TIMEOUT;
         while self.child.try_wait().map_err(|err| err.to_string())?.is_none() {
             if Instant::now() >= deadline {
                 return Err("下载队列已保存，服务仍在退出。".into());
