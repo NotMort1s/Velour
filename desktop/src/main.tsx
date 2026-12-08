@@ -53,7 +53,8 @@ const taskGroups: { id: TaskGroup; name: string }[] = [
 ];
 const hasHistory = (row: Row) => row.complete || row.hasVideo || row.video === "succeeded";
 const activeStates = new Set(["準備中", "下載中", "字幕準備中", "字幕模型準備中", "字幕辨識中", "字幕翻譯中"]);
-const refreshInterval = 500;
+const activeRefreshInterval = 200;
+const idleRefreshInterval = 500;
 const addStatus: Record<string, string> = {
   accepted: "已添加", duplicate: "已有任务", unsupported: "链接暂不支持", failed: "添加失败",
 };
@@ -221,7 +222,10 @@ function App() {
     if (!hello || closing) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
+    const interval = () => currentSnapshot.current.rows.some(row => activeStates.has(row.state))
+      ? activeRefreshInterval : idleRefreshInterval;
     const tick = async () => {
+      const started = performance.now();
       try {
         if (!pending.current) await refresh();
       } catch (problem) {
@@ -230,9 +234,9 @@ function App() {
           setError(String(problem));
         }
       }
-      if (!stopped) timer = setTimeout(tick, refreshInterval);
+      if (!stopped) timer = setTimeout(tick, Math.max(25, interval() - (performance.now() - started)));
     };
-    timer = setTimeout(tick, refreshInterval);
+    timer = setTimeout(tick, interval());
     return () => { stopped = true; clearTimeout(timer); };
   }, [hello, closing]);
   useEffect(() => {
