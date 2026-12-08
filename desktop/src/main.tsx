@@ -93,6 +93,8 @@ function App() {
   const [detail, setDetail] = useState("");
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
+  const [defaultDestination, setDefaultDestination] = useState("");
+  const [draftDestination, setDraftDestination] = useState<string>();
   const [addResult, setAddResult] = useState<AddResult[]>([]);
   const [mutating, setMutating] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -175,6 +177,7 @@ function App() {
     setConnecting(true);
     try {
       const info = await request<Hello>("hello", { protocol: 5 });
+      setDefaultDestination(info.destination);
       if (info.theme) setTheme(info.theme);
       setLanguage(languageOf(info.lang));
       await refresh(true);
@@ -376,14 +379,29 @@ function App() {
   function add(start: boolean) {
     void mutate(async () => {
       const urls = [...new Set(draft.split(/\s+/).filter(Boolean))];
-      const result = await request<AddResult[]>("tasks.add", { urls, start });
+      const result = await request<AddResult[]>("tasks.add", { urls, start, destination: draftDestination?.trim() || undefined });
       setAddResult(result);
       setDraft(result.filter(item => item.status !== "accepted").map(item => item.url).join("\n"));
       if (result.every(item => item.status === "accepted")) {
         addReturn.current = null;
+        setDraftDestination(undefined);
         setAdding(false);
         setNotice(t("已添加 {n} 条任务。").replace("{n}", String(result.length)));
       }
+    });
+  }
+
+  function selectDownloadFolder() {
+    void mutate(async () => {
+      const folder = await invoke<string | null>("choose_download_folder");
+      if (folder) setDraftDestination(folder);
+    });
+  }
+
+  function exportQueue() {
+    void mutate(async () => {
+      const file = await invoke<{ path: string } | null>("export_queue");
+      if (file) setNotice(t("任务记录已导出到 {path}", { path: file.path }));
     });
   }
 
@@ -411,6 +429,7 @@ function App() {
       refreshTasks={refresh} onPending={setPendingWorks} queueRows={snapshot.rows} />
     <SettingsPanel active={settings} connected={!!hello && !closing} profilePath={hello?.profile}
       language={language} onLanguage={setLanguage}
+      onDestination={setDefaultDestination}
       theme={theme} onTheme={setTheme} onDirty={setDirtySettings} resetSignal={resetSettings}
       onUpdate={setNewRelease} onCloseError={error} reconnect={connect} />
     <dialog className="discover-dialog" ref={discardDialog} aria-labelledby="discard-settings">
@@ -457,6 +476,14 @@ function App() {
         {adding && <section className="composer" aria-label={t("添加链接")}>
           <label htmlFor="links">{t("作品链接")}</label>
           <TextArea ref={linkInput} id="links" autoFocus rows={3} value={draft} onChange={event => setDraft(event.target.value)} placeholder={t("粘贴作品链接，每行一条")} />
+          <div className="actions">
+            <Button disabled={!hello || busy} onClick={selectDownloadFolder}>{t("选择本批下载目录")}</Button>
+            {draftDestination && <Button disabled={busy} onClick={() => setDraftDestination(undefined)}>{t("使用默认目录")}</Button>}
+          </div>
+          <label className="settings-field">{t("下载目录")}
+            <input value={draftDestination ?? defaultDestination} placeholder={defaultDestination}
+              disabled={busy} onChange={event => setDraftDestination(event.target.value)} />
+          </label>
           {!!addResult.length && <ul role="status" className="results">{addResult.map(item =>
             <li key={item.url} data-accepted={item.status === "accepted"}>{t(addStatus[item.status] ?? item.status)} · {item.url}
               {item.error && <div>{item.error}</div>}</li>)}</ul>}
@@ -473,6 +500,7 @@ function App() {
             })}>{t(item.name)} <span className="task-group-count">{groupViews[item.id].length}</span></Button>)}</div>
           <Button aria-pressed={subscriptionOnly} className="task-source-filter"
             onClick={() => changeScope(() => setSubscriptionOnly(!subscriptionOnly))}>{t("仅订阅下载")}</Button>
+          <Button disabled={!hello || busy || !snapshot.rows.length} onClick={exportQueue}>{t("导出任务记录")}</Button>
           {snapshot.rows.length > 0 && <Button className="queue-action" disabled={busy || !hello}
             onClick={() => act(snapshot.paused ? "resume_dispatch" : "pause_all", [])}>
             {t(snapshot.paused ? "恢复队列调度" : "暂停整个队列")}</Button>}

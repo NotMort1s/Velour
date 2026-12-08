@@ -184,45 +184,73 @@ async fn core_request(app: tauri::AppHandle, method: String, params: Value) -> R
 
 #[tauri::command]
 async fn choose_download_folder(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
-    pick_path(window, true).await
+    pick_path(window, PickerKind::Folder).await
 }
 
 #[tauri::command]
 async fn choose_migration_queue(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
-    pick_path(window, false).await
+    pick_path(window, PickerKind::LegacyQueue).await
 }
 
-async fn pick_path(window: tauri::WebviewWindow, folder: bool) -> Result<Option<String>, String> {
+#[tauri::command]
+async fn export_queue(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<Option<Value>, String> {
+    let Some(path) = pick_path(window, PickerKind::QueueExport).await? else { return Ok(None) };
+    tauri::async_runtime::spawn_blocking(move || communicate(&app, "tasks.export", json!({ "path": path })))
+        .await.map_err(|err| err.to_string())?.map(Some)
+}
+
+#[derive(Clone, Copy)]
+enum PickerKind { Folder, LegacyQueue, QueueExport }
+
+async fn pick_path(window: tauri::WebviewWindow, kind: PickerKind) -> Result<Option<String>, String> {
     let owner = window.hwnd().map_err(|err| err.to_string())?.0 as isize;
     let (send, mut receive) = tauri::async_runtime::channel(1);
     window.run_on_main_thread(move || {
-        let _ = send.try_send(show_picker(owner, folder));
+        let _ = send.try_send(show_picker(owner, kind));
     }).map_err(|err| err.to_string())?;
     receive.recv().await.ok_or("选择器已关闭。")?
         .map_err(|err| format!("无法打开 Windows 选择器（{}）。", err.code()))
 }
 
-fn show_picker(owner: isize, folder: bool) -> windows::core::Result<Option<String>> {
+fn show_picker(owner: isize, kind: PickerKind) -> windows::core::Result<Option<String>> {
     use windows::{
         core::{w, HRESULT},
         Win32::{
             Foundation::HWND,
             System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER},
             UI::Shell::{
-                Common::COMDLG_FILTERSPEC, FileOpenDialog, IFileOpenDialog, FOS_FILEMUSTEXIST,
-                FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+                Common::COMDLG_FILTERSPEC, FileOpenDialog, FileSaveDialog, IFileDialog,
+                FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST,
+                FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
             },
         },
     };
     const CANCELLED: HRESULT = HRESULT(0x800704C7_u32 as i32);
     // The Tauri window thread already owns the STA and remains alive until the dialog closes.
     unsafe {
-        let picker: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        let kind = if folder { FOS_PICKFOLDERS } else { FOS_FILEMUSTEXIST };
-        picker.SetOptions(picker.GetOptions()? | kind | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
-        picker.SetTitle(if folder { w!("选择下载目录") } else { w!("选择旧版下载记录") })?;
-        if !folder {
-            picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Browser 下载记录"), pszSpec: w!("*.csv") }])?;
+        let class = if matches!(kind, PickerKind::QueueExport) { &FileSaveDialog } else { &FileOpenDialog };
+        let picker: IFileDialog = CoCreateInstance(class, None, CLSCTX_INPROC_SERVER)?;
+        let options = match kind {
+            PickerKind::Folder => FOS_PICKFOLDERS,
+            PickerKind::LegacyQueue => FOS_FILEMUSTEXIST,
+            PickerKind::QueueExport => FOS_OVERWRITEPROMPT,
+        };
+        picker.SetOptions(picker.GetOptions()? | options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
+        match kind {
+            PickerKind::Folder => picker.SetTitle(w!("选择下载目录"))?,
+            PickerKind::LegacyQueue => {
+                picker.SetTitle(w!("选择旧版下载记录"))?;
+                picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Browser 下载记录"), pszSpec: w!("*.csv") }])?;
+            }
+            PickerKind::QueueExport => {
+                picker.SetTitle(w!("导出任务记录"))?;
+                picker.SetFileTypes(&[
+                    COMDLG_FILTERSPEC { pszName: w!("CSV"), pszSpec: w!("*.csv") },
+                    COMDLG_FILTERSPEC { pszName: w!("JSON"), pszSpec: w!("*.json") },
+                ])?;
+                picker.SetDefaultExtension(w!("csv"))?;
+                picker.SetFileName(w!("UAV-Browser-tasks"))?;
+            }
         }
         match picker.Show(Some(HWND(owner as *mut _))) {
             Err(err) if err.code() == CANCELLED => return Ok(None),
@@ -273,7 +301,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            core_request, choose_download_folder, choose_migration_queue,
+            core_request, choose_download_folder, choose_migration_queue, export_queue,
             migration::migration_status, migration::migration_prepare, migration::migration_select,
             update_install::desktop_update_supported, update_install::desktop_update_install,
         ])

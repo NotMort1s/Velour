@@ -5,6 +5,8 @@ import subprocess
 import sys
 import time
 
+import pytest
+
 from uav_downloader.core import task_service
 from uav_downloader.entrypoints.workbench import PROTOCOL_VERSION, Workbench
 
@@ -103,6 +105,31 @@ def test_workbench_controls_admission_and_preserves_paused_jobs(tmp_path, monkey
     finally:
         for task in dispatched:
             task.stop.finish()
+        assert app.execute('app.shutdown', {})['saved']
+
+
+def test_workbench_batch_destination_and_queue_export(tmp_path, monkeypatch):
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    app = Workbench(tmp_path)
+    folder = tmp_path / 'one batch'
+    folder.mkdir()
+    try:
+        with pytest.raises(ValueError):
+            app.execute('tasks.add', {'urls': ['https://supjav.com/123.html'], 'destination': 'relative'})
+        app.execute('tasks.add', {'urls': ['https://supjav.com/123.html'], 'destination': str(folder)})
+        app.execute('tasks.add', {'urls': ['https://supjav.com/456.html']})
+        assert [Path(row['destination']) for row in app.snapshot()['rows']] == [folder, tmp_path / 'Downloads']
+        source = Path(app.queue)
+        original = source.read_bytes()
+        for unsafe in (source, source.with_name('settings.json'), tmp_path / 'other' / 'download_queue.csv'):
+            with pytest.raises(ValueError):
+                app.execute('tasks.export', {'path': str(unsafe)})
+        export = tmp_path / 'export.json'
+        assert app.execute('tasks.export', {'path': str(export)}) == {'path': str(export.resolve())}
+        assert len(json.loads(export.read_text(encoding='utf-8'))['items']) == 2
+        assert source.read_bytes() == original
+    finally:
         assert app.execute('app.shutdown', {})['saved']
 
 

@@ -65,6 +65,8 @@ class Workbench:
             return self.snapshot(params.get('cursor'))
         if method == 'tasks.add':
             return self.add(params)
+        if method == 'tasks.export':
+            return self.export_queue(params)
         if method == 'tasks.action':
             return self.act(params)
         if method == 'tasks.product':
@@ -213,6 +215,12 @@ class Workbench:
         if (not isinstance(urls, list) or not 1 <= len(urls) <= 100
                 or any(not isinstance(url, str) or len(url) > 2048 for url in urls)):
             raise ValueError('每次可提交 1 至 100 条作品链接。')
+        destination = params.get('destination')
+        if destination is None:
+            destination = self.destination
+        elif (not isinstance(destination, str) or not Path(destination).is_absolute()
+              or any(ord(char) < 32 for char in destination) or not Path(destination).is_dir()):
+            raise ValueError('请选择可访问的下载目录。')
         existing = {work_key(item.url) for item in self.service.manager.snapshot_items()}
         result = []
         for original in urls:
@@ -225,11 +233,11 @@ class Workbench:
             else:
                 try:
                     if params.get('start') is True:
-                        accepted = self.service.submit('enqueue', url, self.destination).result()
+                        accepted = self.service.submit('enqueue', url, destination).result()
                         if not accepted:
                             raise ValueError('任务未接受。')
                     else:
-                        self.service.submit('add_video', {'url': url}, self.destination).result()
+                        self.service.submit('add_video', {'url': url}, destination).result()
                     existing.add(key)
                     result.append({'url': original, 'status': 'accepted'})
                 except (OSError, ValueError) as error:
@@ -237,6 +245,18 @@ class Workbench:
         if any(item['status'] == 'accepted' for item in result):
             self.service.submit('save').result()
         return result
+
+    def export_queue(self, params):
+        value = params.get('path')
+        if not isinstance(value, str) or not Path(value).is_absolute() or any(ord(char) < 32 for char in value):
+            raise ValueError('请选择导出文件。')
+        path = Path(value).resolve()
+        if path.suffix.lower() not in {'.csv', '.json'}:
+            raise ValueError('请选择 CSV 或 JSON 导出文件。')
+        if path.name.casefold() == 'download_queue.csv' or path.is_relative_to(Path(self.queue).resolve().parent):
+            raise ValueError('请选择应用数据目录之外的导出文件。')
+        self.service.submit('export', str(path)).result()
+        return {'path': str(path)}
 
     def act(self, params):
         from uav_downloader.apps.downloads import ACTIVE_STATES, QUEUED_STATES

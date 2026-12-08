@@ -35,9 +35,9 @@ const proxyStatusLabels: Record<string, string> = {
   pac: "系统使用代理配置脚本（PAC）", invalid: "系统代理地址格式无效", disabled: "系统未启用代理",
 };
 
-export function SettingsPanel({ active, connected, profilePath, theme, onTheme, language, onLanguage, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
+export function SettingsPanel({ active, connected, profilePath, theme, onTheme, language, onLanguage, onDestination, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
   { active: boolean; connected: boolean; profilePath?: string; theme: Theme;
-    language: Language; onLanguage: (language: Language) => void;
+    language: Language; onLanguage: (language: Language) => void; onDestination: (path: string) => void;
     onTheme: (theme: Theme) => void; onDirty: (dirty: boolean) => void; resetSignal: number;
     onUpdate: (version: string) => void; onCloseError: string; reconnect: () => Promise<void> }) {
   const t = translator(language, settingsLabels);
@@ -175,6 +175,7 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
       if (!Object.keys(values).length) { setDraft({}); return; }
       const saved = await request<Prefs>("settings.save", { group, values });
       setPrefs(saved); setDraft({});
+      if (typeof saved.download_directory === "string") onDestination(saved.download_directory);
       if (group === "appearance") onTheme(saved.theme as Theme);
       if (Object.hasOwn(values, "lang")) {
         const savedLanguage = languageOf(saved.lang);

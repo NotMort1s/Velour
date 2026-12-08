@@ -28,6 +28,11 @@ export function formatTaskTime(seconds: number, language: Language) {
 // Columns are Traditional Chinese, English, Japanese, and Thai.
 export type LocaleCatalog = Record<string, readonly [string, string, string, string]>;
 const labels: LocaleCatalog = {
+  "下载目录": ["下載目錄", "Download folder", "ダウンロードフォルダー", "โฟลเดอร์ดาวน์โหลด"],
+  "选择本批下载目录": ["選擇本批下載目錄", "Choose folder for this batch", "この一括処理の保存先を選択", "เลือกโฟลเดอร์สำหรับชุดนี้"],
+  "使用默认目录": ["使用預設目錄", "Use default folder", "既定の保存先を使用", "ใช้โฟลเดอร์เริ่มต้น"],
+  "导出任务记录": ["匯出任務記錄", "Export task records", "タスク履歴をエクスポート", "ส่งออกบันทึกงาน"],
+  "任务记录已导出到 {path}": ["任務記錄已匯出至 {path}", "Task records exported to {path}", "タスク履歴を {path} にエクスポートしました", "ส่งออกบันทึกงานไปยัง {path} แล้ว"],
   "手动代理": ["手動代理", "Manual proxy", "手動プロキシ", "พร็อกซีที่กำหนดเอง"],
   "直连": ["直接連線", "Direct", "直接接続", "เชื่อมต่อโดยตรง"],
   "站点": ["網站", "Site", "サイト", "เว็บไซต์"],
