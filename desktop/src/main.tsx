@@ -3,7 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Compass, Download, Info, ListFilter, Plus, Radio, Settings2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Discovery } from "./discovery";
 import { Tracking } from "./tracking";
@@ -116,9 +116,10 @@ function App() {
   const scroll = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
   const detailTrigger = useRef<HTMLElement | null>(null);
+  const detailPanel = useRef<HTMLElement | null>(null);
   const closeDetails = () => {
     setDetail("");
-    detailTrigger.current?.focus();
+    detailTrigger.current?.focus({ preventScroll: true });
   };
 
   const groupViews = useMemo(() => ({
@@ -136,6 +137,10 @@ function App() {
   const visibleIds = useMemo(() => new Set(rows.map(row => row.id)), [rows]);
   const chosen = useMemo(() => rows.filter(row => selected.has(row.id)), [rows, selected]);
   const inspector = snapshot.rows.find(row => row.id === detail);
+  const inspectedID = inspector?.id;
+  useLayoutEffect(() => {
+    detailPanel.current?.focus({ preventScroll: true });
+  }, [inspectedID, page]);
   const virtual = useVirtualizer({
     count: rows.length, getScrollElement: () => scroll.current, estimateSize: () => 58,
     getItemKey: index => rows[index].id, overscan: 9,
@@ -431,7 +436,7 @@ function App() {
                     return next;
                   });
                 }} />
-                <button className="task-name" title={row.title} onClick={event => {
+                <button className="task-name" title={row.title} aria-expanded={detail === row.id} onClick={event => {
                   detailTrigger.current = event.currentTarget;
                   setDetail(row.id);
                 }}><strong>{row.title}</strong><span>{row.destination}</span></button>
@@ -451,7 +456,7 @@ function App() {
         </div>
       </>
     </main>
-    {!settings && !discovering && !tracking && inspector && <aside className="inspector" aria-label={t("任务详情")} onKeyDown={event => { if (event.key === "Escape") closeDetails(); }}>
+    {!settings && !discovering && !tracking && inspector && <aside ref={detailPanel} tabIndex={-1} className="inspector" aria-label={t("任务详情")} onKeyDown={event => { if (event.key === "Escape") closeDetails(); }}>
       <header><h2>{t("任务详情")}</h2><Button aria-label={t("关闭详情")} onClick={closeDetails}><X size={17}/></Button></header>
       <h3>{inspector.title}</h3>
       <div className="actions">
