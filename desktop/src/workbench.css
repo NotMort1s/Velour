@@ -97,6 +97,9 @@ h2 { margin: 0; font-weight: 600; }
 .task-name { display: grid; min-width: 0; border: 0; background: transparent; text-align: start; padding: 3px 0; }
 .task-name strong, .task-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-name span, .transfer span { color: var(--muted); font-size: 11px; }
+.task-status { display: grid; min-width: 0; gap: 3px; }
+.task-status span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.task-due { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .transfer { display: grid; gap: 3px; font-variant-numeric: tabular-nums; }
 .transfer progress { appearance: none; height: 7px; width: 100%; overflow: hidden; border-radius: 8px; }
 .transfer progress::-webkit-progress-bar { background: var(--line); }

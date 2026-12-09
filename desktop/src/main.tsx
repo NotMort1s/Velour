@@ -36,10 +36,11 @@ const request = <T,>(method: string, params = {}) => invoke<T>("core_request", {
 const actionNames: Record<string, string> = { start: "开始", pause: "暂停", resume: "继续", retry: "重试" };
 const statusLabels: Record<string, string> = {
   "待下載": "待下载", "準備中": "准备中", "下載中": "下载中", "已暫停": "已暂停", "暫停中": "暂停中",
-  "等待中": "等待中", "等待重試": "等待重试", "已排程": "已排程", "重新排隊中": "重新排队中",
+  "等待中": "等待调度", "等待重試": "等待重试", "已排程": "已排程", "重新排隊中": "重新排队中",
   "已下載": "已下载", "未偵測到日語語音": "未检测到日语语音", "已取消": "已取消",
   "取消中": "取消中", "停止中": "停止中", "未完成": "未完成", "封鎖/解析失敗": "访问受限或解析失败",
-  "字幕準備中": "字幕准备中", "字幕辨識中": "字幕识别中", "字幕翻譯中": "字幕翻译中"
+  "字幕準備中": "字幕准备中", "字幕模型準備中": "字幕模型准备中",
+  "字幕辨識中": "字幕识别中", "字幕翻譯中": "字幕翻译中"
 };
 const outcomeLabels: Record<string, string> = {
   pending: "等待处理", succeeded: "成功", failed: "失败", paused: "已暂停", cancelled: "已取消",
@@ -85,6 +86,8 @@ function App() {
   const formatTime = (seconds: number) => formatTaskTime(seconds, language);
   const [hello, setHello] = useState<Hello | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot>({ rows: [], cursor: null, paused: false });
+  const stateLabel = (row: Row) => t(row.state === "等待中" && snapshot.paused
+    ? "等待恢复队列调度" : statusLabels[row.state] || row.state);
   const currentSnapshot = useRef(snapshot);
   const refreshQueue = useRef<Promise<void>>(Promise.resolve());
   const [error, setError] = useState("");
@@ -610,11 +613,12 @@ function App() {
             onClick={() => changeScope(() => setSubscriptionOnly(!subscriptionOnly))}>{t("仅订阅下载")}</Button>
           <Button disabled={!hello || busy || !snapshot.rows.length} onClick={exportQueue}>{t("导出任务记录")}</Button>
           <Button disabled={!hello || busy} onClick={subtitleLocalFiles}>{t("为本地视频生成字幕")}</Button>
-          {snapshot.rows.length > 0 && <Button className="queue-action" disabled={busy || !hello}
+          {(snapshot.paused || snapshot.rows.length > 0) && <Button className="queue-action" disabled={busy || !hello}
+            title={t(snapshot.paused ? "恢复调度后，已暂停的任务仍需手动继续。" : "暂停所有运行中和已入队的任务，并停止调度新任务。")}
             onClick={() => act(snapshot.paused ? "resume_dispatch" : "pause_all", [])}>
-            {t(snapshot.paused ? "恢复队列调度" : "暂停整个队列")}</Button>}
+            {t(snapshot.paused ? "恢复队列调度" : "全局暂停下载")}</Button>}
         </div>
-        {snapshot.paused && <div className="notice" role="status">{t("队列调度已暂停。新任务会等待，恢复调度后可以继续已暂停的任务。")}</div>}
+        {snapshot.paused && <div className="notice" role="status">{t("队列调度已暂停。新任务会等待。恢复调度后，已暂停的任务仍需手动继续。")}</div>}
         {chosen.length > 0 && <div className="batch"><span>{t("已选 {n} 项").replace("{n}", String(chosen.length))}</span>{bulkActions.map(action =>
           <Button key={action} disabled={busy || !hello} onClick={() => act(action, chosen.filter(row => row.action === action).map(row => row.id))}>
             {t("{action} {n} 项", { action: t(actionNames[action]), n: chosen.filter(row => row.action === action).length })}</Button>)}
@@ -636,6 +640,12 @@ function App() {
           </div> : <div className="virtual-table" style={{ height: virtual.getTotalSize() }}>
             {virtual.getVirtualItems().map(({ index, start }) => {
               const row = rows[index];
+              const active = activeStates.has(row.state);
+              const showProgress = active || (row.progress > 0 && row.state === "已暫停");
+              const due = row.state === "已排程" ? row.scheduledAt : row.state === "等待重試" ? row.retryAt : 0;
+              const dueTime = due > 0 ? formatTime(due) : "";
+              const status = group === "history" && !row.complete && row.subtitle !== "not_requested"
+                ? t("字幕{status}", { status: t(outcomeLabels[row.subtitle] || row.subtitle) }) : stateLabel(row);
               return <div key={row.id} className="task-row row-grid" style={{ transform: `translateY(${start}px)` }} data-selected={selected.has(row.id)}>
                 <input type="checkbox" aria-label={t("选择 {title}", { title: row.title })} checked={selected.has(row.id)} onChange={event => {
                   const checked = event.target.checked;
@@ -649,13 +659,14 @@ function App() {
                   detailTrigger.current = event.currentTarget;
                   setDetail(row.id);
                 }}><strong>{row.title}</strong><span>{row.destination}</span></button>
-                <span className={row.error ? "task-error" : ""}>{group === "history" && !row.complete && row.subtitle !== "not_requested"
-                  ? t("字幕{status}", { status: t(outcomeLabels[row.subtitle] || row.subtitle) })
-                  : t(statusLabels[row.state] || row.state)}</span>
+                <div className="task-status" title={status}>
+                  <span className={row.error ? "task-error" : ""}>{status}</span>
+                  {dueTime && <span className="task-due" title={dueTime}>{dueTime}</span>}
+                </div>
                 {group === "history" ? <span className="history-date">{row.updatedAt ? formatTime(row.updatedAt) : "—"}</span> : <div className="transfer">
-                  {row.progress >= 0 && <><progress aria-label={t("任务进度")} max={100} value={row.progress} />
-                    <span>{row.progress}% <span className="speed">{row.speed}</span></span></>}
-                  {row.progress < 0 && activeStates.has(row.state) && <progress aria-label={t("正在处理")} />}
+                  {showProgress && (row.progress >= 0 ? <><progress aria-label={t("任务进度")} max={100} value={row.progress} />
+                    <span>{row.progress}% {active && row.speed && <span className="speed">{row.speed}</span>}</span></>
+                    : <progress aria-label={t("正在处理")} />)}
                 </div>}
                 <span className="task-source">{row.source === "subscription" ? t("订阅下载") : "—"}</span>
                 <div className="row-actions">{row.action && <Button disabled={busy || !hello} onClick={() => act(row.action, [row.id])}>{t(actionNames[row.action])}</Button>}</div>
@@ -705,7 +716,7 @@ function App() {
         {inspector.canCancel ? <Button disabled={busy || !hello} onClick={() => confirmTaskAction("cancel", [inspector.id])}>{t("取消任务")}</Button>
           : !inspector.queued && <Button disabled={busy || !hello} onClick={() => confirmTaskAction("remove", [inspector.id])}>{t("移除记录")}</Button>}
       </div>
-      <dl><dt>{t("状态")}</dt><dd>{t(statusLabels[inspector.state] || inspector.state)}</dd>
+      <dl><dt>{t("状态")}</dt><dd>{stateLabel(inspector)}</dd>
         <dt>{t("保存位置")}</dt><dd>{inspector.destination || "—"}</dd><dt>{t("来源")}</dt><dd>{inspector.url}</dd>
         {inspector.readOnly && <><dt>{t("迁移")}</dt><dd>{t("旧版成品保留在原目录，可只读查看。")}</dd></>}
         {inspector.source === "subscription" && <><dt>{t("追踪")}</dt><dd>{t("订阅下载")}{inspector.creator && ` · ${inspector.creator}`}</dd></>}
