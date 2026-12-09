@@ -151,7 +151,7 @@ class Workbench:
     def snapshot(self, cursor=None):
         from uav_downloader.apps.downloads import ACTIVE_STATES, QUEUED_STATES, SAVED_STATE, video_code
         from uav_downloader.core.subscriptions import work_key
-        from uav_downloader.core.task_outcome import effective_outcome, is_completed_successfully
+        from uav_downloader.core.task_outcome import effective_outcome, is_completed_successfully, persistent_problem
 
         manager = self.service.manager
         notices = []
@@ -172,6 +172,7 @@ class Workbench:
                 rows[job_id] = previous[job_id]
                 continue
             outcome = effective_outcome(item)
+            error, error_code = persistent_problem(item)
             read_only = (item.url, item.dest) in self.imported_history
             try:
                 code = video_code(item.url, item.name)
@@ -186,7 +187,8 @@ class Workbench:
                 'queued': not read_only and item.state in ACTIVE_STATES | QUEUED_STATES | {SAVED_STATE, '已暫停'}
                 and item.state not in {'取消中', '停止中'},
                 'state': item.state, 'action': '' if read_only else item.action, 'progress': item.progress,
-                'speed': item.speed, 'eta': item.eta, 'error': item.error, 'destination': item.dest,
+                'speed': item.speed, 'eta': item.eta, 'error': error, 'destination': item.dest,
+                'errorCode': error_code, 'phase': outcome.phase,
                 'complete': is_completed_successfully(item), 'video': outcome.video,
                 'subtitle': outcome.subtitle, 'resume': item.resume_hint,
                 'scheduledAt': item.not_before, 'retryAt': item.next_retry_at,

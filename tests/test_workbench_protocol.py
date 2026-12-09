@@ -122,6 +122,26 @@ def test_workbench_controls_admission_and_preserves_paused_jobs(tmp_path, monkey
         assert app.execute('app.shutdown', {})['saved']
 
 
+def test_workbench_reports_shareable_task_diagnostics(tmp_path, monkeypatch):
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    app = Workbench(tmp_path)
+    manager = app.service.manager
+    url = 'https://supjav.com/123.html'
+    try:
+        manager.add_item(url)
+        manager._set_state(url, '未完成', error='connection timeout (Cookie: raw-cookie; proxy: user:raw-password)')
+        snapshot = app.snapshot()
+        item, = snapshot['rows']
+        assert item['errorCode'] == 'network' and item['phase'] == 'video'
+        assert item['error'] and 'raw-cookie' not in item['error'] and 'raw-password' not in item['error']
+        assert 'raw-cookie' in manager.get_item(url).error
+
+        assert app.snapshot(snapshot['cursor'])['changes'] == []
+    finally:
+        assert app.execute('app.shutdown', {})['saved']
+
+
 def test_workbench_batch_destination_and_queue_export(tmp_path, monkeypatch):
     monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))

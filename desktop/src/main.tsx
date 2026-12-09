@@ -15,6 +15,7 @@ type Row = {
   id: string; url: string; title: string; state: string; action: string;
   code?: string; updatedAt?: number;
   progress: number; speed: string; eta: string; error: string; destination: string;
+  errorCode?: string; phase?: string;
   complete: boolean; video: string; subtitle: string;
   resume: string; scheduledAt: number; retryAt: number;
   workKey: string; local: boolean; queued: boolean;
@@ -38,6 +39,13 @@ const actionNames: Record<string, string> = { start: "开始", pause: "暂停", 
 const actionReasons: Record<string, string> = {
   state_changed: "任务状态已变化。", read_only: "迁移副本中的旧版成品为只读。",
   declined: "操作未接受，请检查任务状态。",
+};
+const taskDiagnostics: Record<string, string> = {
+  network: "网络连接中断，请检查连接后重试。",
+  disk_full: "下载目录空间不足。请释放空间后继续任务。",
+  permission: "无法写入下载目录，请检查文件夹权限。",
+  blocked: "站点限制访问或返回了无法解析的页面。请检查连接诊断。",
+  parse_or_unknown: "站点返回了异常响应，请重试或检查站点是否可访问。",
 };
 const receiptPageSize = 20;
 const statusLabels: Record<string, string> = {
@@ -106,6 +114,7 @@ function App() {
   const [subscriptionOnly, setSubscriptionOnly] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [detail, setDetail] = useState("");
+  const [copiedDiagnostic, setCopiedDiagnostic] = useState<{ id: string; code: string; message: string }>();
   const [detailWidth, setDetailWidth] = useState(() =>
     clampDetailWidth(Number(localStorage.getItem(detailWidthKey)) || detailDefaultWidth));
   const [adding, setAdding] = useState(false);
@@ -446,6 +455,19 @@ function App() {
     });
   }
 
+  async function copyTaskDiagnostic(row: Row) {
+    if (!row.errorCode) return;
+    let message = "已复制任务诊断。";
+    try {
+      await navigator.clipboard.writeText(JSON.stringify({
+        code: row.errorCode, phase: row.phase, video: row.video, subtitle: row.subtitle,
+      }, null, 2));
+    } catch {
+      message = "无法复制任务诊断。";
+    }
+    setCopiedDiagnostic({ id: row.id, code: row.errorCode, message });
+  }
+
   function add(start: boolean) {
     void mutate(async () => {
       const urls = [...new Set(draft.split(/\s+/).filter(Boolean))];
@@ -775,8 +797,16 @@ function App() {
         {inspector.scheduledAt > 0 && <><dt>{t("计划开始")}</dt><dd>{formatTime(inspector.scheduledAt)}</dd></>}
         {inspector.retryAt > 0 && <><dt>{t("下次重试")}</dt><dd>{formatTime(inspector.retryAt)}</dd></>}
         {inspector.eta && <><dt>{t("预计剩余")}</dt><dd>{inspector.eta}</dd></>}
-        {inspector.error && <><dt>{t("错误详情")}</dt><dd className="task-error">{inspector.error}</dd></>}
+        {inspector.error && <><dt>{t("错误详情")}</dt><dd className="task-error">
+          {inspector.errorCode && taskDiagnostics[inspector.errorCode] ? t(taskDiagnostics[inspector.errorCode]) : inspector.error}
+        </dd></>}
+        {inspector.errorCode && <><dt>{t("错误代码")}</dt><dd><code>{inspector.errorCode}</code></dd></>}
       </dl>
+      {inspector.errorCode && <div className="actions">
+        <Button onClick={() => void copyTaskDiagnostic(inspector)}>{t("复制任务诊断")}</Button>
+        {copiedDiagnostic?.id === inspector.id && copiedDiagnostic?.code === inspector.errorCode &&
+          <span role="status">{t(copiedDiagnostic.message)}</span>}
+      </div>}
     </aside></>}
   </div>;
 }
