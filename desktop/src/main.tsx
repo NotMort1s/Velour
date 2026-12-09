@@ -30,6 +30,7 @@ type ActionResult = { id: string; accepted: boolean; error?: string };
 type AddResult = { url: string; status: string; error?: string };
 type TaskGroup = "pending" | "history" | "all";
 type AddOrigin = { page: string; element: HTMLElement | null };
+type CloseFailure = { message: string; saved: boolean; waiting: boolean };
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
 const actionNames: Record<string, string> = { start: "开始", pause: "暂停", resume: "继续", retry: "重试" };
@@ -106,6 +107,11 @@ function App() {
   const [submittingLinks, setSubmittingLinks] = useState("");
   const [mutating, setMutating] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [closeFailure, setCloseFailure] = useState<CloseFailure | null>(null);
+  const [confirmAbandon, setConfirmAbandon] = useState(false);
+  const [closeActionPending, setCloseActionPending] = useState(false);
+  const closeDialog = useRef<HTMLDialogElement>(null);
+  const closeSafeAction = useRef<HTMLButtonElement>(null);
   const busy = mutating || closing;
   const [connecting, setConnecting] = useState(true);
   const [page, setPage] = useState(() => localStorage.getItem("uav-preview-page") || "downloads");
@@ -324,16 +330,41 @@ function App() {
     const keep = (cleanup: () => void) => {
       if (disposed) cleanup(); else listeners.push(cleanup);
     };
-    void listen("uav-closing", () => setClosing(true)).then(keep).catch(() => {});
-    void listen<string>("uav-close-failed", event => {
+    void listen("uav-closing", () => {
+      setClosing(true);
+      setCloseFailure(null);
+      setConfirmAbandon(false);
+      setCloseActionPending(false);
+    }).then(keep).catch(() => {});
+    void listen<CloseFailure>("uav-close-failed", event => {
+      setCloseFailure(event.payload);
+      setCloseActionPending(false);
+    }).then(keep).catch(() => {});
+    void listen("uav-update-close-failed", () => {
       setClosing(false);
-      setNotice(`${t("关闭未完成。请再次关闭以重试。")}\n${event.payload}`);
     }).then(keep).catch(() => {});
     return () => {
       disposed = true;
       listeners.forEach(cleanup => cleanup());
     };
-  }, [language]);
+  }, []);
+
+  const showCloseFailure = closeFailure !== null;
+  useLayoutEffect(() => {
+    const dialog = closeDialog.current;
+    if (showCloseFailure && !dialog?.open) dialog?.showModal();
+    if (!showCloseFailure && dialog?.open) dialog.close();
+    if (showCloseFailure) closeSafeAction.current?.focus();
+  }, [showCloseFailure, confirmAbandon]);
+
+  function resolveClose(abandon: boolean) {
+    if (!closeFailure || closeActionPending) return;
+    setCloseActionPending(true);
+    void invoke("resolve_close", { abandon }).catch(reason => {
+      setCloseFailure({ ...closeFailure, message: String(reason) });
+      setCloseActionPending(false);
+    });
+  }
 
   function changeScope(change: () => void) {
     change();
@@ -458,6 +489,31 @@ function App() {
   const bulkActions = [...new Set(chosen.map(row => row.action).filter(Boolean))];
 
   return <div className="workspace">
+    <dialog className="discover-dialog" ref={closeDialog} aria-labelledby="close-failure-heading" onCancel={event => {
+      event.preventDefault();
+      if (!closeActionPending) setConfirmAbandon(false);
+    }}>
+      {closeFailure && <>
+        <h2 id="close-failure-heading">{t(confirmAbandon ? "确认退出应用？" : "暂时无法关闭应用")}</h2>
+        <p>{t(closeFailure.saved ? "下载队列已保存，下载服务仍在退出。"
+          : confirmAbandon ? "强制退出可能丢失上次保存后的任务更改。"
+            : "尚未收到下载队列的保存确认。可以继续等待或修复错误后重试。")}</p>
+        <details className="close-diagnostic" open={!confirmAbandon}>
+          <summary>{t("错误详情")}</summary>
+          <p>{closeFailure.message}</p>
+        </details>
+        <footer className="actions">
+          {confirmAbandon ? <>
+            <Button ref={closeSafeAction} disabled={closeActionPending} onClick={() => setConfirmAbandon(false)}>{t("返回")}</Button>
+            <Button disabled={closeActionPending} onClick={() => resolveClose(true)}>{t("强制退出")}</Button>
+          </> : <>
+            <Button ref={closeSafeAction} className="primary" disabled={closeActionPending} onClick={() => resolveClose(false)}>
+              {t(closeFailure.saved || closeFailure.waiting ? "继续等待" : "重试保存并退出")}</Button>
+            <Button disabled={closeActionPending} onClick={() => setConfirmAbandon(true)}>{t("强制退出…")}</Button>
+          </>}
+        </footer>
+      </>}
+    </dialog>
     <aside className="rail" aria-label={t("工作区")}>
       <div className="brand"><span className="brand-icon"><Download size={19} /></span><span>UAV Browser<small>{t("SpaceUI 预览")}</small></span></div>
       <nav>
@@ -505,6 +561,7 @@ function App() {
           if (taskDecision) act(taskDecision.action, taskDecision.ids);
         }}>{t(taskDecision?.action === "remove" ? "移除记录" : "确认取消任务")}</Button></footer>
     </dialog>
+    {page !== "downloads" && closing && !showCloseFailure && <div className="notice workspace-notice" role="status">{t("正在保存下载队列…")}</div>}
     {page !== "downloads" && notice && !closing && <div className="notice workspace-notice" role="status">
       <Info size={16} /><span>{notice}</span><Button aria-label={t("关闭提示")} onClick={() => setNotice("")}><X size={16} /></Button>
     </div>}

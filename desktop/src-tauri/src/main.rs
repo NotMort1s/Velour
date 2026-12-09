@@ -20,6 +20,7 @@ const SAVED_WORKER_EXIT_TIMEOUT: Duration = Duration::from_secs(25);
 struct Core {
     worker: Mutex<Option<Worker>>,
     closing: AtomicBool,
+    close_failed: AtomicBool,
 }
 
 fn core_executable() -> Result<PathBuf, String> {
@@ -110,20 +111,24 @@ impl Worker {
 
     fn shutdown(&mut self) -> Result<(), String> {
         if self.child.try_wait().map_err(|err| err.to_string())?.is_some() {
-            return Ok(());
+            if let Some(id) = self.shutdown_request.take() {
+                let result = self.receive(id)?;
+                self.confirm_saved(result)?;
+            }
+            return if self.saved { Ok(()) } else { Err("下载服务已退出，未收到保存确认。".into()) };
         }
         if !self.saved {
-            if let Some(id) = self.shutdown_request {
+            let result = if let Some(id) = self.shutdown_request {
                 let result = self.receive(id);
                 self.shutdown_request = self.awaiting;
-                result?;
+                result
             } else {
                 let next = self.next_id + 1;
                 let result = self.request("app.shutdown", json!({}));
                 self.shutdown_request = self.awaiting.filter(|id| *id == next);
-                result?;
-            }
-            self.saved = true;
+                result
+            };
+            self.confirm_saved(result?)?;
         }
         // The save acknowledgement precedes Python and PyInstaller process cleanup.
         let deadline = Instant::now() + SAVED_WORKER_EXIT_TIMEOUT;
@@ -135,12 +140,37 @@ impl Worker {
         }
         Ok(())
     }
+
+    fn confirm_saved(&mut self, result: Value) -> Result<(), String> {
+        if result["saved"] != true {
+            return Err("下载服务未确认队列已保存。".into());
+        }
+        self.saved = true;
+        Ok(())
+    }
+
+    fn abandon(&mut self) -> Result<(), String> {
+        if self.child.try_wait().map_err(|err| err.to_string())?.is_some() {
+            return Ok(());
+        }
+        // Terminate this worker and its descendants (PyInstaller, FFmpeg, and subtitle tools).
+        let system = std::env::var_os("SystemRoot").ok_or("无法定位 Windows 系统目录。")?;
+        let status = Command::new(PathBuf::from(system).join("System32").join("taskkill.exe"))
+            .args(["/PID", &self.child.id().to_string(), "/T", "/F"])
+            .creation_flags(0x08000000).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+            .status().map_err(|err| err.to_string())?;
+        if !status.success() && self.child.try_wait().map_err(|err| err.to_string())?.is_none() {
+            return Err("无法结束下载服务，请重试关闭。".into());
+        }
+        self.child.wait().map_err(|err| err.to_string())?;
+        Ok(())
+    }
 }
 
 fn communicate(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Value, String> {
     let core = app.state::<Core>();
     let mut worker = core.worker.lock().map_err(|err| err.to_string())?;
-    if core.closing.load(Ordering::Acquire) {
+    if core.closing.load(Ordering::Acquire) || core.close_failed.load(Ordering::Acquire) {
         return Err("下载服务正在关闭。".into());
     }
     if let Some(current) = worker.as_mut() {
@@ -317,10 +347,47 @@ fn request_close(app: tauri::AppHandle) {
     tauri::async_runtime::spawn_blocking(move || match save_and_stop(&app) {
         Ok(()) => app.exit(0),
         Err(error) => {
-            app.state::<Core>().closing.store(false, Ordering::Release);
-            let _ = app.emit("uav-close-failed", error);
+            let core = app.state::<Core>();
+            let (saved, waiting) = core.worker.lock().ok().and_then(|worker| {
+                worker.as_ref().map(|current| (current.saved, current.awaiting.is_some()))
+            }).unwrap_or_default();
+            core.close_failed.store(true, Ordering::Release);
+            core.closing.store(false, Ordering::Release);
+            let _ = app.emit("uav-close-failed", json!({"message": error, "saved": saved, "waiting": waiting}));
         }
     });
+}
+
+#[tauri::command]
+async fn resolve_close(app: tauri::AppHandle, abandon: bool) -> Result<(), String> {
+    let core = app.state::<Core>();
+    if !core.close_failed.load(Ordering::Acquire) {
+        return Err("没有待处理的关闭失败。".into());
+    }
+    if !abandon {
+        request_close(app);
+        return Ok(());
+    }
+    if core.closing.swap(true, Ordering::AcqRel) {
+        return Err("下载服务正在关闭。".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let core = app.state::<Core>();
+        let result = (|| {
+            let mut worker = core.worker.lock().map_err(|err| err.to_string())?;
+            if let Some(current) = worker.as_mut() {
+                current.abandon()?;
+            }
+            *worker = None;
+            Ok(())
+        })();
+        if result.is_ok() {
+            app.exit(0);
+        } else {
+            core.closing.store(false, Ordering::Release);
+        }
+        result
+    }).await.map_err(|err| err.to_string())?
 }
 
 fn main() {
@@ -338,6 +405,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             core_request, choose_download_folder, choose_migration_queue, export_queue, read_link_files, subtitle_local_files,
+            resolve_close,
             migration::migration_status, migration::migration_prepare, migration::migration_select,
             update_install::desktop_update_supported, update_install::desktop_update_install,
         ])

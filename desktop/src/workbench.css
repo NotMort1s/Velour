@@ -154,6 +154,8 @@ h2 { margin: 0; font-weight: 600; }
   max-width: min(510px, calc(100vw - 24px));
   margin: 0;
 }
+.close-diagnostic { overflow-wrap: anywhere; }
+.close-diagnostic summary { cursor: pointer; }
 
 @media (max-width: 1000px) {
   .inspector-resize { display: none; }

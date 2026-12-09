@@ -113,7 +113,7 @@ pub(crate) async fn desktop_update_install(app: tauri::AppHandle) -> Result<(), 
     }
     tauri::async_runtime::spawn_blocking(move || {
         let core = app.state::<crate::Core>();
-        if core.closing.swap(true, Ordering::AcqRel) {
+        if core.close_failed.load(Ordering::Acquire) || core.closing.swap(true, Ordering::AcqRel) {
             return Err("下载服务正在关闭。".into());
         }
         let _ = app.emit("uav-closing", ());
@@ -140,7 +140,7 @@ pub(crate) async fn desktop_update_install(app: tauri::AppHandle) -> Result<(), 
         })();
         if let Err(ref error) = result {
             core.closing.store(false, Ordering::Release);
-            let _ = app.emit("uav-close-failed", error);
+            let _ = app.emit("uav-update-close-failed", error);
         }
         result
     }).await.map_err(|err| err.to_string())?
