@@ -1,8 +1,8 @@
-import { Button, SearchInput, TextArea } from "@spacedrive/primitives";
+import { Button, DropdownMenu, SearchInput, TextArea } from "@spacedrive/primitives";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Compass, Download, Info, ListFilter, Plus, Radio, Settings2, X } from "lucide-react";
+import { Compass, Download, Ellipsis, Info, ListFilter, Plus, Radio, Settings2, X } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Discovery } from "./discovery";
@@ -37,6 +37,14 @@ type CloseFailure = { message: string; saved: boolean; waiting: boolean };
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
 const actionNames: Record<string, string> = { start: "开始", pause: "暂停", resume: "继续", retry: "重试" };
+const taskOptions = [
+  { id: "folder", label: "打开保存目录", available: (row: Row) => Boolean(row.destination || row.local) },
+  { id: "watch", label: "打开视频", available: (row: Row) => row.hasVideo },
+  { id: "subtitles", label: "继续处理字幕", available: (row: Row) => row.hasVideo && !row.readOnly
+    && ["failed", "cancelled", "interrupted", "paused"].includes(row.subtitle) },
+  { id: "cancel", label: "取消任务", available: (row: Row) => row.canCancel },
+  { id: "remove", label: "移除记录", available: (row: Row) => !row.canCancel && !row.queued },
+] as const;
 const actionReasons: Record<string, string> = {
   state_changed: "任务状态已变化。", read_only: "迁移副本中的旧版成品为只读。",
   declined: "操作未接受，请检查任务状态。",
@@ -471,6 +479,13 @@ function App() {
     });
   }
 
+  function taskOption(action: typeof taskOptions[number]["id"], row: Row, fromMenu = false) {
+    if (action === "cancel" || action === "remove") {
+      if (fromMenu) requestAnimationFrame(() => confirmTaskAction(action, [row.id]));
+      else confirmTaskAction(action, [row.id]);
+    } else taskProduct(action, row);
+  }
+
   async function copyTaskDiagnostic(row: Row) {
     if (!row.errorCode) return;
     let message = "已复制任务诊断。";
@@ -752,8 +767,8 @@ function App() {
               const showProgress = active || (row.progress > 0 && row.state === "已暫停");
               const due = row.state === "已排程" ? row.scheduledAt : row.state === "等待重試" ? row.retryAt : 0;
               const dueTime = due > 0 ? formatTime(due) : "";
-              const status = group === "history" && !row.complete && row.subtitle !== "not_requested"
-                ? t("字幕{status}", { status: t(outcomeLabels[row.subtitle] || row.subtitle) }) : stateLabel(row);
+              const status = row.state === "已下載" && row.subtitle === "failed" ? t("字幕失败") : stateLabel(row);
+              const options = taskOptions.filter(option => option.available(row));
               return <div key={row.id} className="task-row row-grid" style={{ transform: `translateY(${start}px)` }} data-selected={selected.has(row.id)}>
                 <input type="checkbox" aria-label={t("选择 {title}", { title: row.title })} checked={selected.has(row.id)} onChange={event => {
                   const checked = event.target.checked;
@@ -777,7 +792,21 @@ function App() {
                     : <progress aria-label={t("正在处理")} />)}
                 </div>}
                 <span className="task-source">{row.source === "subscription" ? t("订阅下载") : "—"}</span>
-                <div className="row-actions">{row.action && <Button disabled={busy || !hello} onClick={() => act(row.action, [row.id])}>{t(actionNames[row.action])}</Button>}</div>
+                <div className="row-actions">
+                  {row.action && <Button disabled={busy || !hello} title={t(actionNames[row.action])}
+                    onClick={() => act(row.action, [row.id])}><span>{t(actionNames[row.action])}</span></Button>}
+                  {options.length > 0 && <DropdownMenu.Root>
+                    <DropdownMenu.Trigger asChild disabled={busy || !hello}>
+                      <Button className="task-menu-trigger" aria-label={t("{title} 的更多操作", { title: row.title })} title={t("更多操作")}>
+                        <Ellipsis size={15} />
+                      </Button>
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Content align="end" sideOffset={5} collisionPadding={10}>
+                      {options.map(option => <DropdownMenu.Item key={option.id} disabled={busy || !hello}
+                        onSelect={() => taskOption(option.id, row, true)}>{t(option.label)}</DropdownMenu.Item>)}
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Root>}
+                </div>
               </div>;
             })}
           </div>}
@@ -817,12 +846,8 @@ function App() {
       <header><h2>{t("任务详情")}</h2><Button aria-label={t("关闭详情")} onClick={closeDetails}><X size={17}/></Button></header>
       <h3>{inspector.title}</h3>
       <div className="actions">
-        <Button disabled={busy || !hello} onClick={() => taskProduct("folder", inspector)}>{t("打开保存目录")}</Button>
-        {inspector.hasVideo && <Button disabled={busy || !hello} onClick={() => taskProduct("watch", inspector)}>{t("打开视频")}</Button>}
-        {inspector.hasVideo && !inspector.readOnly && ["failed", "cancelled", "interrupted", "paused"].includes(inspector.subtitle) &&
-          <Button disabled={busy || !hello} onClick={() => taskProduct("subtitles", inspector)}>{t("继续处理字幕")}</Button>}
-        {inspector.canCancel ? <Button disabled={busy || !hello} onClick={() => confirmTaskAction("cancel", [inspector.id])}>{t("取消任务")}</Button>
-          : !inspector.queued && <Button disabled={busy || !hello} onClick={() => confirmTaskAction("remove", [inspector.id])}>{t("移除记录")}</Button>}
+        {taskOptions.filter(option => option.available(inspector)).map(option =>
+          <Button key={option.id} disabled={busy || !hello} onClick={() => taskOption(option.id, inspector)}>{t(option.label)}</Button>)}
       </div>
       <dl><dt>{t("状态")}</dt><dd>{stateLabel(inspector)}</dd>
         <dt>{t("保存位置")}</dt><dd>{inspector.destination || "—"}</dd><dt>{t("来源")}</dt><dd>{inspector.url}</dd>
