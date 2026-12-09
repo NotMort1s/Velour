@@ -48,6 +48,29 @@ def test_download_preferences_apply_to_new_tasks_and_keep_old_destinations(previ
     assert config.get_download_directory() == str(changed)
 
 
+def test_completion_notices_follow_style_and_silent_subscriptions(preview, monkeypatch):
+    manager = preview.service.manager
+    style = preview.execute('settings.save', {'group': 'notifications', 'values': {
+        'notify_on_complete': True, 'completion_notification_style': 'tasks',
+    }})
+    assert style['completion_notification_style'] == config.get_completion_notification_style() == 'tasks'
+    historical = manager.add_item('https://supjav.com/100.html', state='已下載')
+    regular = manager.add_item('https://supjav.com/101.html')
+    subscription = manager.add_item('https://supjav.com/102.html', task_source='subscription')
+    monkeypatch.setattr(config, 'get_subscriber_preferences', lambda: {'subscription_mode': 'silent'})
+    assert 'completion' not in preview.snapshot()
+    manager._set_state(regular.url, '已下載', error='subtitle error')
+    manager._set_state(subscription.url, '已下載')
+    assert 'completion' not in preview.snapshot()
+    manager._set_state(regular.url, '字幕辨識中', error='')
+    manager._set_state(regular.url, '已下載', error='')
+    assert preview.snapshot()['completion'] == {'ids': [regular.job_id], 'style': 'tasks'}
+    assert regular.job_id != historical.job_id and 'completion' not in preview.snapshot()
+    preview.execute('settings.save', {'group': 'notifications', 'values': {'notify_on_complete': False}})
+    manager._set_state(manager.add_item('https://supjav.com/103.html').url, '已下載')
+    assert 'completion' not in preview.snapshot()
+
+
 def test_settings_redact_credentials_and_separate_update_startup_policy(preview):
     secret = 'fixture-only-secret'
     result = preview.execute('settings.save', {'group': 'connection', 'values': {

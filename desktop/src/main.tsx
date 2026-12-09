@@ -23,7 +23,8 @@ type Row = {
   canCancel: boolean; hasVideo: boolean; readOnly?: boolean;
 };
 type Snapshot = { rows: Row[]; cursor: string | null; paused: boolean };
-type Update = { cursor: string; paused: boolean; notices: string[] } & (
+type Completion = { ids: string[]; style: string };
+type Update = { cursor: string; paused: boolean; notices: string[]; completion?: Completion } & (
   { rows: Row[] } | { base: string; changes: Row[]; order?: string[] }
 );
 type Hello = { protocol: number; profile: string; destination: string; theme?: Theme; lang?: Language };
@@ -106,6 +107,8 @@ function App() {
   const refreshQueue = useRef<Promise<void>>(Promise.resolve());
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [completion, setCompletion] = useState<Completion>();
+  const [completionFilter, setCompletionFilter] = useState<Set<string>>();
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<TaskGroup>(() => {
     const saved = localStorage.getItem("uav-preview-task-group");
@@ -172,11 +175,12 @@ function App() {
   }), [snapshot.rows]);
   const rows = useMemo(() => {
     const term = query.trim().toLowerCase();
-    if (!term && !subscriptionOnly) return groupViews[group];
+    if (!term && !subscriptionOnly && !(group === "history" && completionFilter)) return groupViews[group];
     return groupViews[group].filter(row =>
+      (group !== "history" || !completionFilter || completionFilter.has(row.id)) &&
       (!subscriptionOnly || row.source === "subscription") &&
       (!term || [row.title, row.url, row.code || ""].some(value => value.toLowerCase().includes(term))));
-  }, [groupViews, group, query, subscriptionOnly]);
+  }, [groupViews, group, query, subscriptionOnly, completionFilter]);
   const visibleIds = useMemo(() => new Set(rows.map(row => row.id)), [rows]);
   const chosen = useMemo(() => rows.filter(row => selected.has(row.id)), [rows, selected]);
   const inspector = snapshot.rows.find(row => row.id === detail);
@@ -187,6 +191,11 @@ function App() {
   useEffect(() => {
     localStorage.setItem(detailWidthKey, String(detailWidth));
   }, [detailWidth]);
+  useEffect(() => {
+    if (!completion) return;
+    const expiry = setTimeout(() => setCompletion(undefined), 5000);
+    return () => clearTimeout(expiry);
+  }, [completion]);
   const virtual = useVirtualizer({
     count: rows.length, getScrollElement: () => scroll.current, estimateSize: () => 58,
     getItemKey: index => rows[index].id, overscan: 9,
@@ -197,16 +206,22 @@ function App() {
       const current = currentSnapshot.current;
       const value = await request<Update>("tasks.snapshot", { cursor: full ? null : current.cursor });
       const notices = [...value.notices];
+      const completions = value.completion ? [value.completion] : [];
       let cache = applyUpdate(current, value);
       if (!cache) {
         const replacement = await request<Update>("tasks.snapshot");
         cache = applyUpdate(current, replacement);
         notices.push(...replacement.notices);
+        if (replacement.completion) completions.push(replacement.completion);
       }
       if (!cache) throw new Error(t("无法对齐队列状态。请重新连接下载服务。"));
       currentSnapshot.current = cache;
       setSnapshot(cache);
       if (notices.length) setNotice(notices.join("\n"));
+      if (completions.length) setCompletion(previous => ({
+        ids: [...new Set([...(previous?.ids ?? []), ...completions.flatMap(item => item.ids)])],
+        style: completions[completions.length - 1].style,
+      }));
     });
     refreshQueue.current = next;
     return next;
@@ -584,6 +599,8 @@ function App() {
     <SettingsPanel active={settings} connected={!!hello && !closing} profilePath={hello?.profile}
       language={language} onLanguage={setLanguage}
       onDestination={setDefaultDestination}
+      onCompletionPreview={style => setCompletion(current => current?.ids.length ? current : { ids: [], style })}
+      onDisableCompletion={() => setCompletion(undefined)}
       theme={theme} onTheme={setTheme} onDirty={setDirtySettings} resetSignal={resetSettings}
       onUpdate={setNewRelease} onCloseError={error} reconnect={connect} />
     <dialog className="discover-dialog" ref={discardDialog} aria-labelledby="discard-settings">
@@ -634,6 +651,21 @@ function App() {
     {page !== "downloads" && notice && !closing && <div className="notice workspace-notice" role="status">
       <Info size={16} /><span>{notice}</span><Button aria-label={t("关闭提示")} onClick={() => setNotice("")}><X size={16} /></Button>
     </div>}
+    {completion && !closing && <section className="completion-toast" data-style={completion.style}>
+      {completion.ids.length === 0 ? <strong>{t("预览完成通知")}</strong>
+        : completion.style !== "strip" && <strong>UAV Browser</strong>}
+      <span role="status">{t("已完成 {n} 项下载。", { n: completion.ids.length || 3 })}</span>
+      {completion.style === "tasks" && <Button disabled={!completion.ids.length} onClick={() => {
+        setGroup("history");
+        setQuery("");
+        setSubscriptionOnly(false);
+        setCompletionFilter(new Set(completion.ids));
+        setCompletion(undefined);
+        navigate("downloads");
+        virtual.scrollToOffset(0);
+      }}>{t("查看完成的任务")}</Button>}
+      <Button className="completion-dismiss" aria-label={t("关闭提示")} onClick={() => setCompletion(undefined)}><X size={16} /></Button>
+    </section>}
     <main className="main downloads-main" hidden={discovering || tracking || settings}>
       <header className="page-header">
         <div><h1>{t("下载")}</h1><p>{t("{n} 条任务").replace("{n}", String(snapshot.rows.length))}</p></div>
@@ -673,6 +705,7 @@ function App() {
           <div className="filters" role="group" aria-label={t("任务分组")}><ListFilter size={16} />{taskGroups.map(item =>
             <Button key={item.id} aria-pressed={group === item.id} onClick={() => changeScope(() => {
               setGroup(item.id);
+              setCompletionFilter(undefined);
               localStorage.setItem("uav-preview-task-group", item.id);
             })}>{t(item.name)} <span className="task-group-count">{groupViews[item.id].length}</span></Button>)}</div>
           <Button aria-pressed={subscriptionOnly} className="task-source-filter"
@@ -685,6 +718,10 @@ function App() {
             {t(snapshot.paused ? "恢复队列调度" : "全局暂停下载")}</Button>}
         </div>
         {snapshot.paused && <div className="notice" role="status">{t("队列调度已暂停。新任务会等待。恢复调度后，已暂停的任务仍需手动继续。")}</div>}
+        {group === "history" && completionFilter && <div className="notice">
+          <span>{t("正在查看本次完成的任务")}</span>
+          <Button onClick={() => changeScope(() => setCompletionFilter(undefined))}>{t("显示全部历史")}</Button>
+        </div>}
         {receipt && <div className="notice"><span role="status">{receipt.summary}</span>
           <Button onClick={() => receiptDialog.current?.showModal()}>{t("查看批量结果")}</Button>
           <Button aria-label={t("关闭提示")} onClick={() => setReceipt(undefined)}><X size={16} /></Button>

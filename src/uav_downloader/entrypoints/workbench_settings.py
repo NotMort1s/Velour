@@ -16,7 +16,7 @@ GROUPS = {
     'connection': frozenset({'proxy_mode', 'proxy_url', 'browse_default_site'}),
     'subtitles': frozenset({'subtitle_mode', 'recognition_quality'}),
     'appearance': frozenset({'theme', 'lang'}),
-    'notifications': frozenset({'notify_on_complete'}),
+    'notifications': frozenset({'notify_on_complete', 'completion_notification_style'}),
     'updates': frozenset({'disable_auto_update'}),
 }
 

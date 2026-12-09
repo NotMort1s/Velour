@@ -35,9 +35,10 @@ const proxyStatusLabels: Record<string, string> = {
   pac: "系统使用代理配置脚本（PAC）", invalid: "系统代理地址格式无效", disabled: "系统未启用代理",
 };
 
-export function SettingsPanel({ active, connected, profilePath, theme, onTheme, language, onLanguage, onDestination, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
+export function SettingsPanel({ active, connected, profilePath, theme, onTheme, language, onLanguage, onDestination, onCompletionPreview, onDisableCompletion, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
   { active: boolean; connected: boolean; profilePath?: string; theme: Theme;
     language: Language; onLanguage: (language: Language) => void; onDestination: (path: string) => void;
+    onCompletionPreview: (style: string) => void; onDisableCompletion: () => void;
     onTheme: (theme: Theme) => void; onDirty: (dirty: boolean) => void; resetSignal: number;
     onUpdate: (version: string) => void; onCloseError: string; reconnect: () => Promise<void> }) {
   const t = translator(language, settingsLabels);
@@ -176,6 +177,7 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
       const saved = await request<Prefs>("settings.save", { group, values });
       setPrefs(saved); setDraft({});
       if (typeof saved.download_directory === "string") onDestination(saved.download_directory);
+      if (group === "notifications" && saved.notify_on_complete === false) onDisableCompletion();
       if (group === "appearance") onTheme(saved.theme as Theme);
       if (Object.hasOwn(values, "lang")) {
         const savedLanguage = languageOf(saved.lang);
@@ -258,7 +260,14 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
               {selectField("lang", "界面语言", languages.map(([code, label]) => [code, label]))}
               <label className="settings-field">{t("预览数据目录")}<code>{profilePath}</code></label>
             </>}
-            {group === "notifications" && toggle("notify_on_complete", "下载完成时在应用内提示")}
+            {group === "notifications" && <>
+              {toggle("notify_on_complete", "下载完成时在应用内提示")}
+              {value("notify_on_complete") === true && <>
+                {selectField("completion_notification_style", "完成通知样式", [["strip", "简洁提示"], ["card", "通知卡片"], ["tasks", "带任务入口的卡片"]])}
+                <div className="actions"><Button type="button" disabled={disabled}
+                  onClick={() => onCompletionPreview(String(value("completion_notification_style") ?? "strip"))}>{t("预览完成通知")}</Button></div>
+              </>}
+            </>}
             {group === "updates" && toggle("disable_auto_update", "禁用启动时自动检查更新和提示")}
           </fieldset>
           <footer className="actions">

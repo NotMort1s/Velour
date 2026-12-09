@@ -157,6 +157,13 @@ h2 { margin: 0; font-weight: 600; }
   max-width: min(510px, calc(100vw - 24px));
   margin: 0;
 }
+.completion-toast { position: fixed; z-index: 4; inset-inline-end: 14px; inset-block-end: 14px;
+  display: grid; justify-items: start; gap: 7px; width: min(332px, calc(100vw - 28px));
+  background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+  padding: 12px 45px 12px 14px; box-shadow: 0 8px 24px #0003; }
+.completion-toast[data-style="strip"] { width: fit-content; max-width: calc(100vw - 28px); }
+.completion-toast[data-style="card"] > span { font-weight: 650; }
+.completion-dismiss { position: absolute; inset-block-start: 7px; inset-inline-end: 8px; }
 .close-diagnostic { overflow-wrap: anywhere; }
 .close-diagnostic summary { cursor: pointer; }
 

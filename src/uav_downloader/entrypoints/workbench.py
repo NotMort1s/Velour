@@ -196,12 +196,18 @@ class Workbench:
         order = list(rows)
         order_changed = order != list(previous)
         changed = [row for job_id, row in rows.items() if row != previous.get(job_id)]
+        completion = None
         if self.notify_on_complete and self._seen_snapshot:
-            completed = [row for row in changed if not row['local'] and row['video'] == 'succeeded'
-                         and previous.get(row['id'], {}).get('video') != 'succeeded']
+            from uav_downloader.core import config
+
+            completed = [row for row in changed if not row['local'] and row['complete']
+                         and not previous.get(row['id'], {}).get('complete')]
+            if any(row['source'] == 'subscription' for row in completed):
+                if config.get_subscriber_preferences()['subscription_mode'] == 'silent':
+                    completed = [row for row in completed if row['source'] != 'subscription']
             if completed:
-                notices.append(f'已完成下载：{completed[0]["title"]}' if len(completed) == 1
-                               else f'已完成 {len(completed)} 项下载。')
+                completion = {'ids': [row['id'] for row in completed],
+                              'style': config.get_completion_notification_style()}
         self._seen_snapshot = True
         self._items = items
         paused = manager.dispatch_paused
@@ -211,6 +217,8 @@ class Workbench:
 
         result = {'cursor': f'{self._session}:{self._revision}', 'paused': paused,
                   'notices': list(dict.fromkeys(notices))}
+        if completion:
+            result['completion'] = completion
         if cursor != base:
             return dict(result, rows=list(rows.values()))
         result.update(base=base, changes=changed)
