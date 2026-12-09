@@ -405,15 +405,19 @@ class Workbench:
         action = params.get('action')
         key = params.get('id')
         row = next((row for row in self.service.manager.snapshot_items() if (row.job_id or row.url) == key), None)
-        if row is None or action not in {'folder', 'watch', 'subtitles'}:
+        if row is None or action not in {'folder', 'watch', 'subtitles', 'inspect'}:
             raise ValueError('任务已变更，请刷新后重试。')
+        directory = Path(row.url).parent if row.local else Path(row.dest)
         if action == 'folder':
-            directory = Path(row.url).parent if row.local else Path(row.dest)
             if not directory.is_absolute() or not directory.is_dir():
                 raise ValueError('此任务的保存目录不存在或无法访问。')
             os.startfile(directory)
             return {'accepted': True}
 
+        if action == 'inspect' and (not directory.is_absolute() or not directory.is_dir()):
+            return {'status': 'missing_folder', 'subtitles': []}
+        if action == 'inspect' and not row.local and not row.output_filename:
+            return {'status': 'unrecorded', 'subtitles': []}
         path = Path(row.url) if row.local else Path(row.dest) / row.output_filename
         suffixes = {'.mp4', '.mkv', '.ts', '.mov', '.m4v', '.webm', '.avi'}
         trusted = (row.has_video and path.is_absolute() and path.suffix.lower() in suffixes
@@ -422,6 +426,14 @@ class Workbench:
             trusted = (row.error_code != 'subtitle_source_changed'
                        and path.resolve().parent == Path(row.dest).resolve()
                        and path.stat().st_size == row.output_bytes)
+        if action == 'inspect':
+            if not trusted:
+                return {'status': 'unavailable', 'subtitles': []}
+            from uav_downloader.subtitles.engine import subtitle_paths
+
+            subtitles = [language for language, filename in subtitle_paths(str(path)).items()
+                         if not Path(filename).is_symlink() and Path(filename).is_file()]
+            return {'status': 'available', 'subtitles': subtitles}
         if not trusted:
             raise ValueError('找不到可验证的视频文件。请检查任务的保存目录。')
         if action == 'subtitles':

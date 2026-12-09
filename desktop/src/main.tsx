@@ -35,9 +35,17 @@ type TaskGroup = "pending" | "history" | "all";
 type AddOrigin = { page: string; element: HTMLElement | null };
 type StartupDraft = { url: string | null; destination: string | null };
 type CloseFailure = { message: string; saved: boolean; waiting: boolean };
+type Products = { status: "available" | "unavailable" | "unrecorded" | "missing_folder"; subtitles: string[] };
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
 const actionNames: Record<string, string> = { start: "开始", pause: "暂停", resume: "继续", retry: "重试" };
+const productLabels: Record<Products["status"], string> = {
+  available: "找到与记录匹配的视频文件。",
+  unavailable: "找不到与记录匹配的视频文件。",
+  unrecorded: "此记录没有保存文件凭证。请打开保存目录核对。",
+  missing_folder: "保存目录不存在或无法访问。",
+};
+const subtitleFileLabels: Record<string, string> = { ja: "日文字幕", en: "英文字幕", "zh-TW": "中文字幕" };
 const taskOptions = [
   { id: "folder", label: "打开保存目录", available: (row: Row) => Boolean(row.destination || row.local) },
   { id: "watch", label: "打开视频", available: (row: Row) => row.hasVideo },
@@ -126,6 +134,7 @@ function App() {
   const [subscriptionOnly, setSubscriptionOnly] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [detail, setDetail] = useState("");
+  const [products, setProducts] = useState<{ id: string; value?: Products }>();
   const [copiedDiagnostic, setCopiedDiagnostic] = useState<{ id: string; code: string; message: string }>();
   const [detailWidth, setDetailWidth] = useState(() =>
     clampDetailWidth(Number(localStorage.getItem(detailWidthKey)) || detailDefaultWidth));
@@ -194,6 +203,20 @@ function App() {
   const chosen = useMemo(() => rows.filter(row => selected.has(row.id)), [rows, selected]);
   const inspector = snapshot.rows.find(row => row.id === detail);
   const inspectedID = inspector?.id;
+  const inspection = products?.id === inspectedID ? products?.value : undefined;
+  const inspectProducts = inspector?.video === "succeeded" || inspector?.hasVideo;
+  const inspectedSubtitle = inspector?.subtitle;
+  useEffect(() => {
+    if (!inspectedID || !inspectProducts || !hello || closing || page !== "downloads") return;
+    let current = true;
+    setProducts(undefined);
+    void request<Products>("tasks.product", { id: inspectedID, action: "inspect" }).then(value => {
+      if (current && value.status in productLabels) setProducts({ id: inspectedID, value });
+    }).catch(() => {
+      if (current) setProducts({ id: inspectedID });
+    });
+    return () => { current = false; };
+  }, [inspectedID, inspectProducts, inspectedSubtitle, hello, closing, page]);
   useLayoutEffect(() => {
     detailPanel.current?.focus({ preventScroll: true });
   }, [inspectedID, page]);
@@ -857,7 +880,9 @@ function App() {
       <header><h2>{t("任务详情")}</h2><Button aria-label={t("关闭详情")} onClick={closeDetails}><X size={17}/></Button></header>
       <h3>{inspector.title}</h3>
       <div className="actions">
-        {taskOptions.filter(option => option.available(inspector)).map(option =>
+        {taskOptions.filter(option => option.available(inspector) && (
+          (option.id !== "watch" && option.id !== "subtitles") || !inspection || inspection.status === "available"
+        )).map(option =>
           <Button key={option.id} disabled={busy || !hello} onClick={() => taskOption(option.id, inspector)}>{t(option.label)}</Button>)}
       </div>
       <dl><dt>{t("状态")}</dt><dd>{stateLabel(inspector)}</dd>
@@ -866,6 +891,13 @@ function App() {
         {inspector.source === "subscription" && <><dt>{t("追踪")}</dt><dd>{t("订阅下载")}{inspector.creator && ` · ${inspector.creator}`}</dd></>}
         <dt>{t("视频")}</dt><dd>{t(outcomeLabels[inspector.video] || inspector.video)}</dd>
         <dt>{t("字幕")}</dt><dd>{t(outcomeLabels[inspector.subtitle] || inspector.subtitle)}</dd>
+        {products && products.id === inspector.id && <>
+          <dt>{t("文件核对")}</dt>
+          <dd>{products.value ? t(productLabels[products.value.status]) : t("暂时无法核对文件。")}</dd>
+          {!!products.value?.subtitles.length && <>
+            <dt>{t("同名字幕文件")}</dt><dd>{products.value.subtitles.map(language => t(subtitleFileLabels[language] || language)).join(" · ")}</dd>
+          </>}
+        </>}
         {!!inspector.updatedAt && <><dt>{t("最近更新")}</dt><dd>{formatTime(inspector.updatedAt)}</dd></>}
         {resumeLabels[inspector.resume] && <><dt>{t("续传")}</dt><dd>{t(resumeLabels[inspector.resume])}</dd></>}
         {inspector.scheduledAt > 0 && <><dt>{t("计划开始")}</dt><dd>{formatTime(inspector.scheduledAt)}</dd></>}

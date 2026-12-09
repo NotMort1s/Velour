@@ -1,6 +1,7 @@
 from contextlib import closing
 import csv
 import json
+from hashlib import sha256
 from pathlib import Path
 import sqlite3
 from uuid import uuid4
@@ -10,7 +11,7 @@ import pytest
 from uav_downloader.core.subscriptions import SCHEMA, Subscriber
 from uav_downloader.core.browse_draft import save_draft
 from uav_downloader.core.direct_transfer import DirectTransfer
-from uav_downloader.core.download_storage import DownloadStorage, task_identity
+from uav_downloader.core.download_storage import DownloadStorage, PublishedOutput, task_identity
 from uav_downloader.core.stop import StopContext
 from uav_downloader.entrypoints.workbench import Workbench
 from uav_downloader.entrypoints.workbench_migration import prepare_legacy_profile
@@ -81,15 +82,19 @@ def test_imported_queue_reuses_cache_and_treats_legacy_history_as_read_only(tmp_
     old_downloads.mkdir()
     archived = old_downloads / 'historical.mp4'
     archived.write_bytes(b'original video')
+    captions = old_downloads / 'historical.ja.srt'
+    captions.write_text('1\n00:00:00,000 --> 00:00:02,000\nこんにちは\n', encoding='utf-8')
+    receipt = PublishedOutput(archived.name, '0' * 64, '1' * 64, archived.stat().st_size,
+                              sha256(archived.read_bytes()).hexdigest())
     queue = legacy / 'old.csv'
     partial = 'https://supjav.com/123.html'
     previous = 'https://supjav.com/456.html'
     draft = 'https://supjav.com/789.html'
     with queue.open('w', encoding='utf-8', newline='') as stream:
         csv.writer(stream).writerows([
-            ('網址', '名稱', '狀態', '目標', '解析度'),
-            (partial, '未完成', '已暫停', str(old_downloads), 'highest'),
-            (previous, '历史', '已下載', str(old_downloads), 'highest'),
+            ('網址', '名稱', '狀態', '目標', '解析度', '視頻憑證'),
+            (partial, '未完成', '已暫停', str(old_downloads), 'highest', ''),
+            (previous, '历史', '已下載', str(old_downloads), 'highest', receipt.serialize()),
         ])
     save_draft(queue.with_name(queue.name + '.selection.csv'), [{'url': draft, 'title': '发现页草稿'}])
     store = DownloadStorage(old_downloads, task_identity(partial, '123', 'highest'))
@@ -122,6 +127,10 @@ def test_imported_queue_reuses_cache_and_treats_legacy_history_as_read_only(tmp_
         assert not by_url[partial]['readOnly'] and by_url[partial]['action'] == 'resume'
         assert by_url[previous]['destination'] == str(old_downloads)
         assert by_url[previous]['readOnly'] and not by_url[previous]['action']
+        inspect = {'id': by_url[previous]['id'], 'action': 'inspect'}
+        assert app.execute('tasks.product', inspect) == {'status': 'available', 'subtitles': ['ja']}
+        with pytest.raises(ValueError):
+            app.execute('tasks.product', {**inspect, 'action': 'subtitles'})
         ref = {'id': by_url[previous]['id'], 'action': 'start'}
         assert not app.execute('tasks.action', {'ids': [ref['id']], 'action': 'start'})[0]['accepted']
         assert app.execute('browse.options', {})['draft'][0]['url'] == draft
@@ -138,4 +147,4 @@ def test_imported_queue_reuses_cache_and_treats_legacy_history_as_read_only(tmp_
             assert list(resumes.missing_blocks()) == [1, 2, 3]
     finally:
         app.execute('app.shutdown', {})
-    assert archived.read_bytes() == b'original video'
+    assert {p.relative_to(legacy): p.read_bytes() for p in legacy.rglob('*') if p.is_file()} == original
