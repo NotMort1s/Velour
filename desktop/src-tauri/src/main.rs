@@ -12,6 +12,7 @@ use std::{
 };
 use tauri::{Emitter, Manager};
 mod migration;
+mod launch;
 mod update_install;
 
 const SAVED_WORKER_EXIT_TIMEOUT: Duration = Duration::from_secs(25);
@@ -421,22 +422,27 @@ async fn resolve_close(app: tauri::AppHandle, abandon: bool) -> Result<(), Strin
     }).await.map_err(|err| err.to_string())?
 }
 
+#[derive(Default)]
+struct StartupDraft(Mutex<Option<Value>>);
+
+#[tauri::command]
+fn take_startup_draft(draft: tauri::State<'_, StartupDraft>) -> Option<Value> {
+    draft.0.lock().ok()?.take()
+}
+
 fn main() {
-    let mut args = std::env::args_os().skip(1);
-    let selected = if args.next().as_deref() == Some(std::ffi::OsStr::new("--preview-profile")) {
-        Some(args.next().and_then(|path| std::path::absolute(path).ok()).unwrap_or_default())
-    } else {
-        None
-    };
+    let launch::LaunchOptions { profile, url, destination } = launch::LaunchOptions::parse(std::env::args_os().skip(1));
+    let initial = (url.is_some() || destination.is_some()).then(|| json!({"url": url, "destination": destination}));
     tauri::Builder::default()
         .manage(Core::default())
+        .manage(StartupDraft(Mutex::new(initial)))
         .setup(move |app| {
-            app.manage(migration::Profiles::new(app.path().app_local_data_dir()?, selected));
+            app.manage(migration::Profiles::new(app.path().app_local_data_dir()?, profile));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             core_request, choose_download_folder, choose_migration_queue, export_queue, read_link_files, subtitle_local_files,
-            resolve_close,
+            resolve_close, take_startup_draft,
             migration::migration_status, migration::migration_prepare, migration::migration_select,
             update_install::desktop_update_supported, update_install::desktop_update_install,
         ])

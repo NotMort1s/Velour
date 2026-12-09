@@ -33,6 +33,7 @@ type ActionReceipt = { id: string; title: string; status: "已受理" | "已跳�
 type AddResult = { url: string; status: string; error?: string };
 type TaskGroup = "pending" | "history" | "all";
 type AddOrigin = { page: string; element: HTMLElement | null };
+type StartupDraft = { url: string | null; destination: string | null };
 type CloseFailure = { message: string; saved: boolean; waiting: boolean };
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
@@ -246,6 +247,16 @@ function App() {
       await refresh(true);
       setError("");
       setHello(info);
+      const startup = await invoke<StartupDraft | null>("take_startup_draft").catch(() => null);
+      if (startup?.url || startup?.destination) {
+        if (startup.url) {
+          const url = startup.url;
+          setDraft(previous => [...new Set([url, ...previous.split(/\s+/).filter(Boolean)])].join("\n"));
+        }
+        if (startup.destination) setDraftDestination(startup.destination);
+        setPage("downloads");
+        openAdd();
+      }
     } catch (problem) {
       setError(String(problem));
     } finally {
