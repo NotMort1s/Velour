@@ -56,6 +56,11 @@ const hasHistory = (row: Row) => row.complete || row.hasVideo || row.video === "
 const activeStates = new Set(["準備中", "下載中", "字幕準備中", "字幕模型準備中", "字幕辨識中", "字幕翻譯中"]);
 const activeRefreshInterval = 200;
 const idleRefreshInterval = 500;
+const detailMinWidth = 260;
+const detailMaxWidth = 420;
+const detailDefaultWidth = 300;
+const detailWidthKey = "uav-preview-detail-width";
+const clampDetailWidth = (width: number) => Math.min(detailMaxWidth, Math.max(detailMinWidth, width));
 const addStatus: Record<string, string> = {
   accepted: "已添加", duplicate: "已有任务", unsupported: "链接暂不支持", failed: "添加失败",
 };
@@ -91,6 +96,8 @@ function App() {
   const [subscriptionOnly, setSubscriptionOnly] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [detail, setDetail] = useState("");
+  const [detailWidth, setDetailWidth] = useState(() =>
+    clampDetailWidth(Number(localStorage.getItem(detailWidthKey)) || detailDefaultWidth));
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const [defaultDestination, setDefaultDestination] = useState("");
@@ -122,6 +129,7 @@ function App() {
   const pending = useRef(false);
   const detailTrigger = useRef<HTMLElement | null>(null);
   const detailPanel = useRef<HTMLElement | null>(null);
+  const detailDrag = useRef<{ x: number; width: number } | null>(null);
   const linkInput = useRef<HTMLTextAreaElement>(null);
   const addTrigger = useRef<HTMLButtonElement>(null);
   const addReturn = useRef<AddOrigin>(null);
@@ -149,6 +157,9 @@ function App() {
   useLayoutEffect(() => {
     detailPanel.current?.focus({ preventScroll: true });
   }, [inspectedID, page]);
+  useEffect(() => {
+    localStorage.setItem(detailWidthKey, String(detailWidth));
+  }, [detailWidth]);
   const virtual = useVirtualizer({
     count: rows.length, getScrollElement: () => scroll.current, estimateSize: () => 58,
     getItemKey: index => rows[index].id, overscan: 9,
@@ -450,13 +461,13 @@ function App() {
     <aside className="rail" aria-label={t("工作区")}>
       <div className="brand"><span className="brand-icon"><Download size={19} /></span><span>UAV Browser<small>{t("SpaceUI 预览")}</small></span></div>
       <nav>
-        <Button className="nav-button" aria-current={discovering ? "page" : undefined} onClick={() => navigate("discovery")}><Compass size={17} /> <span>{t("发现")}</span></Button>
-        <Button className="nav-button" aria-current={page === "downloads" ? "page" : undefined} onClick={() => navigate("downloads")}><Download size={17} /> <span>{t("下载")}</span></Button>
-        <Button className="nav-button" aria-current={tracking ? "page" : undefined} onClick={() => navigate("tracking")}>
-          <Radio size={17} /> <span>{t("追踪")}</span>{pendingWorks > 0 && <small className="tracking-nav-count" title={t("{n} 项新作品待确认", { n: pendingWorks })}>{pendingWorks}</small>}
+        <Button className="nav-button" aria-label={t("发现")} title={t("发现")} aria-current={discovering ? "page" : undefined} onClick={() => navigate("discovery")}><Compass size={17} /> <span className="nav-label">{t("发现")}</span></Button>
+        <Button className="nav-button" aria-label={t("下载")} title={t("下载")} aria-current={page === "downloads" ? "page" : undefined} onClick={() => navigate("downloads")}><Download size={17} /> <span className="nav-label">{t("下载")}</span></Button>
+        <Button className="nav-button" aria-label={t("追踪")} title={t("追踪")} aria-describedby={pendingWorks > 0 ? "tracking-nav-count" : undefined} aria-current={tracking ? "page" : undefined} onClick={() => navigate("tracking")}>
+          <Radio size={17} /> <span className="nav-label">{t("追踪")}</span>{pendingWorks > 0 && <small id="tracking-nav-count" className="tracking-nav-count" aria-label={t("{n} 项新作品待确认", { n: pendingWorks })} title={t("{n} 项新作品待确认", { n: pendingWorks })}>{pendingWorks}</small>}
         </Button>
-        <Button className="nav-button" aria-current={settings ? "page" : undefined} onClick={() => navigate("settings")}><Settings2 size={17} /> <span>{t("设置")}</span>
-          {newRelease && <small className="tracking-nav-count" title={t("发现发布版本 {version}", { version: newRelease })}>{t("新")}</small>}
+        <Button className="nav-button" aria-label={t("设置")} title={t("设置")} aria-describedby={newRelease ? "release-nav-notice" : undefined} aria-current={settings ? "page" : undefined} onClick={() => navigate("settings")}><Settings2 size={17} /> <span className="nav-label">{t("设置")}</span>
+          {newRelease && <small id="release-nav-notice" className="tracking-nav-count" aria-label={t("发现发布版本 {version}", { version: newRelease })} title={t("发现发布版本 {version}", { version: newRelease })}>{t("新")}</small>}
         </Button>
       </nav>
       <div className="service"><span className={hello ? "health ready" : "health"} />{t(hello ? "下载服务已连接" : "下载服务未连接")}</div>
@@ -497,7 +508,7 @@ function App() {
     {page !== "downloads" && notice && !closing && <div className="notice workspace-notice" role="status">
       <Info size={16} /><span>{notice}</span><Button aria-label={t("关闭提示")} onClick={() => setNotice("")}><X size={16} /></Button>
     </div>}
-    <main className="main" hidden={discovering || tracking || settings}>
+    <main className="main downloads-main" hidden={discovering || tracking || settings}>
       <header className="page-header">
         <div><h1>{t("下载")}</h1><p>{t("{n} 条任务").replace("{n}", String(snapshot.rows.length))}</p></div>
         <Button ref={addTrigger} aria-keyshortcuts="Control+L" className="primary" disabled={!hello || busy} onClick={() => adding ? closeAdd() : openAdd()}><Plus size={17} /> {t("添加链接")}</Button>
@@ -597,7 +608,36 @@ function App() {
         </div>
       </>
     </main>
-    {!settings && !discovering && !tracking && inspector && <aside ref={detailPanel} tabIndex={-1} className="inspector" aria-label={t("任务详情")} onKeyDown={event => { if (event.key === "Escape") closeDetails(); }}>
+    {!settings && !discovering && !tracking && inspector && <>
+    <div role="separator" aria-label={t("调整任务详情宽度")} aria-orientation="vertical" aria-controls="task-inspector"
+      aria-valuemin={detailMinWidth} aria-valuemax={detailMaxWidth} aria-valuenow={detailWidth}
+      title={t("调整任务详情宽度")} tabIndex={0} className="inspector-resize"
+      onPointerDown={event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        detailDrag.current = { x: event.clientX, width: detailWidth };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={event => {
+        const drag = detailDrag.current;
+        if (drag && event.currentTarget.hasPointerCapture(event.pointerId)) {
+          setDetailWidth(clampDetailWidth(drag.width + drag.x - event.clientX));
+        }
+      }}
+      onLostPointerCapture={() => { detailDrag.current = null; }}
+      onDoubleClick={() => setDetailWidth(detailDefaultWidth)}
+      onKeyDown={event => {
+        const widths: Record<string, number> = {
+          ArrowLeft: detailWidth + 16, ArrowRight: detailWidth - 16,
+          Home: detailMinWidth, End: detailMaxWidth,
+        };
+        if (event.key === "Escape") closeDetails();
+        else if (event.key in widths) {
+          event.preventDefault();
+          setDetailWidth(clampDetailWidth(widths[event.key]));
+        }
+      }} />
+    <aside ref={detailPanel} id="task-inspector" tabIndex={-1} className="inspector" style={{ flexBasis: detailWidth }}
+      aria-label={t("任务详情")} onKeyDown={event => { if (event.key === "Escape") closeDetails(); }}>
       <header><h2>{t("任务详情")}</h2><Button aria-label={t("关闭详情")} onClick={closeDetails}><X size={17}/></Button></header>
       <h3>{inspector.title}</h3>
       <div className="actions">
@@ -621,7 +661,7 @@ function App() {
         {inspector.eta && <><dt>{t("预计剩余")}</dt><dd>{inspector.eta}</dd></>}
         {inspector.error && <><dt>{t("错误详情")}</dt><dd className="task-error">{inspector.error}</dd></>}
       </dl>
-    </aside>}
+    </aside></>}
   </div>;
 }
 
