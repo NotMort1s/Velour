@@ -96,6 +96,7 @@ function App() {
   const [defaultDestination, setDefaultDestination] = useState("");
   const [draftDestination, setDraftDestination] = useState<string>();
   const [addResult, setAddResult] = useState<AddResult[]>([]);
+  const [submittingLinks, setSubmittingLinks] = useState("");
   const [mutating, setMutating] = useState(false);
   const [closing, setClosing] = useState(false);
   const busy = mutating || closing;
@@ -379,15 +380,44 @@ function App() {
   function add(start: boolean) {
     void mutate(async () => {
       const urls = [...new Set(draft.split(/\s+/).filter(Boolean))];
-      const result = await request<AddResult[]>("tasks.add", { urls, start, destination: draftDestination?.trim() || undefined });
-      setAddResult(result);
-      setDraft(result.filter(item => item.status !== "accepted").map(item => item.url).join("\n"));
-      if (result.every(item => item.status === "accepted")) {
+      const accepted = new Set<string>();
+      const receipts: AddResult[] = [];
+      setAddResult([]);
+      try {
+        for (let index = 0; index < urls.length; index += 100) {
+          setSubmittingLinks(t("正在提交第 {n} 批链接…", { n: index / 100 + 1 }));
+          const result = await request<AddResult[]>("tasks.add", { urls: urls.slice(index, index + 100), start,
+            destination: draftDestination?.trim() || undefined });
+          for (const item of result) {
+            if (item.status === "accepted") accepted.add(item.url);
+            receipts.push(item);
+          }
+        }
+      } finally {
+        setSubmittingLinks("");
+        setAddResult(receipts);
+        setDraft(urls.filter(url => !accepted.has(url)).join("\n"));
+      }
+      if (accepted.size === urls.length) {
         addReturn.current = null;
         setDraftDestination(undefined);
         setAdding(false);
-        setNotice(t("已添加 {n} 条任务。").replace("{n}", String(result.length)));
+        setNotice(t("已添加 {n} 条任务。", { n: accepted.size }));
       }
+    });
+  }
+
+  function readLinkFiles() {
+    void mutate(async () => {
+      const result = await invoke<{ urls: string[] } | null>("read_link_files");
+      if (!result) return;
+      if (!result.urls.length) {
+        setNotice(t("所选文件中没有可用的作品链接。"));
+        return;
+      }
+      setDraft(previous => [...new Set([...previous.split(/\s+/).filter(Boolean), ...result.urls])].join("\n"));
+      setAddResult([]);
+      setNotice(t("已从文件读取 {n} 条链接，请核对后提交。", { n: result.urls.length }));
     });
   }
 
@@ -475,8 +505,9 @@ function App() {
       <>
         {adding && <section className="composer" aria-label={t("添加链接")}>
           <label htmlFor="links">{t("作品链接")}</label>
-          <TextArea ref={linkInput} id="links" autoFocus rows={3} value={draft} onChange={event => setDraft(event.target.value)} placeholder={t("粘贴作品链接，每行一条")} />
+          <TextArea ref={linkInput} id="links" autoFocus rows={3} value={draft} readOnly={busy} onChange={event => setDraft(event.target.value)} placeholder={t("粘贴作品链接，每行一条")} />
           <div className="actions">
+            <Button disabled={!hello || busy} onClick={readLinkFiles}>{t("从文件读入链接")}</Button>
             <Button disabled={!hello || busy} onClick={selectDownloadFolder}>{t("选择本批下载目录")}</Button>
             {draftDestination && <Button disabled={busy} onClick={() => setDraftDestination(undefined)}>{t("使用默认目录")}</Button>}
           </div>
@@ -484,6 +515,7 @@ function App() {
             <input value={draftDestination ?? defaultDestination} placeholder={defaultDestination}
               disabled={busy} onChange={event => setDraftDestination(event.target.value)} />
           </label>
+          {submittingLinks && <p role="status">{submittingLinks}</p>}
           {!!addResult.length && <ul role="status" className="results">{addResult.map(item =>
             <li key={item.url} data-accepted={item.status === "accepted"}>{t(addStatus[item.status] ?? item.status)} · {item.url}
               {item.error && <div>{item.error}</div>}</li>)}</ul>}

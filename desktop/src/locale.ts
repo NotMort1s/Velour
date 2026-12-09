@@ -28,6 +28,10 @@ export function formatTaskTime(seconds: number, language: Language) {
 // Columns are Traditional Chinese, English, Japanese, and Thai.
 export type LocaleCatalog = Record<string, readonly [string, string, string, string]>;
 const labels: LocaleCatalog = {
+  "从文件读入链接": ["從檔案讀入連結", "Read links from files", "ファイルからリンクを読み込む", "อ่านลิงก์จากไฟล์"],
+  "所选文件中没有可用的作品链接。": ["所選檔案中沒有可用的作品連結。", "No supported links were found in the selected files.", "選択したファイルに対応する作品リンクがありません。", "ไม่พบลิงก์ผลงานที่รองรับในไฟล์ที่เลือก"],
+  "已从文件读取 {n} 条链接，请核对后提交。": ["已從檔案讀取 {n} 條連結，請核對後提交。", "Links read from files ({n}). Review them before submitting.", "ファイルからリンクを {n} 件読み込みました。確認してから送信してください。", "อ่านลิงก์จากไฟล์แล้ว {n} รายการ ตรวจสอบก่อนส่ง"],
+  "正在提交第 {n} 批链接…": ["正在提交第 {n} 批連結…", "Submitting link batch {n}…", "第 {n} バッチのリンクを送信中…", "กำลังส่งลิงก์ชุดที่ {n}…"],
   "下载目录": ["下載目錄", "Download folder", "ダウンロードフォルダー", "โฟลเดอร์ดาวน์โหลด"],
   "选择本批下载目录": ["選擇本批下載目錄", "Choose folder for this batch", "この一括処理の保存先を選択", "เลือกโฟลเดอร์สำหรับชุดนี้"],
   "使用默认目录": ["使用預設目錄", "Use default folder", "既定の保存先を使用", "ใช้โฟลเดอร์เริ่มต้น"],

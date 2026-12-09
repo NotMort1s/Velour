@@ -28,11 +28,11 @@ def input_urls(text, allow_listing=True):
     return result
 
 
-def file_urls(paths, stopped):
+def file_urls(paths, stopped, *, max_json_urls=5000):
     from uav_downloader.apps.downloads import load_url_file
     for path in paths:
         if str(path).lower().endswith('.json'):
-            for url in load_url_file(path):
+            for url in load_url_file(path, max_urls=max_json_urls):
                 if stopped.is_set():
                     return
                 if sites.VaildateUrl(url):

@@ -133,6 +133,28 @@ def test_workbench_batch_destination_and_queue_export(tmp_path, monkeypatch):
         assert app.execute('app.shutdown', {})['saved']
 
 
+def test_read_link_files_previews_unique_supported_urls_without_queuing(tmp_path, monkeypatch):
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    app = Workbench(tmp_path)
+    first, second, third = 'https://supjav.com/12.html', 'https://hanime1.me/watch?v=34', 'https://supjav.com/56.html'
+    links = tmp_path / 'links.txt'
+    links.write_text(f'{first}\nhttps://example.invalid/\n', encoding='utf-8-sig')
+    csv = tmp_path / 'links.csv'
+    csv.write_text(f'example,{first}\nother,{second}\n', encoding='utf-8')
+    document = tmp_path / 'links.json'
+    unsupported = [{'url': f'https://example.invalid/{index}'} for index in range(5001)]
+    document.write_text(json.dumps({'items': [*unsupported, {'url': second}, {'url': third}]}), encoding='utf-8')
+    try:
+        result = app.execute('tasks.read-link-files', {'paths': [str(links), str(csv), str(document)]})
+        assert result == {'urls': [first, second, third]}
+        assert not app.snapshot()['rows']
+        with pytest.raises(ValueError):
+            app.execute('tasks.read-link-files', {'paths': ['relative.txt']})
+    finally:
+        assert app.execute('app.shutdown', {})['saved']
+
+
 def test_workbench_delta_reports_updates_and_recovers_stale_cursors(tmp_path, monkeypatch):
     monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))

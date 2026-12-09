@@ -199,10 +199,22 @@ async fn export_queue(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Re
         .await.map_err(|err| err.to_string())?.map(Some)
 }
 
+#[tauri::command]
+async fn read_link_files(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<Option<Value>, String> {
+    let paths = pick_paths(window, PickerKind::LinkLists).await?;
+    if paths.is_empty() { return Ok(None) }
+    tauri::async_runtime::spawn_blocking(move || communicate(&app, "tasks.read-link-files", json!({ "paths": paths })))
+        .await.map_err(|err| err.to_string())?.map(Some)
+}
+
 #[derive(Clone, Copy)]
-enum PickerKind { Folder, LegacyQueue, QueueExport }
+enum PickerKind { Folder, LegacyQueue, QueueExport, LinkLists }
 
 async fn pick_path(window: tauri::WebviewWindow, kind: PickerKind) -> Result<Option<String>, String> {
+    Ok(pick_paths(window, kind).await?.into_iter().next())
+}
+
+async fn pick_paths(window: tauri::WebviewWindow, kind: PickerKind) -> Result<Vec<String>, String> {
     let owner = window.hwnd().map_err(|err| err.to_string())?.0 as isize;
     let (send, mut receive) = tauri::async_runtime::channel(1);
     window.run_on_main_thread(move || {
@@ -212,15 +224,15 @@ async fn pick_path(window: tauri::WebviewWindow, kind: PickerKind) -> Result<Opt
         .map_err(|err| format!("无法打开 Windows 选择器（{}）。", err.code()))
 }
 
-fn show_picker(owner: isize, kind: PickerKind) -> windows::core::Result<Option<String>> {
+fn show_picker(owner: isize, kind: PickerKind) -> windows::core::Result<Vec<String>> {
     use windows::{
-        core::{w, HRESULT},
+        core::{w, HRESULT, Interface},
         Win32::{
             Foundation::HWND,
             System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER},
             UI::Shell::{
-                Common::COMDLG_FILTERSPEC, FileOpenDialog, FileSaveDialog, IFileDialog,
-                FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST,
+                Common::COMDLG_FILTERSPEC, FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, IShellItem,
+                FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST,
                 FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
             },
         },
@@ -234,6 +246,7 @@ fn show_picker(owner: isize, kind: PickerKind) -> windows::core::Result<Option<S
             PickerKind::Folder => FOS_PICKFOLDERS,
             PickerKind::LegacyQueue => FOS_FILEMUSTEXIST,
             PickerKind::QueueExport => FOS_OVERWRITEPROMPT,
+            PickerKind::LinkLists => FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT,
         };
         picker.SetOptions(picker.GetOptions()? | options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
         match kind {
@@ -251,15 +264,26 @@ fn show_picker(owner: isize, kind: PickerKind) -> windows::core::Result<Option<S
                 picker.SetDefaultExtension(w!("csv"))?;
                 picker.SetFileName(w!("UAV-Browser-tasks"))?;
             }
+            PickerKind::LinkLists => {
+                picker.SetTitle(w!("从文件读入链接"))?;
+                picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("TXT / CSV / JSON"), pszSpec: w!("*.txt;*.csv;*.json") }])?;
+            }
         }
         match picker.Show(Some(HWND(owner as *mut _))) {
-            Err(err) if err.code() == CANCELLED => return Ok(None),
+            Err(err) if err.code() == CANCELLED => return Ok(Vec::new()),
             result => result?,
         }
-        let name = picker.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
-        let path = name.to_string();
-        CoTaskMemFree(Some(name.0.cast()));
-        path.map(Some).map_err(Into::into)
+        let path_of = |item: IShellItem| -> windows::core::Result<String> {
+            let name = item.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let path = name.to_string();
+            CoTaskMemFree(Some(name.0.cast()));
+            path.map_err(Into::into)
+        };
+        if matches!(kind, PickerKind::LinkLists) {
+            let items = picker.cast::<IFileOpenDialog>()?.GetResults()?;
+            return (0..items.GetCount()?).map(|index| path_of(items.GetItemAt(index)?)).collect();
+        }
+        Ok(vec![path_of(picker.GetResult()?)?])
     }
 }
 
@@ -301,7 +325,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            core_request, choose_download_folder, choose_migration_queue, export_queue,
+            core_request, choose_download_folder, choose_migration_queue, export_queue, read_link_files,
             migration::migration_status, migration::migration_prepare, migration::migration_select,
             update_install::desktop_update_supported, update_install::desktop_update_install,
         ])

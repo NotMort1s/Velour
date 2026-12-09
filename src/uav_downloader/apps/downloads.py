@@ -72,7 +72,7 @@ class DownloadProblem:
     retryable: bool
 
 
-def extract_urls(text: object, *, max_urls: int = 5000) -> list[str]:
+def extract_urls(text: object, *, max_urls: int | None = 5000) -> list[str]:
     """Extract unique HTTP(S) URLs while preserving user-visible order."""
     seen: set[str] = set()
     urls: list[str] = []
@@ -82,12 +82,12 @@ def extract_urls(text: object, *, max_urls: int = 5000) -> list[str]:
             continue
         seen.add(url)
         urls.append(url)
-        if len(urls) >= max_urls:
+        if max_urls is not None and len(urls) >= max_urls:
             break
     return urls
 
 
-def load_url_file(path: str, *, max_urls: int = 5000) -> list[str]:
+def load_url_file(path: str, *, max_urls: int | None = 5000) -> list[str]:
     """Read URLs from UTF-8 text, CSV, or JSON exports."""
     source = Path(path)
     if source.stat().st_size > 16 * 1024 * 1024:
@@ -111,7 +111,7 @@ def load_url_file(path: str, *, max_urls: int = 5000) -> list[str]:
                 values.append(
                     lowered.get('url') or lowered.get('網址') or
                     lowered.get('source url') or '')
-                if len(values) >= max_urls:
+                if max_urls is not None and len(values) >= max_urls:
                     break
         return extract_urls('\n'.join(str(value) for value in values),
                             max_urls=max_urls)

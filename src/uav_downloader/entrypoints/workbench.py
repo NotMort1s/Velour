@@ -67,6 +67,8 @@ class Workbench:
             return self.add(params)
         if method == 'tasks.export':
             return self.export_queue(params)
+        if method == 'tasks.read-link-files':
+            return self.read_link_files(params)
         if method == 'tasks.action':
             return self.act(params)
         if method == 'tasks.product':
@@ -257,6 +259,32 @@ class Workbench:
             raise ValueError('请选择应用数据目录之外的导出文件。')
         self.service.submit('export', str(path)).result()
         return {'path': str(path)}
+
+    def read_link_files(self, params):
+        from threading import Event
+        from uav_downloader.core.url_import import file_urls
+
+        values = params.get('paths')
+        if not isinstance(values, list) or not 1 <= len(values) <= 32:
+            raise ValueError('每次最多读取 32 个链接文件。')
+        paths = []
+        size = 0
+        for value in values:
+            if not isinstance(value, str) or not Path(value).is_absolute() or any(ord(char) < 32 for char in value):
+                raise ValueError('请选择链接文件。')
+            path = Path(value)
+            if path.suffix.lower() not in {'.txt', '.csv', '.json'} or not path.is_file():
+                raise ValueError('请选择可读取的 TXT、CSV 或 JSON 链接文件。')
+            size += path.stat().st_size
+            paths.append(path)
+        if size > 16 * 1024 * 1024:
+            raise ValueError('链接文件合计不能超过 16 MiB。')
+        links = {}
+        for url in file_urls(paths, Event(), max_json_urls=None):
+            links[url] = None
+            if len(links) > 10_000:
+                raise ValueError('每次最多预览 10,000 条链接。')
+        return {'urls': list(links)}
 
     def act(self, params):
         from uav_downloader.apps.downloads import ACTIVE_STATES, QUEUED_STATES
