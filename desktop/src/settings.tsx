@@ -223,7 +223,7 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
             {group === "download" && <>
               <div className="settings-directory">{textField("download_directory", "下载目录")}
                 <Button type="button" onClick={() => void perform(async () => {
-                  const path = await invoke<string | null>("choose_download_folder");
+                  const path = await invoke<string | null>("choose_download_folder", { language });
                   if (path) edit("download_directory", path);
                 })}><FolderOpen size={16} /> {t("选择目录")}</Button></div>
               {textField("minimum_free_gb", "最低剩余空间（GiB）", "number", { min: 0, max: 1024, step: "any" })}
@@ -432,7 +432,7 @@ function MigrationPanel({ profilePath, language }: { profilePath?: string; langu
               <input value={queue} disabled={!!busy} onChange={event => setQueue(event.target.value)} required />
             </label>
             <Button type="button" disabled={!!busy} onClick={() => void run(t("正在打开文件选择器…"), async () => {
-              const path = await invoke<string | null>("choose_migration_queue");
+              const path = await invoke<string | null>("choose_migration_queue", { language });
               if (path) setQueue(path);
             })}><FolderOpen size={16} /> {t("选择 CSV")}</Button>
           </div>

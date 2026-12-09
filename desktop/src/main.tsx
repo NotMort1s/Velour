@@ -500,7 +500,7 @@ function App() {
 
   function readLinkFiles() {
     void mutate(async () => {
-      const result = await invoke<{ urls: string[] } | null>("read_link_files");
+      const result = await invoke<{ urls: string[] } | null>("read_link_files", { language });
       if (!result) return;
       if (!result.urls.length) {
         setNotice(t("所选文件中没有可用的作品链接。"));
@@ -514,21 +514,21 @@ function App() {
 
   function selectDownloadFolder() {
     void mutate(async () => {
-      const folder = await invoke<string | null>("choose_download_folder");
+      const folder = await invoke<string | null>("choose_download_folder", { language });
       if (folder) setDraftDestination(folder);
     });
   }
 
   function exportQueue() {
     void mutate(async () => {
-      const file = await invoke<{ path: string } | null>("export_queue");
+      const file = await invoke<{ path: string } | null>("export_queue", { language });
       if (file) setNotice(t("任务记录已导出到 {path}", { path: file.path }));
     });
   }
 
   function subtitleLocalFiles() {
     void mutate(async () => {
-      const result = await invoke<{ added: number; skipped: number } | null>("subtitle_local_files");
+      const result = await invoke<{ added: number; skipped: number } | null>("subtitle_local_files", { language });
       if (!result) return;
       setNotice(t("本地字幕任务已加入 {added} 项，跳过 {skipped} 项。", result));
     });

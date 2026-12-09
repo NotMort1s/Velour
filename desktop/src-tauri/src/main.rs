@@ -213,33 +213,33 @@ async fn core_request(app: tauri::AppHandle, method: String, params: Value) -> R
 }
 
 #[tauri::command]
-async fn choose_download_folder(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
-    pick_path(window, PickerKind::Folder).await
+async fn choose_download_folder(window: tauri::WebviewWindow, language: Option<String>) -> Result<Option<String>, String> {
+    pick_path(window, PickerKind::Folder, language).await
 }
 
 #[tauri::command]
-async fn choose_migration_queue(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
-    pick_path(window, PickerKind::LegacyQueue).await
+async fn choose_migration_queue(window: tauri::WebviewWindow, language: Option<String>) -> Result<Option<String>, String> {
+    pick_path(window, PickerKind::LegacyQueue, language).await
 }
 
 #[tauri::command]
-async fn export_queue(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<Option<Value>, String> {
-    let Some(path) = pick_path(window, PickerKind::QueueExport).await? else { return Ok(None) };
+async fn export_queue(app: tauri::AppHandle, window: tauri::WebviewWindow, language: Option<String>) -> Result<Option<Value>, String> {
+    let Some(path) = pick_path(window, PickerKind::QueueExport, language).await? else { return Ok(None) };
     tauri::async_runtime::spawn_blocking(move || communicate(&app, "tasks.export", json!({ "path": path })))
         .await.map_err(|err| err.to_string())?.map(Some)
 }
 
 #[tauri::command]
-async fn read_link_files(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<Option<Value>, String> {
-    let paths = pick_paths(window, PickerKind::LinkLists).await?;
+async fn read_link_files(app: tauri::AppHandle, window: tauri::WebviewWindow, language: Option<String>) -> Result<Option<Value>, String> {
+    let paths = pick_paths(window, PickerKind::LinkLists, language).await?;
     if paths.is_empty() { return Ok(None) }
     tauri::async_runtime::spawn_blocking(move || communicate(&app, "tasks.read-link-files", json!({ "paths": paths })))
         .await.map_err(|err| err.to_string())?.map(Some)
 }
 
 #[tauri::command]
-async fn subtitle_local_files(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<Option<Value>, String> {
-    let paths = pick_paths(window, PickerKind::LocalVideos).await?;
+async fn subtitle_local_files(app: tauri::AppHandle, window: tauri::WebviewWindow, language: Option<String>) -> Result<Option<Value>, String> {
+    let paths = pick_paths(window, PickerKind::LocalVideos, language).await?;
     if paths.is_empty() { return Ok(None) }
     tauri::async_runtime::spawn_blocking(move || communicate(&app, "tasks.local-subtitles", json!({ "paths": paths })))
         .await.map_err(|err| err.to_string())?.map(Some)
@@ -248,21 +248,30 @@ async fn subtitle_local_files(app: tauri::AppHandle, window: tauri::WebviewWindo
 #[derive(Clone, Copy)]
 enum PickerKind { Folder, LegacyQueue, QueueExport, LinkLists, LocalVideos }
 
-async fn pick_path(window: tauri::WebviewWindow, kind: PickerKind) -> Result<Option<String>, String> {
-    Ok(pick_paths(window, kind).await?.into_iter().next())
+async fn pick_path(window: tauri::WebviewWindow, kind: PickerKind, language: Option<String>) -> Result<Option<String>, String> {
+    Ok(pick_paths(window, kind, language).await?.into_iter().next())
 }
 
-async fn pick_paths(window: tauri::WebviewWindow, kind: PickerKind) -> Result<Vec<String>, String> {
-    let owner = window.hwnd().map_err(|err| err.to_string())?.0 as isize;
+async fn pick_paths(window: tauri::WebviewWindow, kind: PickerKind, language: Option<String>) -> Result<Vec<String>, String> {
+    let locale = match language.as_deref() {
+        Some("zh") => 1,
+        Some("en") => 2,
+        Some("ja") => 3,
+        Some("th") => 4,
+        _ => 0,
+    };
+    let failure = ["无法打开 Windows 对话框。", "無法開啟 Windows 對話方塊。", "Could not open the Windows dialog.",
+        "Windows ダイアログを開けませんでした。", "เปิดกล่องโต้ตอบของ Windows ไม่ได้"][locale];
+    let owner = window.hwnd().map_err(|_| failure)?.0 as isize;
     let (send, mut receive) = tauri::async_runtime::channel(1);
     window.run_on_main_thread(move || {
-        let _ = send.try_send(show_picker(owner, kind));
-    }).map_err(|err| err.to_string())?;
-    receive.recv().await.ok_or("选择器已关闭。")?
-        .map_err(|err| format!("无法打开 Windows 选择器（{}）。", err.code()))
+        let _ = send.try_send(show_picker(owner, kind, locale));
+    }).map_err(|_| failure)?;
+    receive.recv().await.ok_or(failure)?
+        .map_err(|err| format!("{failure} ({})", err.code()))
 }
 
-fn show_picker(owner: isize, kind: PickerKind) -> windows::core::Result<Vec<String>> {
+fn show_picker(owner: isize, kind: PickerKind, locale: usize) -> windows::core::Result<Vec<String>> {
     use windows::{
         core::{w, HRESULT, Interface},
         Win32::{
@@ -287,14 +296,37 @@ fn show_picker(owner: isize, kind: PickerKind) -> windows::core::Result<Vec<Stri
             PickerKind::LinkLists | PickerKind::LocalVideos => FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT,
         };
         picker.SetOptions(picker.GetOptions()? | options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
+        let title = match kind {
+            PickerKind::Folder => [
+                w!("选择下载目录"), w!("選擇下載目錄"), w!("Choose download folder"),
+                w!("ダウンロード先を選択"), w!("เลือกโฟลเดอร์ดาวน์โหลด"),
+            ],
+            PickerKind::LegacyQueue => [
+                w!("选择旧版下载记录"), w!("選擇舊版下載記錄"), w!("Choose legacy download history"),
+                w!("旧版のダウンロード履歴を選択"), w!("เลือกประวัติการดาวน์โหลดเวอร์ชันเดิม"),
+            ],
+            PickerKind::QueueExport => [
+                w!("导出任务记录"), w!("匯出任務記錄"), w!("Export task records"),
+                w!("タスク履歴をエクスポート"), w!("ส่งออกประวัติงาน"),
+            ],
+            PickerKind::LinkLists => [
+                w!("从文件读入链接"), w!("從檔案讀入連結"), w!("Import links from files"),
+                w!("ファイルからリンクを読み込む"), w!("นำเข้าลิงก์จากไฟล์"),
+            ],
+            PickerKind::LocalVideos => [
+                w!("为本地视频生成字幕"), w!("為本機影片產生字幕"), w!("Generate subtitles for local videos"),
+                w!("ローカル動画から字幕を作成"), w!("สร้างคำบรรยายให้วิดีโอในเครื่อง"),
+            ],
+        };
+        picker.SetTitle(title[locale])?;
         match kind {
-            PickerKind::Folder => picker.SetTitle(w!("选择下载目录"))?,
+            PickerKind::Folder => (),
             PickerKind::LegacyQueue => {
-                picker.SetTitle(w!("选择旧版下载记录"))?;
-                picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Browser 下载记录"), pszSpec: w!("*.csv") }])?;
+                let label = [w!("Browser 下载记录"), w!("Browser 下載記錄"), w!("Browser download history"),
+                    w!("Browser ダウンロード履歴"), w!("ประวัติการดาวน์โหลด Browser")][locale];
+                picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: label, pszSpec: w!("*.csv") }])?;
             }
             PickerKind::QueueExport => {
-                picker.SetTitle(w!("导出任务记录"))?;
                 picker.SetFileTypes(&[
                     COMDLG_FILTERSPEC { pszName: w!("CSV"), pszSpec: w!("*.csv") },
                     COMDLG_FILTERSPEC { pszName: w!("JSON"), pszSpec: w!("*.json") },
@@ -303,12 +335,11 @@ fn show_picker(owner: isize, kind: PickerKind) -> windows::core::Result<Vec<Stri
                 picker.SetFileName(w!("UAV-Browser-tasks"))?;
             }
             PickerKind::LinkLists => {
-                picker.SetTitle(w!("从文件读入链接"))?;
                 picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("TXT / CSV / JSON"), pszSpec: w!("*.txt;*.csv;*.json") }])?;
             }
             PickerKind::LocalVideos => {
-                picker.SetTitle(w!("为本地视频生成字幕"))?;
-                picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("视频文件"), pszSpec: w!("*.mp4;*.mkv;*.ts;*.mov;*.m4v;*.webm;*.avi") }])?;
+                let label = [w!("视频文件"), w!("影片檔案"), w!("Video files"), w!("動画ファイル"), w!("ไฟล์วิดีโอ")][locale];
+                picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: label, pszSpec: w!("*.mp4;*.mkv;*.ts;*.mov;*.m4v;*.webm;*.avi") }])?;
             }
         }
         match picker.Show(Some(HWND(owner as *mut _))) {
