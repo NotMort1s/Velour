@@ -73,8 +73,10 @@ def test_workbench_controls_admission_and_preserves_paused_jobs(tmp_path, monkey
                 raise ValueError('模拟剩余空间不足')
 
             patch.setattr(task_service.TaskService, '_prepare_destination', staticmethod(reject))
-            blocked, = act('start', saved['id'])
+            blocked, changed = act('start', saved['id'], 'obsolete-id')
             assert blocked['error'] == '模拟剩余空间不足' and not dispatched
+            assert not blocked['accepted'] and 'reason' not in blocked
+            assert not changed['accepted'] and changed['reason'] == 'state_changed'
             assert row()['action'] == 'start'
 
         assert act('start', saved['id'])[0]['accepted']
@@ -93,6 +95,16 @@ def test_workbench_controls_admission_and_preserves_paused_jobs(tmp_path, monkey
         act('resume_dispatch')
         assert not app.snapshot()['paused']
         assert row()['action'] == 'resume' and dispatched == [download]
+
+        other = app.service.manager.add_item('https://supjav.com/124.html', state='已暫停')
+        canceled = app.execute('tasks.action', {
+            'action': 'cancel', 'ids': [other.job_id, 'obsolete-id', other.job_id], 'details': True,
+        })
+        assert canceled == [
+            {'id': other.job_id, 'accepted': True},
+            {'id': 'obsolete-id', 'accepted': False, 'reason': 'state_changed'},
+        ]
+        assert app.service.manager.get_item(other.url).state == '已取消'
 
         with monkeypatch.context() as patch:
             patch.setattr(task_service, 'download_space_warning', lambda path: '模拟剩余空间不足')

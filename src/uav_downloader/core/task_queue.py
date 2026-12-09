@@ -681,7 +681,7 @@ class DownloadManager:
         """Stop this record, preserving published files and unrelated work."""
         return bool(self.cancel_many([url]))
 
-    def cancel_many(self, urls) -> int:
+    def cancel_many(self, urls, include_urls=False) -> int | list[str]:
         with self._lock:
             items = [self._items[url] for url in dict.fromkeys(urls)
                      if url in self._items and self._items[url].state in CANCELLABLE_STATES]
@@ -707,7 +707,7 @@ class DownloadManager:
         # Never bump the global epoch or stop a producer for a selected URL.
         # Each downloader keeps its existing publication/cleanup ownership.
         self._finish_cancel(contexts, cleanup=True)
-        return len(items)
+        return [item.url for item in items] if include_urls else len(items)
 
     def _cancel_all_locked(self, reason=StopReason.CANCEL):
         self._resume_requests.clear()

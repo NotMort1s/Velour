@@ -324,11 +324,15 @@ class Workbench:
             raise ValueError('请选择要操作的任务。')
         rows = {item.job_id or item.url: item for item in self.service.manager.snapshot_items()}
         if action == 'cancel':
-            urls = [rows[key].url for key in dict.fromkeys(ids)
-                    if key in rows and rows[key].can_cancel
-                    and (rows[key].url, rows[key].dest) not in self.imported_history]
-            count = self.service.submit('cancel_many', urls).result()
-            return {'count': count}
+            eligible = {key: rows[key].url for key in dict.fromkeys(ids)
+                        if key in rows and rows[key].can_cancel
+                        and (rows[key].url, rows[key].dest) not in self.imported_history}
+            if params.get('details') is not True:
+                return {'count': self.service.submit('cancel_many', list(eligible.values())).result()}
+            canceled = set(self.service.submit('cancel_many', list(eligible.values()), True).result())
+            return [{'id': key, 'accepted': True} if eligible.get(key) in canceled
+                    else {'id': key, 'accepted': False, 'reason': 'state_changed'}
+                    for key in dict.fromkeys(ids)]
         if action == 'remove':
             records = [rows[key] for key in dict.fromkeys(ids) if key in rows]
             if not records or any(row.state in ACTIVE_STATES | QUEUED_STATES for row in records):
@@ -343,14 +347,17 @@ class Workbench:
         for task_id in dict.fromkeys(ids):
             item = rows.get(task_id)
             if item and (item.url, item.dest) in self.imported_history:
-                result.append({'id': task_id, 'accepted': False, 'error': '迁移副本中的旧版成品为只读。'})
+                result.append({'id': task_id, 'accepted': False, 'reason': 'read_only', 'error': '迁移副本中的旧版成品为只读。'})
                 continue
             if item is None or item.action != action:
-                result.append({'id': task_id, 'accepted': False, 'error': '任务状态已变化。'})
+                result.append({'id': task_id, 'accepted': False, 'reason': 'state_changed', 'error': '任务状态已变化。'})
                 continue
             try:
                 accepted = bool(self.service.submit(service_action, item.url).result())
-                result.append({'id': task_id, 'accepted': accepted})
+                receipt = {'id': task_id, 'accepted': accepted}
+                if not accepted:
+                    receipt['reason'] = 'declined'
+                result.append(receipt)
             except (OSError, ValueError) as error:
                 result.append({'id': task_id, 'accepted': False, 'error': str(error)})
         return result

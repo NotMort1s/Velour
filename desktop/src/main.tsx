@@ -26,7 +26,8 @@ type Update = { cursor: string; paused: boolean; notices: string[] } & (
   { rows: Row[] } | { base: string; changes: Row[]; order?: string[] }
 );
 type Hello = { protocol: number; profile: string; destination: string; theme?: Theme; lang?: Language };
-type ActionResult = { id: string; accepted: boolean; error?: string };
+type ActionResult = { id: string; accepted: boolean; error?: string; reason?: string };
+type ActionReceipt = { id: string; title: string; status: "已受理" | "已跳过" | "失败"; detail?: string };
 type AddResult = { url: string; status: string; error?: string };
 type TaskGroup = "pending" | "history" | "all";
 type AddOrigin = { page: string; element: HTMLElement | null };
@@ -34,6 +35,11 @@ type CloseFailure = { message: string; saved: boolean; waiting: boolean };
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
 const actionNames: Record<string, string> = { start: "开始", pause: "暂停", resume: "继续", retry: "重试" };
+const actionReasons: Record<string, string> = {
+  state_changed: "任务状态已变化。", read_only: "迁移副本中的旧版成品为只读。",
+  declined: "操作未接受，请检查任务状态。",
+};
+const receiptPageSize = 20;
 const statusLabels: Record<string, string> = {
   "待下載": "待下载", "準備中": "准备中", "下載中": "下载中", "已暫停": "已暂停", "暫停中": "暂停中",
   "等待中": "等待调度", "等待重試": "等待重试", "已排程": "已排程", "重新排隊中": "重新排队中",
@@ -132,6 +138,9 @@ function App() {
   const [newRelease, setNewRelease] = useState("");
   const [undoable, setUndoable] = useState(false);
   const [taskDecision, setTaskDecision] = useState<{ action: "remove" | "cancel"; ids: string[] }>();
+  const [receipt, setReceipt] = useState<{ items: ActionReceipt[]; summary: string }>();
+  const [receiptPage, setReceiptPage] = useState(0);
+  const receiptDialog = useRef<HTMLDialogElement>(null);
   const discardDialog = useRef<HTMLDialogElement>(null);
   const taskDialog = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -392,15 +401,30 @@ function App() {
 
   function act(action: string, ids: string[]) {
     void mutate(async () => {
-      const result = await request<ActionResult[] | { accepted?: boolean; count?: number; undoable?: boolean }>("tasks.action", { action, ids });
+      setReceipt(undefined);
+      const result = await request<ActionResult[] | { accepted?: boolean; count?: number; undoable?: boolean }>(
+        "tasks.action", { action, ids, ...(action === "cancel" && { details: true }) });
       if (Array.isArray(result)) {
         const succeeded = new Set(result.filter(item => item.accepted).map(item => item.id));
         setSelected(previous => new Set([...previous].filter(id => !succeeded.has(id))));
-        const failed = result.filter(item => !item.accepted);
-        if (failed.length) setNotice(failed.map(item => {
-          const row = snapshot.rows.find(task => task.id === item.id);
-          return [row?.title, item.error || t("操作未接受，请检查任务状态。")].filter(Boolean).join(" · ");
-        }).join("\n"));
+        const titles = new Map(snapshot.rows.map(row => [row.id, row.title]));
+        const items = result.map((item): ActionReceipt => {
+          const reason = item.reason ? actionReasons[item.reason] : undefined;
+          return { id: item.id, title: titles.get(item.id) ?? item.id,
+            status: item.accepted ? "已受理" : reason || !item.error ? "已跳过" : "失败",
+            detail: reason ? t(reason) : item.error ?? (item.accepted ? undefined : t(actionReasons.declined)) };
+        });
+        if (ids.length > 1) {
+          const skipped = items.filter(item => item.status === "已跳过").length;
+          setReceiptPage(0);
+          setReceipt({ items, summary: t("已受理 {accepted} 项，跳过 {skipped} 项，失败 {failed} 项。", {
+            accepted: succeeded.size, skipped, failed: items.length - succeeded.size - skipped,
+          }) });
+        } else if (items[0]?.detail) {
+          setNotice(`${items[0].title} · ${items[0].detail}`);
+        } else if (action === "cancel" && succeeded.size) {
+          setNotice(t("已请求取消 {n} 项任务。", { n: succeeded.size }));
+        }
       } else if (action === "remove") {
         setUndoable(!!result.undoable);
         setDetail(previous => ids.includes(previous) ? "" : previous);
@@ -564,6 +588,26 @@ function App() {
           if (taskDecision) act(taskDecision.action, taskDecision.ids);
         }}>{t(taskDecision?.action === "remove" ? "移除记录" : "确认取消任务")}</Button></footer>
     </dialog>
+    <dialog className="discover-dialog" ref={receiptDialog} aria-labelledby="task-receipt-heading">
+      <h2 id="task-receipt-heading">{t("批量操作结果")}</h2>
+      {receipt && <>
+        <p>{receipt.summary}</p>
+        <ul className="task-receipt-list">
+          {receipt.items.slice(receiptPage * receiptPageSize, (receiptPage + 1) * receiptPageSize).map(item =>
+            <li key={item.id}><div><strong>{item.title}</strong>{item.detail && <small>{item.detail}</small>}</div>
+              <span className={item.status === "失败" ? "task-error" : ""}>{t(item.status)}</span></li>)}
+        </ul>
+        <footer className="actions">
+          {receipt.items.length > receiptPageSize && <>
+            <Button disabled={receiptPage === 0} onClick={() => setReceiptPage(receiptPage - 1)}>{t("上一页")}</Button>
+            <span role="status">{receiptPage + 1} / {Math.ceil(receipt.items.length / receiptPageSize)}</span>
+            <Button disabled={(receiptPage + 1) * receiptPageSize >= receipt.items.length}
+              onClick={() => setReceiptPage(receiptPage + 1)}>{t("下一页")}</Button>
+          </>}
+          <Button onClick={() => receiptDialog.current?.close()}>{t("关闭")}</Button>
+        </footer>
+      </>}
+    </dialog>
     {page !== "downloads" && closing && !showCloseFailure && <div className="notice workspace-notice" role="status">{t("正在保存下载队列…")}</div>}
     {page !== "downloads" && notice && !closing && <div className="notice workspace-notice" role="status">
       <Info size={16} /><span>{notice}</span><Button aria-label={t("关闭提示")} onClick={() => setNotice("")}><X size={16} /></Button>
@@ -619,6 +663,10 @@ function App() {
             {t(snapshot.paused ? "恢复队列调度" : "全局暂停下载")}</Button>}
         </div>
         {snapshot.paused && <div className="notice" role="status">{t("队列调度已暂停。新任务会等待。恢复调度后，已暂停的任务仍需手动继续。")}</div>}
+        {receipt && <div className="notice"><span role="status">{receipt.summary}</span>
+          <Button onClick={() => receiptDialog.current?.showModal()}>{t("查看批量结果")}</Button>
+          <Button aria-label={t("关闭提示")} onClick={() => setReceipt(undefined)}><X size={16} /></Button>
+        </div>}
         {chosen.length > 0 && <div className="batch"><span>{t("已选 {n} 项").replace("{n}", String(chosen.length))}</span>{bulkActions.map(action =>
           <Button key={action} disabled={busy || !hello} onClick={() => act(action, chosen.filter(row => row.action === action).map(row => row.id))}>
             {t("{action} {n} 项", { action: t(actionNames[action]), n: chosen.filter(row => row.action === action).length })}</Button>)}
