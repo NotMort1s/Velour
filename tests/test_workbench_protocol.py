@@ -8,7 +8,9 @@ import time
 import pytest
 
 from uav_downloader.core import task_service
+from uav_downloader.core import task_queue
 from uav_downloader.entrypoints.workbench import PROTOCOL_VERSION, Workbench
+from uav_downloader.subtitles.engine import SubtitleResult
 
 
 def test_workbench_isolated_round_trip(tmp_path):
@@ -151,6 +153,39 @@ def test_read_link_files_previews_unique_supported_urls_without_queuing(tmp_path
         assert not app.snapshot()['rows']
         with pytest.raises(ValueError):
             app.execute('tasks.read-link-files', {'paths': ['relative.txt']})
+    finally:
+        assert app.execute('app.shutdown', {})['saved']
+
+
+def test_local_subtitles_use_the_existing_queue_and_video_directory(tmp_path, monkeypatch):
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    video = tmp_path / 'video.mp4'
+    video.write_bytes(b'test video')
+    subtitle = video.with_suffix('.ja.srt')
+
+    def generate(path, mode, **kwargs):
+        assert Path(path) == video and mode == 'ja'
+        subtitle.write_text('1\n00:00:00,000 --> 00:00:01,000\nこんにちは\n', encoding='utf-8')
+        return SubtitleResult((str(subtitle),), ())
+
+    monkeypatch.setattr(task_queue, 'generate_subtitles', generate)
+    app = Workbench(tmp_path)
+    try:
+        with pytest.raises(ValueError):
+            app.execute('tasks.local-subtitles', {'paths': [str(video)]})
+        assert not app.snapshot()['rows']
+        app.execute('settings.save', {'group': 'subtitles', 'values': {'subtitle_mode': 'ja'}})
+        result = app.execute('tasks.local-subtitles', {'paths': [str(video), str(video), str(video.with_suffix('.txt'))]})
+        assert result == {'added': 1, 'skipped': 2}
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            row, = app.snapshot()['rows']
+            if row['complete']:
+                break
+            time.sleep(.01)
+        assert row['complete'] and row['local'] and Path(row['destination']) == tmp_path
+        assert subtitle.is_file() and video.read_bytes() == b'test video'
     finally:
         assert app.execute('app.shutdown', {})['saved']
 

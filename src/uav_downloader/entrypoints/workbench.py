@@ -2,11 +2,16 @@
 
 import argparse
 import json
+import multiprocessing
 import os
 from pathlib import Path
 from queue import Empty
 import sys
 from uuid import uuid4
+
+if __name__ == '__main__':
+    multiprocessing.freeze_support()
+
 from uav_downloader.metadata import VERSION
 
 
@@ -69,6 +74,8 @@ class Workbench:
             return self.export_queue(params)
         if method == 'tasks.read-link-files':
             return self.read_link_files(params)
+        if method == 'tasks.local-subtitles':
+            return self.local_subtitles(params)
         if method == 'tasks.action':
             return self.act(params)
         if method == 'tasks.product':
@@ -285,6 +292,25 @@ class Workbench:
             if len(links) > 10_000:
                 raise ValueError('每次最多预览 10,000 条链接。')
         return {'urls': list(links)}
+
+    def local_subtitles(self, params):
+        from uav_downloader.core.subscriptions import VIDEO_EXTENSIONS
+
+        values = params.get('paths')
+        if not isinstance(values, list) or not 1 <= len(values) <= 32:
+            raise ValueError('每次最多选择 32 个本地视频。')
+        paths = {}
+        for value in values:
+            if not isinstance(value, str) or any(ord(char) < 32 for char in value):
+                continue
+            path = Path(value)
+            if path.is_absolute() and path.suffix.lower() in VIDEO_EXTENSIONS and not path.is_symlink() and path.is_file():
+                resolved = str(path.resolve())
+                paths[os.path.normcase(resolved)] = resolved
+        added = 0
+        if paths:
+            added = self.service.submit('local_subtitles', list(paths.values())).result()
+        return {'added': added, 'skipped': len(values) - added}
 
     def act(self, params):
         from uav_downloader.apps.downloads import ACTIVE_STATES, QUEUED_STATES

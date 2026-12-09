@@ -207,8 +207,16 @@ async fn read_link_files(app: tauri::AppHandle, window: tauri::WebviewWindow) ->
         .await.map_err(|err| err.to_string())?.map(Some)
 }
 
+#[tauri::command]
+async fn subtitle_local_files(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<Option<Value>, String> {
+    let paths = pick_paths(window, PickerKind::LocalVideos).await?;
+    if paths.is_empty() { return Ok(None) }
+    tauri::async_runtime::spawn_blocking(move || communicate(&app, "tasks.local-subtitles", json!({ "paths": paths })))
+        .await.map_err(|err| err.to_string())?.map(Some)
+}
+
 #[derive(Clone, Copy)]
-enum PickerKind { Folder, LegacyQueue, QueueExport, LinkLists }
+enum PickerKind { Folder, LegacyQueue, QueueExport, LinkLists, LocalVideos }
 
 async fn pick_path(window: tauri::WebviewWindow, kind: PickerKind) -> Result<Option<String>, String> {
     Ok(pick_paths(window, kind).await?.into_iter().next())
@@ -246,7 +254,7 @@ fn show_picker(owner: isize, kind: PickerKind) -> windows::core::Result<Vec<Stri
             PickerKind::Folder => FOS_PICKFOLDERS,
             PickerKind::LegacyQueue => FOS_FILEMUSTEXIST,
             PickerKind::QueueExport => FOS_OVERWRITEPROMPT,
-            PickerKind::LinkLists => FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT,
+            PickerKind::LinkLists | PickerKind::LocalVideos => FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT,
         };
         picker.SetOptions(picker.GetOptions()? | options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
         match kind {
@@ -268,6 +276,10 @@ fn show_picker(owner: isize, kind: PickerKind) -> windows::core::Result<Vec<Stri
                 picker.SetTitle(w!("从文件读入链接"))?;
                 picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("TXT / CSV / JSON"), pszSpec: w!("*.txt;*.csv;*.json") }])?;
             }
+            PickerKind::LocalVideos => {
+                picker.SetTitle(w!("为本地视频生成字幕"))?;
+                picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("视频文件"), pszSpec: w!("*.mp4;*.mkv;*.ts;*.mov;*.m4v;*.webm;*.avi") }])?;
+            }
         }
         match picker.Show(Some(HWND(owner as *mut _))) {
             Err(err) if err.code() == CANCELLED => return Ok(Vec::new()),
@@ -279,7 +291,7 @@ fn show_picker(owner: isize, kind: PickerKind) -> windows::core::Result<Vec<Stri
             CoTaskMemFree(Some(name.0.cast()));
             path.map_err(Into::into)
         };
-        if matches!(kind, PickerKind::LinkLists) {
+        if matches!(kind, PickerKind::LinkLists | PickerKind::LocalVideos) {
             let items = picker.cast::<IFileOpenDialog>()?.GetResults()?;
             return (0..items.GetCount()?).map(|index| path_of(items.GetItemAt(index)?)).collect();
         }
@@ -325,7 +337,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            core_request, choose_download_folder, choose_migration_queue, export_queue, read_link_files,
+            core_request, choose_download_folder, choose_migration_queue, export_queue, read_link_files, subtitle_local_files,
             migration::migration_status, migration::migration_prepare, migration::migration_select,
             update_install::desktop_update_supported, update_install::desktop_update_install,
         ])

@@ -28,6 +28,8 @@ export function formatTaskTime(seconds: number, language: Language) {
 // Columns are Traditional Chinese, English, Japanese, and Thai.
 export type LocaleCatalog = Record<string, readonly [string, string, string, string]>;
 const labels: LocaleCatalog = {
+  "为本地视频生成字幕": ["為本機影片產生字幕", "Subtitle local videos", "ローカル動画の字幕を生成", "สร้างคำบรรยายให้วิดีโอในเครื่อง"],
+  "本地字幕任务已加入 {added} 项，跳过 {skipped} 项。": ["已加入 {added} 項本機字幕任務，略過 {skipped} 項。", "Local subtitle tasks added ({added}), skipped ({skipped}).", "ローカル字幕タスクを {added} 件追加し、{skipped} 件をスキップしました。", "เพิ่มงานคำบรรยายในเครื่อง {added} รายการ ข้าม {skipped} รายการ"],
   "从文件读入链接": ["從檔案讀入連結", "Read links from files", "ファイルからリンクを読み込む", "อ่านลิงก์จากไฟล์"],
   "所选文件中没有可用的作品链接。": ["所選檔案中沒有可用的作品連結。", "No supported links were found in the selected files.", "選択したファイルに対応する作品リンクがありません。", "ไม่พบลิงก์ผลงานที่รองรับในไฟล์ที่เลือก"],
   "已从文件读取 {n} 条链接，请核对后提交。": ["已從檔案讀取 {n} 條連結，請核對後提交。", "Links read from files ({n}). Review them before submitting.", "ファイルからリンクを {n} 件読み込みました。確認してから送信してください。", "อ่านลิงก์จากไฟล์แล้ว {n} รายการ ตรวจสอบก่อนส่ง"],

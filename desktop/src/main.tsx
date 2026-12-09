@@ -435,6 +435,14 @@ function App() {
     });
   }
 
+  function subtitleLocalFiles() {
+    void mutate(async () => {
+      const result = await invoke<{ added: number; skipped: number } | null>("subtitle_local_files");
+      if (!result) return;
+      setNotice(t("本地字幕任务已加入 {added} 项，跳过 {skipped} 项。", result));
+    });
+  }
+
   const allChecked = rows.length > 0 && chosen.length === rows.length;
   const bulkActions = [...new Set(chosen.map(row => row.action).filter(Boolean))];
 
@@ -533,6 +541,7 @@ function App() {
           <Button aria-pressed={subscriptionOnly} className="task-source-filter"
             onClick={() => changeScope(() => setSubscriptionOnly(!subscriptionOnly))}>{t("仅订阅下载")}</Button>
           <Button disabled={!hello || busy || !snapshot.rows.length} onClick={exportQueue}>{t("导出任务记录")}</Button>
+          <Button disabled={!hello || busy} onClick={subtitleLocalFiles}>{t("为本地视频生成字幕")}</Button>
           {snapshot.rows.length > 0 && <Button className="queue-action" disabled={busy || !hello}
             onClick={() => act(snapshot.paused ? "resume_dispatch" : "pause_all", [])}>
             {t(snapshot.paused ? "恢复队列调度" : "暂停整个队列")}</Button>}

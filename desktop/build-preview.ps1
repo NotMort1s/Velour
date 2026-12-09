@@ -18,6 +18,7 @@ try {
         --workpath build/workbench/core --specpath build/workbench `
         --collect-all curl_cffi --collect-all cloudscraper --collect-all yt_dlp `
         --collect-all imageio_ffmpeg --collect-all ctranslate2 --collect-all sentencepiece --collect-all opencc `
+        --hidden-import numpy._core._exceptions `
         src/uav_downloader/entrypoints/workbench.py
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     Set-Location $PSScriptRoot
