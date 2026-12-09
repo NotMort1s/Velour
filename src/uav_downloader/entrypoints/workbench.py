@@ -6,6 +6,7 @@ import multiprocessing
 import os
 from pathlib import Path
 from queue import Empty
+import re
 import sys
 from uuid import uuid4
 
@@ -38,6 +39,8 @@ class Workbench:
         configured = config.get_download_directory()
         self.destination = configured if configured and Path(configured).is_absolute() else str(root / 'Downloads')
         self.notify_on_complete = config.get_notify_on_complete()
+        self.auto_collect_clipboard = config.get_auto_collect_clipboard()
+        self._clipboard_sequence = None
         theme = config._load_prefs().get('theme')
         self.theme = theme if theme in ('dark', 'light', 'system') else None
         configured_lang = config.get_ui_lang()
@@ -67,7 +70,7 @@ class Workbench:
                     'profile': str(self.root), 'destination': self.destination, 'theme': self.theme,
                     'lang': self.language}
         if method == 'tasks.snapshot':
-            return self.snapshot(params.get('cursor'))
+            return self.snapshot(params.get('cursor'), collect_clipboard=params.get('collectClipboard') is True)
         if method == 'tasks.add':
             return self.add(params)
         if method == 'tasks.export':
@@ -148,13 +151,37 @@ class Workbench:
             return result
         raise ValueError('未知的发现页操作。')
 
-    def snapshot(self, cursor=None):
+    def collect_clipboard(self):
+        from uav_downloader.core.url_import import draft_links
+        from uav_downloader.entrypoints.workbench_clipboard import changed_text
+
+        content = changed_text(self._clipboard_sequence)
+        if content is None:
+            return 0
+        self._clipboard_sequence, text = content
+        candidates = ' '.join(re.findall(r'https?://\S+', text))
+        urls = list(dict.fromkeys(url for _, url in draft_links(candidates, allow_listing=False) if url))
+        if not urls:
+            return 0
+        result = self.service.submit('add_batch', [{'url': url} for url in urls], self.destination,
+                                     False, {'entry': 'clipboard'}).result()
+        if result['added']:
+            self.service.submit('save').result()
+        return result['added']
+
+    def snapshot(self, cursor=None, *, collect_clipboard=False):
         from uav_downloader.apps.downloads import ACTIVE_STATES, QUEUED_STATES, SAVED_STATE, video_code
         from uav_downloader.core.subscriptions import work_key
         from uav_downloader.core.task_outcome import effective_outcome, is_completed_successfully, persistent_problem
 
         manager = self.service.manager
         notices = []
+        clipboard_added = 0
+        if collect_clipboard and self.auto_collect_clipboard:
+            try:
+                clipboard_added = self.collect_clipboard()
+            except (OSError, ValueError) as error:
+                notices.append(str(error))
         for source in (manager.space_notices, self.service.errors):
             while True:
                 try:
@@ -217,6 +244,8 @@ class Workbench:
 
         result = {'cursor': f'{self._session}:{self._revision}', 'paused': paused,
                   'notices': list(dict.fromkeys(notices))}
+        if clipboard_added:
+            result['clipboardAdded'] = clipboard_added
         if completion:
             result['completion'] = completion
         if cursor != base:

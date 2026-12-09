@@ -11,7 +11,7 @@ from uav_downloader.entrypoints.workbench_updates import RELEASES_PAGE, Workbenc
 
 GROUPS = {
     'download': frozenset({'download_directory', 'minimum_free_gb', 'resolution', 'filename_mode',
-                           'filename_template', 'download_schedule', 'download_concurrency',
+                           'filename_template', 'download_schedule', 'download_concurrency', 'auto_collect_clipboard',
                            'max_workers_per_video', 'slow_requeue_kbps', 'auto_retry_count', 'speed_limit_mbps'}),
     'connection': frozenset({'proxy_mode', 'proxy_url', 'browse_default_site'}),
     'subtitles': frozenset({'subtitle_mode', 'recognition_quality'}),
@@ -75,6 +75,8 @@ class WorkbenchSettings:
                 self.app.set_destination(result['download_directory'])
             if 'notify_on_complete' in values:
                 self.app.notify_on_complete = result['notify_on_complete']
+            if 'auto_collect_clipboard' in values:
+                self.app.auto_collect_clipboard = result['auto_collect_clipboard']
             if 'theme' in values:
                 self.app.theme = result['theme']
             if 'lang' in values:

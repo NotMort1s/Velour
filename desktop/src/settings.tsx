@@ -238,6 +238,7 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
               {selectField("filename_mode", "命名方式", [["full-title", "完整标题"], ["code-only", "作品编号"]])}
               {textField("filename_template", "文件名模板", "text", { placeholder: "{title}" })}
               {textField("download_schedule", "计划开始时间（HH:MM，留空立即开始）", "text", { placeholder: "22:30" })}
+              {toggle("auto_collect_clipboard", "自动将复制的作品链接存入待下载")}
             </>}
             {group === "connection" && <>
               {selectField("proxy_mode", "代理模式", [["direct", "直连"], ["system", "跟随系统"], ["manual", "手动代理"]])}

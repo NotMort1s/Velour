@@ -48,6 +48,30 @@ def test_download_preferences_apply_to_new_tasks_and_keep_old_destinations(previ
     assert config.get_download_directory() == str(changed)
 
 
+def test_clipboard_collection_is_opted_in_per_snapshot_and_uses_pending_queue(preview, monkeypatch):
+    from uav_downloader.entrypoints import workbench_clipboard
+
+    calls = []
+    url = 'https://supjav.com/888010.html'
+
+    def clipboard(sequence):
+        calls.append(sequence)
+        return (3, f'copied ({url}). {url} https://unsupported.test/private') if sequence != 3 else None
+
+    monkeypatch.setattr(workbench_clipboard, 'changed_text', clipboard)
+    assert preview.execute('tasks.snapshot', {})['rows'] == [] and not calls
+    preview.execute('settings.save', {'group': 'download', 'values': {'auto_collect_clipboard': False}})
+    assert preview.execute('tasks.snapshot', {'collectClipboard': True})['rows'] == [] and not calls
+    preview.execute('settings.save', {'group': 'download', 'values': {'auto_collect_clipboard': True}})
+    snapshot = preview.execute('tasks.snapshot', {'collectClipboard': True})
+    assert snapshot['clipboardAdded'] == 1
+    item, = snapshot['rows']
+    assert item['url'] == url and item['action'] == 'start'
+    assert url in Path(preview.queue).read_text(encoding='utf-8')
+    assert 'clipboardAdded' not in preview.execute('tasks.snapshot', {'collectClipboard': True})
+    assert calls == [None, 3]
+
+
 def test_completion_notices_follow_style_and_silent_subscriptions(preview, monkeypatch):
     manager = preview.service.manager
     style = preview.execute('settings.save', {'group': 'notifications', 'values': {

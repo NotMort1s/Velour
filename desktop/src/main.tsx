@@ -24,7 +24,7 @@ type Row = {
 };
 type Snapshot = { rows: Row[]; cursor: string | null; paused: boolean };
 type Completion = { ids: string[]; style: string };
-type Update = { cursor: string; paused: boolean; notices: string[]; completion?: Completion } & (
+type Update = { cursor: string; paused: boolean; notices: string[]; completion?: Completion; clipboardAdded?: number } & (
   { rows: Row[] } | { base: string; changes: Row[]; order?: string[] }
 );
 type Hello = { protocol: number; profile: string; destination: string; theme?: Theme; lang?: Language };
@@ -201,11 +201,12 @@ function App() {
     getItemKey: index => rows[index].id, overscan: 9,
   });
 
-  function refresh(full = false) {
+  function refresh(full = false, collectClipboard = false) {
     const next = refreshQueue.current.catch(() => {}).then(async () => {
       const current = currentSnapshot.current;
-      const value = await request<Update>("tasks.snapshot", { cursor: full ? null : current.cursor });
+      const value = await request<Update>("tasks.snapshot", { cursor: full ? null : current.cursor, collectClipboard });
       const notices = [...value.notices];
+      if (value.clipboardAdded) notices.push(t("已将剪贴板中的 {n} 条链接存入待下载。", { n: value.clipboardAdded }));
       const completions = value.completion ? [value.completion] : [];
       let cache = applyUpdate(current, value);
       if (!cache) {
@@ -348,7 +349,7 @@ function App() {
     const tick = async () => {
       const started = performance.now();
       try {
-        if (!pending.current) await refresh();
+        if (!pending.current) await refresh(false, true);
       } catch (problem) {
         if (!stopped) {
           setHello(null);
