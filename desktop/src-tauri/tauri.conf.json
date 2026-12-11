@@ -19,6 +19,7 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
-    "externalBin": ["binaries/uav-workbench-core"]
+    "externalBin": ["binaries/uav-workbench-core"],
+    "resources": { "binaries/workbench-runtime/_internal/": "_internal/" }
   }
 }
