@@ -14,6 +14,7 @@ use tauri::{Emitter, Manager};
 mod migration;
 mod launch;
 mod update_install;
+mod completion;
 
 const SAVED_WORKER_EXIT_TIMEOUT: Duration = Duration::from_secs(25);
 
@@ -196,7 +197,7 @@ fn communicate(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Va
 #[tauri::command]
 async fn core_request(app: tauri::AppHandle, method: String, params: Value) -> Result<Value, String> {
     if !matches!(method.as_str(), "hello" | "tasks.snapshot" | "tasks.add" | "tasks.action"
-        | "tasks.product" | "tasks.undo-remove"
+        | "tasks.product" | "tasks.undo-remove" | "tasks.save" | "tasks.open-destination"
         | "browse.options" | "browse.load" | "browse.status" | "browse.credits"
         | "browse.select" | "browse.submit" | "browse.open" | "browse.creator"
         | "tracking.status" | "tracking.refresh" | "tracking.check" | "tracking.cancel"
@@ -435,6 +436,7 @@ fn main() {
     let initial = (url.is_some() || destination.is_some()).then(|| json!({"url": url, "destination": destination}));
     tauri::Builder::default()
         .manage(Core::default())
+        .manage(completion::Completion::default())
         .manage(StartupDraft(Mutex::new(initial)))
         .setup(move |app| {
             app.manage(migration::Profiles::new(app.path().app_local_data_dir()?, profile));
@@ -445,11 +447,15 @@ fn main() {
             resolve_close, take_startup_draft,
             migration::migration_status, migration::migration_prepare, migration::migration_select,
             update_install::desktop_update_supported, update_install::desktop_update_install,
+            completion::show_completion, completion::completion_content, completion::present_completion,
+            completion::act_on_completion,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                request_close(window.app_handle().clone());
+                if window.label() == "main" {
+                    api.prevent_close();
+                    request_close(window.app_handle().clone());
+                }
             }
         })
         .run(tauri::generate_context!())

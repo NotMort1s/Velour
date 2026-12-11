@@ -75,6 +75,14 @@ class Workbench:
             return self.add(params)
         if method == 'tasks.export':
             return self.export_queue(params)
+        if method == 'tasks.save':
+            self.service.submit('save').result()
+            return {'saved': True}
+        if method == 'tasks.open-destination':
+            directory = Path(self.destination)
+            directory.mkdir(parents=True, exist_ok=True)
+            os.startfile(directory)
+            return {'opened': True}
         if method == 'tasks.read-link-files':
             return self.read_link_files(params)
         if method == 'tasks.local-subtitles':

@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Compass, Download, Ellipsis, Info, ListFilter, Plus, Radio, Settings2, X } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { CompletionToast, DesktopCompletionToast, type Completion } from "./completion";
 import { Discovery } from "./discovery";
 import { Tracking } from "./tracking";
 import { SettingsPanel, type Theme } from "./settings";
@@ -23,7 +24,6 @@ type Row = {
   canCancel: boolean; hasVideo: boolean; readOnly?: boolean;
 };
 type Snapshot = { rows: Row[]; cursor: string | null; paused: boolean };
-type Completion = { ids: string[]; style: string };
 type Update = { cursor: string; paused: boolean; notices: string[]; completion?: Completion; clipboardAdded?: number } & (
   { rows: Row[] } | { base: string; changes: Row[]; order?: string[] }
 );
@@ -38,6 +38,7 @@ type CloseFailure = { message: string; saved: boolean; waiting: boolean };
 type Products = { status: "available" | "unavailable" | "unrecorded" | "missing_folder"; subtitles: string[] };
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
+const canRemoveRecord = (row: Row) => !row.canCancel && !row.queued;
 const actionNames: Record<string, string> = { start: "开始", pause: "暂停", resume: "继续", retry: "重试" };
 const productLabels: Record<Products["status"], string> = {
   available: "找到与记录匹配的视频文件。",
@@ -52,7 +53,7 @@ const taskOptions = [
   { id: "subtitles", label: "继续处理字幕", available: (row: Row) => row.hasVideo && !row.readOnly
     && ["failed", "cancelled", "interrupted", "paused"].includes(row.subtitle) },
   { id: "cancel", label: "取消任务", available: (row: Row) => row.canCancel },
-  { id: "remove", label: "移除记录", available: (row: Row) => !row.canCancel && !row.queued },
+  { id: "remove", label: "移除记录", available: canRemoveRecord },
 ] as const;
 const actionReasons: Record<string, string> = {
   state_changed: "任务状态已变化。", read_only: "迁移副本中的旧版成品为只读。",
@@ -125,6 +126,7 @@ function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [completion, setCompletion] = useState<Completion>();
+  const completionRequest = useRef(Promise.resolve());
   const [completionFilter, setCompletionFilter] = useState<Set<string>>();
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<TaskGroup>(() => {
@@ -201,6 +203,16 @@ function App() {
   }, [groupViews, group, query, subscriptionOnly, completionFilter]);
   const visibleIds = useMemo(() => new Set(rows.map(row => row.id)), [rows]);
   const chosen = useMemo(() => rows.filter(row => selected.has(row.id)), [rows, selected]);
+  const removable = chosen.filter(canRemoveRecord);
+  const queueActions = useMemo(() => {
+    const start: string[] = [];
+    const resume: string[] = [];
+    for (const row of snapshot.rows) {
+      if (row.action === "start") start.push(row.id);
+      if (row.action === "resume") resume.push(row.id);
+    }
+    return { start, resume };
+  }, [snapshot.rows]);
   const inspector = snapshot.rows.find(row => row.id === detail);
   const inspectedID = inspector?.id;
   const inspection = products?.id === inspectedID ? products?.value : undefined;
@@ -306,6 +318,13 @@ function App() {
     preference.addEventListener("change", apply);
     return () => preference.removeEventListener("change", apply);
   }, [theme]);
+  useEffect(() => {
+    const content = !closing && completion?.ids.length
+      ? { ...completion, language, theme: document.documentElement.dataset.theme ?? "dark" }
+      : null;
+    completionRequest.current = completionRequest.current.then(() =>
+      invoke<void>("show_completion", { content }).catch(() => {}));
+  }, [completion, closing, language, theme]);
 
   function addOrigin(): AddOrigin {
     const focus = document.activeElement;
@@ -343,6 +362,26 @@ function App() {
     setPage(target);
     if (add) openAdd();
   }
+
+  function openCompletedTasks(ids: string[]) {
+    setGroup("history");
+    setQuery("");
+    setSubscriptionOnly(false);
+    setCompletionFilter(new Set(ids));
+    navigate("downloads");
+    virtual.scrollToOffset(0);
+  }
+
+  const handleCompletionAction = useEffectEvent(({ openTasks, ids }: { openTasks: boolean; ids: string[] }) => {
+    if (closing) return;
+    if (openTasks) openCompletedTasks(ids);
+    setCompletion(current => {
+      if (!current?.ids.length) return current;
+      const remaining = current.ids.filter(id => !ids.includes(id));
+      if (remaining.length === current.ids.length) return current;
+      return remaining.length ? { ...current, ids: remaining } : undefined;
+    });
+  });
 
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
     const target = event.target;
@@ -422,6 +461,9 @@ function App() {
     void listen("uav-update-close-failed", () => {
       setClosing(false);
     }).then(keep).catch(() => {});
+    void listen<{ openTasks: boolean; ids: string[] }>("uav-completion-action", event => {
+      handleCompletionAction(event.payload);
+    }).then(keep).catch(() => {});
     return () => {
       disposed = true;
       listeners.forEach(cleanup => cleanup());
@@ -493,6 +535,8 @@ function App() {
           setNotice(t("已请求取消 {n} 项任务。", { n: succeeded.size }));
         }
       } else if (action === "remove") {
+        const removed = new Set(ids);
+        setSelected(previous => new Set([...previous].filter(id => !removed.has(id))));
         setUndoable(!!result.undoable);
         setDetail(previous => ids.includes(previous) ? "" : previous);
         setNotice(t("已移除 {n} 条任务记录。", { n: result.count ?? 0 }));
@@ -505,6 +549,13 @@ function App() {
   function confirmTaskAction(action: "remove" | "cancel", ids: string[]) {
     setTaskDecision({ action, ids });
     taskDialog.current?.showModal();
+  }
+
+  function saveQueue() {
+    void mutate(async () => {
+      await request("tasks.save");
+      setNotice(t("下载队列已保存。"));
+    });
   }
 
   function taskProduct(action: string, row: Row) {
@@ -670,7 +721,11 @@ function App() {
     </dialog>
     <dialog className="discover-dialog" ref={taskDialog} aria-labelledby="task-decision">
       <h2 id="task-decision">{t(taskDecision?.action === "remove" ? "移除任务记录？" : "取消所选任务？")}</h2>
-      <p>{t(taskDecision?.action === "remove" ? "移除所选记录，保留已经下载的文件。" : "停止所选任务并清理尚未完成的下载缓存。")}</p>
+      <p>{t(taskDecision?.action === "remove"
+        ? "移除 {n} 条任务记录，保留已经下载的文件。"
+        : "停止 {n} 项任务并清理尚未完成的下载缓存。", { n: taskDecision?.ids.length ?? 0 })}</p>
+      {taskDecision?.action === "remove" && taskDecision.ids.length > 1 &&
+        <p>{t("批量移除无法撤销。")}</p>}
       <footer className="actions"><Button onClick={() => taskDialog.current?.close()}>{t("返回")}</Button>
         <Button onClick={() => {
           taskDialog.current?.close();
@@ -701,21 +756,11 @@ function App() {
     {page !== "downloads" && notice && !closing && <div className="notice workspace-notice" role="status">
       <Info size={16} /><span>{notice}</span><Button aria-label={t("关闭提示")} onClick={() => setNotice("")}><X size={16} /></Button>
     </div>}
-    {completion && !closing && <section className="completion-toast" data-style={completion.style}>
-      {completion.ids.length === 0 ? <strong>{t("预览完成通知")}</strong>
-        : completion.style !== "strip" && <strong>UAV Browser</strong>}
-      <span role="status">{t("已完成 {n} 项下载。", { n: completion.ids.length || 3 })}</span>
-      {completion.style === "tasks" && <Button disabled={!completion.ids.length} onClick={() => {
-        setGroup("history");
-        setQuery("");
-        setSubscriptionOnly(false);
-        setCompletionFilter(new Set(completion.ids));
+    {completion && !closing && <CompletionToast completion={completion} language={language}
+      onOpen={() => {
+        openCompletedTasks(completion.ids);
         setCompletion(undefined);
-        navigate("downloads");
-        virtual.scrollToOffset(0);
-      }}>{t("查看完成的任务")}</Button>}
-      <Button className="completion-dismiss" aria-label={t("关闭提示")} onClick={() => setCompletion(undefined)}><X size={16} /></Button>
-    </section>}
+      }} onDismiss={() => setCompletion(undefined)} />}
     <main className="main downloads-main" hidden={discovering || tracking || settings}>
       <header className="page-header">
         <div><h1>{t("下载")}</h1><p>{t("{n} 条任务").replace("{n}", String(snapshot.rows.length))}</p></div>
@@ -760,8 +805,24 @@ function App() {
             })}>{t(item.name)} <span className="task-group-count">{groupViews[item.id].length}</span></Button>)}</div>
           <Button aria-pressed={subscriptionOnly} className="task-source-filter"
             onClick={() => changeScope(() => setSubscriptionOnly(!subscriptionOnly))}>{t("仅订阅下载")}</Button>
-          <Button disabled={!hello || busy || !snapshot.rows.length} onClick={exportQueue}>{t("导出任务记录")}</Button>
-          <Button disabled={!hello || busy} onClick={subtitleLocalFiles}>{t("为本地视频生成字幕")}</Button>
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger asChild disabled={!hello || busy}>
+              <Button>{t("任务管理")}</Button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end" sideOffset={5} collisionPadding={10}>
+              <DropdownMenu.Item disabled={!queueActions.start.length} onSelect={() => act("start", queueActions.start)}>
+                {t(snapshot.paused ? "将全部待下载任务加入队列" : "开始全部待下载任务")}</DropdownMenu.Item>
+              <DropdownMenu.Item disabled={!queueActions.resume.length} onSelect={() => act("resume", queueActions.resume)}>
+                {t(snapshot.paused ? "将全部已暂停任务重新加入队列" : "继续全部已暂停任务")}</DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={() => void mutate(async () => { await request("tasks.open-destination"); })}>
+                {t("打开默认下载目录")}</DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={saveQueue}>{t("立即保存队列")}</DropdownMenu.Item>
+              <DropdownMenu.Item disabled={!snapshot.rows.length}
+                onSelect={() => requestAnimationFrame(exportQueue)}>{t("导出任务记录")}</DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={() => requestAnimationFrame(subtitleLocalFiles)}>
+                {t("为本地视频生成字幕")}</DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
           {(snapshot.paused || snapshot.rows.length > 0) && <Button className="queue-action" disabled={busy || !hello}
             title={t(snapshot.paused ? "恢复调度后，已暂停的任务仍需手动继续。" : "暂停所有运行中和已入队的任务，并停止调度新任务。")}
             onClick={() => act(snapshot.paused ? "resume_dispatch" : "pause_all", [])}>
@@ -781,6 +842,9 @@ function App() {
             {t("{action} {n} 项", { action: t(actionNames[action]), n: chosen.filter(row => row.action === action).length })}</Button>)}
           {chosen.some(row => row.canCancel) && <Button disabled={busy || !hello}
             onClick={() => confirmTaskAction("cancel", chosen.filter(row => row.canCancel).map(row => row.id))}>{t("取消所选任务")}</Button>}
+          {removable.length > 0 && <Button disabled={busy || !hello}
+            onClick={() => confirmTaskAction("remove", removable.map(row => row.id))}>
+            {t("移除 {n} 条记录", { n: removable.length })}</Button>}
           <Button onClick={() => setSelected(new Set())}>{t("清除选择")}</Button></div>}
         <div className="list-header row-grid">
           <input type="checkbox" aria-keyshortcuts="Control+A" aria-label={t("选择当前筛选的全部任务")} checked={allChecked} disabled={!rows.length}
@@ -917,4 +981,6 @@ function App() {
   </div>;
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  location.hash === "#completion" ? <DesktopCompletionToast /> : <App />,
+);

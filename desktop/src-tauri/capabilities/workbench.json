@@ -1,6 +1,6 @@
 {
   "identifier": "workbench",
-  "description": "Allow the Browser window to receive native close requests",
-  "windows": ["main"],
+  "description": "Allow Browser windows to receive native lifecycle and completion events",
+  "windows": ["main", "completion"],
   "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

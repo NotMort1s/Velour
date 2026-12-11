@@ -262,7 +262,7 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
               <label className="settings-field">{t("预览数据目录")}<code>{profilePath}</code></label>
             </>}
             {group === "notifications" && <>
-              {toggle("notify_on_complete", "下载完成时在应用内提示")}
+              {toggle("notify_on_complete", "下载完成时通知")}
               {value("notify_on_complete") === true && <>
                 {selectField("completion_notification_style", "完成通知样式", [["strip", "简洁提示"], ["card", "通知卡片"], ["tasks", "带任务入口的卡片"]])}
                 <div className="actions"><Button type="button" disabled={disabled}
