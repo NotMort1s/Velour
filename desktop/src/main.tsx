@@ -31,7 +31,8 @@ type Update = { cursor: string; paused: boolean; notices: string[]; completion?:
 type Hello = { protocol: number; profile: string; destination: string; theme?: Theme; lang?: Language };
 type ActionResult = { id: string; accepted: boolean; error?: string; reason?: string };
 type ActionReceipt = { id: string; title: string; status: "已受理" | "已跳过" | "失败"; detail?: string };
-type AddResult = { input: string; status: string };
+type AddResult = { input: string; status: string; jobId: string };
+type LinkReview = { urls: string[]; pending: Array<{ id: string; title: string }> };
 type TaskGroup = "pending" | "history" | "all";
 type AddOrigin = { page: string; element: HTMLElement | null };
 type StartupDraft = { url: string | null; destination: string | null };
@@ -97,6 +98,7 @@ const detailMaxWidth = 420;
 const detailDefaultWidth = 300;
 const detailWidthKey = "uav-preview-detail-width";
 const clampDetailWidth = (width: number) => Math.min(detailMaxWidth, Math.max(detailMinWidth, width));
+const linkInputs = (text: string) => [...new Set(text.split(/\s+/).filter(Boolean))];
 const addStatus: Record<string, string> = {
   saved_new: "已添加", started_new: "已提交下载", started_existing: "已有任务已提交下载",
   listing_submitted: "已提交列表导入", listing_needs_start: "列表链接需要开始下载才能导入",
@@ -156,6 +158,8 @@ function App() {
   const [draftDestination, setDraftDestination] = useState<string>();
   const [addResult, setAddResult] = useState<AddResult[]>([]);
   const [submittingLinks, setSubmittingLinks] = useState("");
+  const [linkReview, setLinkReview] = useState<LinkReview>();
+  const [includePending, setIncludePending] = useState(false);
   const [mutating, setMutating] = useState(false);
   const [closing, setClosing] = useState(false);
   const [closeFailure, setCloseFailure] = useState<CloseFailure | null>(null);
@@ -185,6 +189,7 @@ function App() {
   const receiptDialog = useRef<HTMLDialogElement>(null);
   const discardDialog = useRef<HTMLDialogElement>(null);
   const taskDialog = useRef<HTMLDialogElement>(null);
+  const linkReviewDialog = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
   const detailTrigger = useRef<HTMLElement | null>(null);
@@ -518,42 +523,44 @@ function App() {
     }
   }
 
-  function act(action: string, ids: string[]) {
-    void mutate(async () => {
-      setReceipt(undefined);
-      const result = await request<ActionResult[] | { accepted?: boolean; count?: number; undoable?: boolean }>(
-        "tasks.action", { action, ids, ...(action === "cancel" && { details: true }) });
-      if (Array.isArray(result)) {
-        const succeeded = new Set(result.filter(item => item.accepted).map(item => item.id));
-        setSelected(previous => new Set([...previous].filter(id => !succeeded.has(id))));
-        const titles = new Map(snapshot.rows.map(row => [row.id, row.title]));
-        const items = result.map((item): ActionReceipt => {
-          const reason = item.reason ? actionReasons[item.reason] : undefined;
-          return { id: item.id, title: titles.get(item.id) ?? item.id,
-            status: item.accepted ? "已受理" : reason || !item.error ? "已跳过" : "失败",
-            detail: reason ? t(reason) : item.error ?? (item.accepted ? undefined : t(actionReasons.declined)) };
-        });
-        if (ids.length > 1) {
-          const skipped = items.filter(item => item.status === "已跳过").length;
-          setReceiptPage(0);
-          setReceipt({ items, summary: t("已受理 {accepted} 项，跳过 {skipped} 项，失败 {failed} 项。", {
-            accepted: succeeded.size, skipped, failed: items.length - succeeded.size - skipped,
-          }) });
-        } else if (items[0]?.detail) {
-          setNotice(`${items[0].title} · ${items[0].detail}`);
-        } else if (action === "cancel" && succeeded.size) {
-          setNotice(t("已请求取消 {n} 项任务。", { n: succeeded.size }));
-        }
-      } else if (action === "remove") {
-        const removed = new Set(ids);
-        setSelected(previous => new Set([...previous].filter(id => !removed.has(id))));
-        setUndoable(!!result.undoable);
-        setDetail(previous => ids.includes(previous) ? "" : previous);
-        setNotice(t("已移除 {n} 条任务记录。", { n: result.count ?? 0 }));
-      } else if (action === "cancel") {
-        setNotice(t("已请求取消 {n} 项任务。", { n: result.count ?? 0 }));
+  async function applyTaskAction(action: string, ids: string[], showReceipt = ids.length > 1) {
+    setReceipt(undefined);
+    const result = await request<ActionResult[] | { accepted?: boolean; count?: number; undoable?: boolean }>(
+      "tasks.action", { action, ids, ...(action === "cancel" && { details: true }) });
+    if (Array.isArray(result)) {
+      const succeeded = new Set(result.filter(item => item.accepted).map(item => item.id));
+      setSelected(previous => new Set([...previous].filter(id => !succeeded.has(id))));
+      const titles = new Map(snapshot.rows.map(row => [row.id, row.title]));
+      const items = result.map((item): ActionReceipt => {
+        const reason = item.reason ? actionReasons[item.reason] : undefined;
+        return { id: item.id, title: titles.get(item.id) ?? item.id,
+          status: item.accepted ? "已受理" : reason || !item.error ? "已跳过" : "失败",
+          detail: reason ? t(reason) : item.error ?? (item.accepted ? undefined : t(actionReasons.declined)) };
+      });
+      if (showReceipt) {
+        const skipped = items.filter(item => item.status === "已跳过").length;
+        setReceiptPage(0);
+        setReceipt({ items, summary: t("已受理 {accepted} 项，跳过 {skipped} 项，失败 {failed} 项。", {
+          accepted: succeeded.size, skipped, failed: items.length - succeeded.size - skipped,
+        }) });
+      } else if (items[0]?.detail) {
+        setNotice(`${items[0].title} · ${items[0].detail}`);
+      } else if (action === "cancel" && succeeded.size) {
+        setNotice(t("已请求取消 {n} 项任务。", { n: succeeded.size }));
       }
-    });
+    } else if (action === "remove") {
+      const removed = new Set(ids);
+      setSelected(previous => new Set([...previous].filter(id => !removed.has(id))));
+      setUndoable(!!result.undoable);
+      setDetail(previous => ids.includes(previous) ? "" : previous);
+      setNotice(t("已移除 {n} 条任务记录。", { n: result.count ?? 0 }));
+    } else if (action === "cancel") {
+      setNotice(t("已请求取消 {n} 项任务。", { n: result.count ?? 0 }));
+    }
+  }
+
+  function act(action: string, ids: string[]) {
+    void mutate(() => applyTaskAction(action, ids));
   }
 
   function confirmTaskAction(action: "remove" | "cancel", ids: string[]) {
@@ -594,10 +601,21 @@ function App() {
     setCopiedDiagnostic({ id: row.id, code: row.errorCode, message });
   }
 
-  function add(start: boolean) {
+  function reviewLinks() {
+    setLinkReview({
+      urls: linkInputs(draft),
+      pending: currentSnapshot.current.rows.filter(row => row.action === "start" && !row.readOnly)
+        .map(row => ({ id: row.id, title: row.title })),
+    });
+    setIncludePending(false);
+    linkReviewDialog.current?.showModal();
+  }
+
+  function add(start: boolean, review?: LinkReview, existingIds: string[] = []) {
     void mutate(async () => {
-      const urls = [...new Set(draft.split(/\s+/).filter(Boolean))];
+      const urls = review?.urls ?? linkInputs(draft);
       const accepted = new Set<string>();
+      const startedIds = new Set<string>();
       const receipts: AddResult[] = [];
       setAddResult([]);
       try {
@@ -607,7 +625,10 @@ function App() {
             destination: draftDestination?.trim() || undefined, options: batchPayload(linkOptions),
             allowUnknown: allowUnknownLink });
           for (const item of result) {
-            if (addedStatuses.has(item.status)) accepted.add(item.input);
+            if (addedStatuses.has(item.status)) {
+              accepted.add(item.input);
+              if (item.jobId) startedIds.add(item.jobId);
+            }
             receipts.push(item);
           }
         }
@@ -622,8 +643,11 @@ function App() {
         setDraftDestination(undefined);
         setLinkOptions({});
         setAdding(false);
+        requestAnimationFrame(() => addTrigger.current?.focus());
         setNotice(t("已添加 {n} 条任务。", { n: accepted.size }));
       }
+      const pendingIds = existingIds.filter(id => !startedIds.has(id));
+      if (pendingIds.length) await applyTaskAction("start", pendingIds, true);
     });
   }
 
@@ -635,7 +659,7 @@ function App() {
         setNotice(t("所选文件中没有可用的作品链接。"));
         return;
       }
-      setDraft(previous => [...new Set([...previous.split(/\s+/).filter(Boolean), ...result.urls])].join("\n"));
+      setDraft(previous => [...new Set([...linkInputs(previous), ...result.urls])].join("\n"));
       setAddResult([]);
       setAllowUnknownLink(false);
       setNotice(t("已从文件读取 {n} 条链接，请核对后提交。", { n: result.urls.length }));
@@ -733,6 +757,31 @@ function App() {
         }}>{t("放弃修改并离开")}</Button>
       </footer>
     </dialog>
+    <dialog className="discover-dialog link-review" ref={linkReviewDialog} aria-labelledby="link-review-title"
+      onClose={() => setLinkReview(undefined)}>
+      {linkReview && <>
+        <h2 id="link-review-title">{t("审核链接下载")}</h2>
+        <label className="settings-field">{t("本批输入 · {n} 项", { n: linkReview.urls.length })}
+          <TextArea readOnly rows={4} value={linkReview.urls.join("\n")} />
+        </label>
+        <p>{t("新任务保存到 {folder}", { folder: draftDestination?.trim() || defaultDestination })}</p>
+        {linkReview.pending.length > 0 && <div>
+          <label><input type="checkbox" checked={includePending} onChange={event => setIncludePending(event.target.checked)} />{" "}
+            {t("同时提交 {n} 项已有待下载任务", { n: linkReview.pending.length })}</label>
+          {includePending && <label className="settings-field">{t("额外纳入的任务沿用各自的设置和目录")}
+            <TextArea readOnly rows={4} value={linkReview.pending.map(task => task.title).join("\n")} />
+          </label>}
+        </div>}
+        {snapshot.paused && <p>{t("队列调度已暂停。新任务会等待。恢复调度后，已暂停的任务仍需手动继续。")}</p>}
+        <footer className="actions">
+          <Button onClick={() => linkReviewDialog.current?.close()}>{t("返回")}</Button>
+          <Button className="primary" disabled={busy || !hello} onClick={() => {
+            linkReviewDialog.current?.close();
+            add(true, linkReview, includePending ? linkReview.pending.map(task => task.id) : []);
+          }}>{t(snapshot.paused ? "加入队列等待恢复" : "开始下载")}</Button>
+        </footer>
+      </>}
+    </dialog>
     <dialog className="discover-dialog" ref={taskDialog} aria-labelledby="task-decision">
       <h2 id="task-decision">{t(taskDecision?.action === "remove" ? "移除任务记录？" : "取消所选任务？")}</h2>
       <p>{t(taskDecision?.action === "remove"
@@ -815,8 +864,8 @@ function App() {
               onChange={event => setAllowUnknownLink(event.target.checked)} /> {t("确认本批中创作者待确认的作品")}
           </label>}
           <div className="actions"><Button disabled={!draft.trim() || busy} onClick={() => add(false)}>{t("存入待下载")}</Button>
-            <Button className="primary" disabled={!draft.trim() || busy} onClick={() => add(true)}>
-              {t(snapshot.paused ? "加入队列等待恢复" : "开始下载")}</Button>
+            <Button className="primary" disabled={!draft.trim() || busy} onClick={reviewLinks}>
+              {t("审核并下载")}</Button>
             <Button onClick={closeAdd}>{t("关闭")}</Button></div>
         </section>}
         <div className="toolbar">

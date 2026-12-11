@@ -318,6 +318,8 @@ h2 { margin: 0; font-weight: 600; }
 .task-receipt-list li > span { flex-shrink: 0; }
 .discover-dialog small { display: block; color: var(--muted); }
 .discover-dialog p { margin: 12px 0; }
+.link-review textarea { width: 100%; resize: vertical; overflow-wrap: anywhere; }
+.link-review h2, .link-review label + label { margin-bottom: 8px; }
 .discover-dialog footer { margin-top: 12px; justify-content: flex-end; }
 @media (max-width: 720px) {
   .discover-grid, .discover-tools, .discover-filters, .discover-actions, .discover-pagination { padding-inline: 12px; }
