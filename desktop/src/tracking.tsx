@@ -50,10 +50,11 @@ const checkboxes: [keyof Settings, string][] = [
 const keyFor = (work: Work) => `${work.author_id}|${work.url}`;
 const canReview = (row: Candidate) => !!(row.artist && row.artist_source);
 
-export function Tracking({ language, active, connected, error, reconnect, refreshTasks, onPending, queueRows }:
+export function Tracking({ language, active, connected, error, reconnect, refreshTasks, onPending, queueRows,
+  creatorTarget, onCreatorTargetUsed }:
   { language: Language; active: boolean; connected: boolean; error: string; reconnect: () => Promise<void>;
     refreshTasks: () => Promise<void>; onPending: (count: number) => void;
-    queueRows: { url: string; workKey: string }[] }) {
+    queueRows: { url: string; workKey: string }[]; creatorTarget?: string; onCreatorTargetUsed: () => void }) {
   const t = translator(language, trackingLabels);
   const reasonText = (code: string) => t(reasons[code.split(":")[0]] || "暂未处理");
   const [view, setView] = useState<View>();
@@ -66,6 +67,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   const [directory, setDirectory] = useState("");
   const directoryEdited = useRef(false);
   const [link, setLink] = useState("");
+  const authorLinkInput = useRef<HTMLInputElement>(null);
   const [recursive, setRecursive] = useState(false);
   const [resolve, setResolve] = useState<Candidate>();
   const [matchLink, setMatchLink] = useState("");
@@ -121,6 +123,13 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   useEffect(() => {
     if (active && connected) void request("refresh").catch(problem => setMessage(String(problem)));
   }, [active, connected]);
+  useEffect(() => {
+    if (!active || !creatorTarget) return;
+    setTab("review");
+    setLink(creatorTarget);
+    onCreatorTargetUsed();
+    requestAnimationFrame(() => authorLinkInput.current?.focus());
+  }, [active, creatorTarget, onCreatorTargetUsed]);
   const handed = JSON.stringify(view?.receipt.job_urls ?? null);
   useEffect(() => {
     if (!view?.receipt.job_urls) return;
@@ -299,7 +308,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
         <form className="tracking-tools" onSubmit={event => {
           event.preventDefault(); setCandidates(new Set()); void command("identify", { url: link });
         }}>
-          <input aria-label={t("Hanime1 作品链接")} placeholder={t("输入 Hanime1 作品链接")} value={link} onChange={event => setLink(event.target.value)} />
+          <input ref={authorLinkInput} aria-label={t("Hanime1 作品链接")} placeholder={t("输入 Hanime1 作品链接")} value={link} onChange={event => setLink(event.target.value)} />
           <Button type="submit" disabled={locked || !link.trim()}>{t("识别链接作者")}</Button>
         </form>
         <section className="tracking-review">

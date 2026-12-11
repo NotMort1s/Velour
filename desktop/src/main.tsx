@@ -2,7 +2,7 @@ import { Button, DropdownMenu, SearchInput, TextArea } from "@spacedrive/primiti
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Compass, Download, Ellipsis, Info, ListFilter, Plus, Radio, Settings2, X } from "lucide-react";
+import { CircleHelp, Compass, Download, Ellipsis, Info, ListFilter, MessageSquare, Plus, Radio, Settings2, X } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BatchOptionsPanel, batchPayload, type BatchOptions } from "./batch-options";
@@ -10,6 +10,8 @@ import { CompletionToast, DesktopCompletionToast, type Completion } from "./comp
 import { Discovery } from "./discovery";
 import { Tracking } from "./tracking";
 import { SettingsPanel, type Theme } from "./settings";
+import { ShortcutsDialog } from "./shortcuts";
+import { TaskMessagesDialog, useTaskMessages } from "./task-messages";
 import { formatTaskTime, languageOf, translator, type Language } from "./locale";
 import "./workbench.css";
 
@@ -21,7 +23,7 @@ type Row = {
   complete: boolean; video: string; subtitle: string;
   resume: string; scheduledAt: number; retryAt: number;
   workKey: string; local: boolean; queued: boolean;
-  source: string; creator: string;
+  source: string; creator: string; creatorLink?: string;
   canCancel: boolean; hasVideo: boolean; readOnly?: boolean;
 };
 type Snapshot = { rows: Row[]; cursor: string | null; paused: boolean };
@@ -54,6 +56,7 @@ const taskOptions = [
   { id: "watch", label: "打开视频", available: (row: Row) => row.hasVideo },
   { id: "subtitles", label: "继续处理字幕", available: (row: Row) => row.hasVideo && !row.readOnly
     && ["failed", "cancelled", "interrupted", "paused"].includes(row.subtitle) },
+  { id: "creator", label: "在追踪中识别创作者", available: (row: Row) => Boolean(row.creatorLink) },
   { id: "cancel", label: "取消任务", available: (row: Row) => row.canCancel },
   { id: "remove", label: "移除记录", available: canRemoveRecord },
 ] as const;
@@ -134,7 +137,8 @@ function App() {
   const currentSnapshot = useRef(snapshot);
   const refreshQueue = useRef<Promise<void>>(Promise.resolve());
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const { dialog: messagesDialog, history: taskMessages, message: notice, show: setNotice, clear: clearTaskMessages } = useTaskMessages();
+  const shortcutsDialog = useRef<HTMLDialogElement>(null);
   const [completion, setCompletion] = useState<Completion>();
   const [linkOptions, setLinkOptions] = useState<BatchOptions>({});
   const [allowUnknownLink, setAllowUnknownLink] = useState(false);
@@ -174,6 +178,7 @@ function App() {
   const discovering = page === "discovery";
   const tracking = page === "tracking";
   const [pendingWorks, setPendingWorks] = useState(0);
+  const [creatorTarget, setCreatorTarget] = useState<string>();
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem("uav-preview-theme");
     return saved === "light" || saved === "system" ? saved : "dark";
@@ -402,6 +407,11 @@ function App() {
     const target = event.target;
     if (event.defaultPrevented || event.isComposing || event.repeat || !(target instanceof HTMLElement)
         || document.querySelector("dialog[open]")) return;
+    if (event.key === "F1" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !closing) {
+      event.preventDefault();
+      shortcutsDialog.current?.showModal();
+      return;
+    }
     if (event.key === "Escape" && adding && target.closest(".composer")) {
       event.preventDefault();
       closeAdd();
@@ -582,6 +592,11 @@ function App() {
   }
 
   function taskOption(action: typeof taskOptions[number]["id"], row: Row, fromMenu = false) {
+    if (action === "creator") {
+      setCreatorTarget(row.creatorLink);
+      navigate("tracking");
+      return;
+    }
     if (action === "cancel" || action === "remove") {
       if (fromMenu) requestAnimationFrame(() => confirmTaskAction(action, [row.id]));
       else confirmTaskAction(action, [row.id]);
@@ -729,12 +744,25 @@ function App() {
           {newRelease && <small id="release-nav-notice" className="tracking-nav-count" aria-label={t("发现发布版本 {version}", { version: newRelease })} title={t("发现发布版本 {version}", { version: newRelease })}>{t("新")}</small>}
         </Button>
       </nav>
+      <div className="rail-utilities">
+        <Button className="nav-button" aria-label={t("任务消息")} title={t("任务消息")} aria-haspopup="dialog"
+          disabled={closing} onClick={() => messagesDialog.current?.showModal()}>
+          <MessageSquare size={17} /><span className="nav-label">{t("任务消息")}</span>
+        </Button>
+        <Button className="nav-button" aria-label={t("快捷键")} title={t("快捷键")} aria-haspopup="dialog"
+          aria-keyshortcuts="F1" disabled={closing} onClick={() => shortcutsDialog.current?.showModal()}>
+          <CircleHelp size={17} /><span className="nav-label">{t("快捷键")}</span>
+        </Button>
+      </div>
       <div className="service"><span className={hello ? "health ready" : "health"} />{t(hello ? "下载服务已连接" : "下载服务未连接")}</div>
     </aside>
+    <TaskMessagesDialog dialog={messagesDialog} messages={taskMessages} language={language} onClear={clearTaskMessages} />
+    <ShortcutsDialog dialog={shortcutsDialog} language={language} />
     <Discovery language={language} active={discovering} connected={!!hello && !closing} connectionError={error} reconnect={connect}
       rows={snapshot.rows} downloadChanged={refresh} paused={snapshot.paused} />
     <Tracking language={language} active={tracking} connected={!!hello && !closing} error={error} reconnect={connect}
-      refreshTasks={refresh} onPending={setPendingWorks} queueRows={snapshot.rows} />
+      refreshTasks={refresh} onPending={setPendingWorks} queueRows={snapshot.rows}
+      creatorTarget={creatorTarget} onCreatorTargetUsed={() => setCreatorTarget(undefined)} />
     <SettingsPanel active={settings} connected={!!hello && !closing} profilePath={hello?.profile}
       language={language} onLanguage={setLanguage}
       onDestination={setDefaultDestination}

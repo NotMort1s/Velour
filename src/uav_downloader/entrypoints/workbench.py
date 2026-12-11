@@ -183,6 +183,7 @@ class Workbench:
         from uav_downloader.apps.downloads import ACTIVE_STATES, QUEUED_STATES, SAVED_STATE, video_code
         from uav_downloader.core.subscriptions import work_key
         from uav_downloader.core.task_outcome import effective_outcome, is_completed_successfully, persistent_problem
+        from uav_downloader.sites.hanime1 import canonical_watch
 
         manager = self.service.manager
         notices = []
@@ -230,6 +231,10 @@ class Workbench:
                 'subtitle': outcome.subtitle, 'resume': item.resume_hint,
                 'scheduledAt': item.not_before, 'retryAt': item.next_retry_at,
             }
+            if outcome.video == 'succeeded' and not item.local:
+                creator_link = canonical_watch(item.url)
+                if creator_link:
+                    rows[job_id]['creatorLink'] = creator_link
         order = list(rows)
         order_changed = order != list(previous)
         changed = [row for job_id, row in rows.items() if row != previous.get(job_id)]

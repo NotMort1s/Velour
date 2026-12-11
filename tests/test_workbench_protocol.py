@@ -167,6 +167,29 @@ def test_workbench_batch_destination_and_queue_export(tmp_path, monkeypatch):
         assert app.execute('app.shutdown', {})['saved']
 
 
+def test_snapshot_supplies_creator_link_only_for_downloaded_hanime1_works(tmp_path, monkeypatch):
+    from uav_downloader.core.task_outcome import TaskOutcome
+
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    app = Workbench(tmp_path)
+    manager = app.service.manager
+    completed = 'https://hanime1.me/watch?v=102&ignored=1'
+    pending = 'https://hanime1.me/watch?v=103'
+    other_site = 'https://supjav.com/123.html'
+    try:
+        for url in (completed, other_site):
+            item = manager.add_item(url, state='已下載')
+            item.outcome = TaskOutcome('succeeded', 'failed', 'subtitle')
+        manager.add_item(pending)
+        rows = {row['url']: row for row in app.snapshot()['rows']}
+        assert rows[completed]['creatorLink'] == 'https://hanime1.me/watch?v=102'
+        assert 'creatorLink' not in rows[pending]
+        assert 'creatorLink' not in rows[other_site]
+    finally:
+        assert app.execute('app.shutdown', {})['saved']
+
+
 def test_read_link_files_previews_unique_supported_urls_without_queuing(tmp_path, monkeypatch):
     monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
