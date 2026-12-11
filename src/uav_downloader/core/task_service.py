@@ -336,7 +336,8 @@ class TaskService:
                 except ValueError:
                     row['status'] = 'queue_capacity'
                     continue
-            args = (url if start else {'url': url}, dest, 'links', False, batch,
+            args = (url if start else {'url': url}, dest, 'links',
+                    bool(options and options.get('allow_unknown') is True), batch,
                     bool(options and options.get('apply_to_saved') is True))
             try:
                 result = self._execute('enqueue' if start else 'add_video', args, report_creator=False)

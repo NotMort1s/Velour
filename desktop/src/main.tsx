@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Compass, Download, Ellipsis, Info, ListFilter, Plus, Radio, Settings2, X } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { BatchOptionsPanel, batchPayload, type BatchOptions } from "./batch-options";
 import { CompletionToast, DesktopCompletionToast, type Completion } from "./completion";
 import { Discovery } from "./discovery";
 import { Tracking } from "./tracking";
@@ -30,7 +31,7 @@ type Update = { cursor: string; paused: boolean; notices: string[]; completion?:
 type Hello = { protocol: number; profile: string; destination: string; theme?: Theme; lang?: Language };
 type ActionResult = { id: string; accepted: boolean; error?: string; reason?: string };
 type ActionReceipt = { id: string; title: string; status: "已受理" | "已跳过" | "失败"; detail?: string };
-type AddResult = { url: string; status: string; error?: string };
+type AddResult = { input: string; status: string };
 type TaskGroup = "pending" | "history" | "all";
 type AddOrigin = { page: string; element: HTMLElement | null };
 type StartupDraft = { url: string | null; destination: string | null };
@@ -97,8 +98,15 @@ const detailDefaultWidth = 300;
 const detailWidthKey = "uav-preview-detail-width";
 const clampDetailWidth = (width: number) => Math.min(detailMaxWidth, Math.max(detailMinWidth, width));
 const addStatus: Record<string, string> = {
-  accepted: "已添加", duplicate: "已有任务", unsupported: "链接暂不支持", failed: "添加失败",
+  saved_new: "已添加", started_new: "已提交下载", started_existing: "已有任务已提交下载",
+  listing_submitted: "已提交列表导入", listing_needs_start: "列表链接需要开始下载才能导入",
+  existing: "已有任务", duplicate_input: "本次提交中重复", already_running: "任务正在下载",
+  already_submitted: "任务已在下载队列", already_paused: "任务已暂停",
+  blacklist: "已按黑名单拦截", confirm_creator: "需要确认创作者",
+  unknown_creator: "创作者待确认", creator_check_unavailable: "创作者检查失败，请稍后重试",
+  queue_capacity: "下载队列已满", unsupported: "链接暂不支持",
 };
+const addedStatuses = new Set(["saved_new", "started_new", "started_existing", "listing_submitted"]);
 
 function applyUpdate(current: Snapshot, value: Update): Snapshot | null {
   if ("rows" in value) return { rows: value.rows, cursor: value.cursor, paused: value.paused };
@@ -126,6 +134,8 @@ function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [completion, setCompletion] = useState<Completion>();
+  const [linkOptions, setLinkOptions] = useState<BatchOptions>({});
+  const [allowUnknownLink, setAllowUnknownLink] = useState(false);
   const completionRequest = useRef(Promise.resolve());
   const [completionFilter, setCompletionFilter] = useState<Set<string>>();
   const [query, setQuery] = useState("");
@@ -593,21 +603,24 @@ function App() {
       try {
         for (let index = 0; index < urls.length; index += 100) {
           setSubmittingLinks(t("正在提交第 {n} 批链接…", { n: index / 100 + 1 }));
-          const result = await request<AddResult[]>("tasks.add", { urls: urls.slice(index, index + 100), start,
-            destination: draftDestination?.trim() || undefined });
+          const result = await request<AddResult[]>("tasks.submit-draft", { urls: urls.slice(index, index + 100), start,
+            destination: draftDestination?.trim() || undefined, options: batchPayload(linkOptions),
+            allowUnknown: allowUnknownLink });
           for (const item of result) {
-            if (item.status === "accepted") accepted.add(item.url);
+            if (addedStatuses.has(item.status)) accepted.add(item.input);
             receipts.push(item);
           }
         }
       } finally {
         setSubmittingLinks("");
         setAddResult(receipts);
+        setAllowUnknownLink(false);
         setDraft(urls.filter(url => !accepted.has(url)).join("\n"));
       }
       if (accepted.size === urls.length) {
         addReturn.current = null;
         setDraftDestination(undefined);
+        setLinkOptions({});
         setAdding(false);
         setNotice(t("已添加 {n} 条任务。", { n: accepted.size }));
       }
@@ -624,6 +637,7 @@ function App() {
       }
       setDraft(previous => [...new Set([...previous.split(/\s+/).filter(Boolean), ...result.urls])].join("\n"));
       setAddResult([]);
+      setAllowUnknownLink(false);
       setNotice(t("已从文件读取 {n} 条链接，请核对后提交。", { n: result.urls.length }));
     });
   }
@@ -694,7 +708,7 @@ function App() {
       <div className="service"><span className={hello ? "health ready" : "health"} />{t(hello ? "下载服务已连接" : "下载服务未连接")}</div>
     </aside>
     <Discovery language={language} active={discovering} connected={!!hello && !closing} connectionError={error} reconnect={connect}
-      rows={snapshot.rows} downloadChanged={refresh} />
+      rows={snapshot.rows} downloadChanged={refresh} paused={snapshot.paused} />
     <Tracking language={language} active={tracking} connected={!!hello && !closing} error={error} reconnect={connect}
       refreshTasks={refresh} onPending={setPendingWorks} queueRows={snapshot.rows} />
     <SettingsPanel active={settings} connected={!!hello && !closing} profilePath={hello?.profile}
@@ -777,7 +791,11 @@ function App() {
       <>
         {adding && <section className="composer" aria-label={t("添加链接")}>
           <label htmlFor="links">{t("作品链接")}</label>
-          <TextArea ref={linkInput} id="links" autoFocus rows={3} value={draft} readOnly={busy} onChange={event => setDraft(event.target.value)} placeholder={t("粘贴作品链接，每行一条")} />
+          <TextArea ref={linkInput} id="links" autoFocus rows={3} value={draft} readOnly={busy} onChange={event => {
+            setDraft(event.target.value);
+            setAddResult([]);
+            setAllowUnknownLink(false);
+          }} placeholder={t("粘贴作品链接，每行一条")} />
           <div className="actions">
             <Button disabled={!hello || busy} onClick={readLinkFiles}>{t("从文件读入链接")}</Button>
             <Button disabled={!hello || busy} onClick={selectDownloadFolder}>{t("选择本批下载目录")}</Button>
@@ -787,12 +805,18 @@ function App() {
             <input value={draftDestination ?? defaultDestination} placeholder={defaultDestination}
               disabled={busy} onChange={event => setDraftDestination(event.target.value)} />
           </label>
+          <BatchOptionsPanel language={language} value={linkOptions} onChange={setLinkOptions} disabled={busy} />
           {submittingLinks && <p role="status">{submittingLinks}</p>}
           {!!addResult.length && <ul role="status" className="results">{addResult.map(item =>
-            <li key={item.url} data-accepted={item.status === "accepted"}>{t(addStatus[item.status] ?? item.status)} · {item.url}
-              {item.error && <div>{item.error}</div>}</li>)}</ul>}
+            <li key={item.input} data-accepted={addedStatuses.has(item.status)}>
+              {t(addStatus[item.status] ?? "暂未提交")} · {item.input}</li>)}</ul>}
+          {addResult.some(item => item.status === "confirm_creator") && <label>
+            <input type="checkbox" disabled={busy} checked={allowUnknownLink}
+              onChange={event => setAllowUnknownLink(event.target.checked)} /> {t("确认本批中创作者待确认的作品")}
+          </label>}
           <div className="actions"><Button disabled={!draft.trim() || busy} onClick={() => add(false)}>{t("存入待下载")}</Button>
-            <Button className="primary" disabled={!draft.trim() || busy} onClick={() => add(true)}>{t("开始下载")}</Button>
+            <Button className="primary" disabled={!draft.trim() || busy} onClick={() => add(true)}>
+              {t(snapshot.paused ? "加入队列等待恢复" : "开始下载")}</Button>
             <Button onClick={closeAdd}>{t("关闭")}</Button></div>
         </section>}
         <div className="toolbar">

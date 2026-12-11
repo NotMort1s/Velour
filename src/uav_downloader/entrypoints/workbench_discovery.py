@@ -233,12 +233,16 @@ class Discovery:
         return {'count': len(self.selected)}
 
     def submit(self, params):
+        from uav_downloader.entrypoints.workbench_batch import batch_destination, batch_options
+
+        destination = batch_destination(params, self.destination)
+        options = batch_options(params)
         keys = params.get('keys')
         self.selection(keys)
         videos = [self.known[key] for key in self.selected]
         start = params.get('start') is True
-        result = self.service.submit('add_batch', videos, self.destination, start, {
-            'entry': 'browse_batch', 'allow_unknown': params.get('allowUnknown') is True,
+        result = self.service.submit('add_batch', videos, destination, start, {
+            **options, 'entry': 'browse_batch',
         }).result()
         duplicates, skipped = set(result['duplicate_urls']), result['skipped']
         records, retained = [], []

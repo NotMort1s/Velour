@@ -81,6 +81,18 @@ h2 { margin: 0; font-weight: 600; }
 .danger, .task-error { color: var(--warning); }
 .composer { display: grid; gap: 9px; max-height: 45vh; overflow: auto; }
 .composer textarea { width: 100%; min-height: 76px; }
+.batch-options > summary { cursor: pointer; padding-block: 5px; }
+.batch-options fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 6px 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.batch-options .batch-full { grid-column: 1 / -1; }
+.batch-options .batch-full > button { margin-top: 6px; }
 .results { margin: 0; padding-left: 20px; color: var(--warning); }
 .results [data-accepted="true"] { color: var(--success); }
 .row-grid { display: grid; grid-template-columns: 20px minmax(0, 1.65fr) minmax(76px, .85fr) minmax(86px, 1fr) 66px 100px; align-items: center; gap: 10px; padding: 0 26px; }

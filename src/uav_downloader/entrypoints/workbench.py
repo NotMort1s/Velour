@@ -73,6 +73,8 @@ class Workbench:
             return self.snapshot(params.get('cursor'), collect_clipboard=params.get('collectClipboard') is True)
         if method == 'tasks.add':
             return self.add(params)
+        if method == 'tasks.submit-draft':
+            return self.submit_draft(params)
         if method == 'tasks.export':
             return self.export_queue(params)
         if method == 'tasks.save':
@@ -293,7 +295,9 @@ class Workbench:
                         if not accepted:
                             raise ValueError('任务未接受。')
                     else:
-                        self.service.submit('add_video', {'url': url}, destination).result()
+                        accepted = self.service.submit('add_video', {'url': url}, destination).result()
+                        if accepted is False:
+                            raise ValueError('任务未接受。')
                     existing.add(key)
                     result.append({'url': original, 'status': 'accepted'})
                 except (OSError, ValueError) as error:
@@ -301,6 +305,22 @@ class Workbench:
         if any(item['status'] == 'accepted' for item in result):
             self.service.submit('save').result()
         return result
+
+    def submit_draft(self, params):
+        from uav_downloader.entrypoints.workbench_batch import batch_destination, batch_options
+
+        urls = params.get('urls')
+        if (not isinstance(urls, list) or not 1 <= len(urls) <= 100
+                or any(not isinstance(url, str) or not url or len(url) > 2048
+                       or any(char.isspace() for char in url) for url in urls)):
+            raise ValueError('每次可提交 1 至 100 条作品链接。')
+        destination = batch_destination(params, self.destination)
+        options = batch_options(params)
+        result = self.service.submit(
+            'submit_link_draft', '\n'.join(urls), destination, params.get('start') is True, options,
+        ).result()
+        self.service.submit('save').result()
+        return result['rows']
 
     def export_queue(self, params):
         value = params.get('path')
@@ -481,7 +501,7 @@ def serve(app, source, sink):
                 if method == 'hello':
                     initialized = True
                 response = {'id': identifier, 'result': result}
-                if method in {'tasks.add', 'tasks.action', 'browse.submit',
+                if method in {'tasks.add', 'tasks.submit-draft', 'tasks.action', 'browse.submit',
                               'tracking.submit', 'tracking.apply', 'tracking.author',
                               'tracking.clear', 'tracking.settings', 'tracking.assign'}:
                     replies[identifier] = (request, response)

@@ -189,6 +189,48 @@ def test_read_link_files_previews_unique_supported_urls_without_queuing(tmp_path
         assert app.execute('app.shutdown', {})['saved']
 
 
+def test_batch_overrides_are_shared_by_link_drafts_and_discovery(tmp_path, monkeypatch):
+    from uav_downloader.core import config
+
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    destination = tmp_path / 'batch downloads'
+    destination.mkdir()
+    app = Workbench(tmp_path)
+    first = 'https://supjav.com/123.html'
+    second = 'https://supjav.com/456.html'
+    defaults = config.get_resolution_pref(), config.get_subtitle_pref(), config.get_filename_template()
+    batch = {
+        'destination': str(destination),
+        'options': {'resolution': '720', 'subtitle_mode': 'en', 'filename_template': '{code}'},
+    }
+    try:
+        with pytest.raises(ValueError):
+            app.execute('tasks.submit-draft', {'urls': [first], 'options': {'entry': 'subscription'}})
+        with pytest.raises(ValueError):
+            app.execute('tasks.submit-draft', {'urls': [first], 'options': {'filename_template': '{title.__class__}'}})
+        assert not app.snapshot()['rows']
+
+        receipts = app.execute('tasks.submit-draft', {**batch, 'urls': [first, 'invalid']})
+        assert [row['status'] for row in receipts] == ['saved_new', 'unsupported']
+        assert Path(app.queue).is_file()
+        assert app.execute('tasks.submit-draft', {'urls': [first]})[0]['status'] == 'existing'
+
+        app.execute('browse.options', {})
+        app.discovery.known['selected'] = {'url': second, 'title': 'Selected work'}
+        assert app.execute('browse.submit', {**batch, 'keys': ['selected']}) == [
+            {'key': 'selected', 'status': 'accepted'},
+        ]
+        for url in (first, second):
+            item = app.service.manager.get_item(url)
+            assert (Path(item.dest), item.resolution, item.subtitle_mode, item.filename_template) == (
+                destination, '720', 'en', '{code}',
+            )
+        assert (config.get_resolution_pref(), config.get_subtitle_pref(), config.get_filename_template()) == defaults
+    finally:
+        assert app.execute('app.shutdown', {})['saved']
+
+
 def test_local_subtitles_use_the_existing_queue_and_video_directory(tmp_path, monkeypatch):
     monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))

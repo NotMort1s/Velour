@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ChevronLeft, ChevronRight, ExternalLink, Film, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { BatchOptionsPanel, batchPayload, type BatchOptions } from "./batch-options";
 import { discoveryLabels } from "./discovery-locale";
 import { translator, type Language } from "./locale";
 
@@ -53,9 +54,9 @@ function Cover({ video }: { video: Video }) {
     : <Film size={27} aria-hidden="true" />;
 }
 
-export function Discovery({ language, active, connected, connectionError, reconnect, rows, downloadChanged }:
+export function Discovery({ language, active, connected, connectionError, reconnect, rows, downloadChanged, paused }:
   { language: Language; active: boolean; connected: boolean; connectionError: string; reconnect: () => Promise<void>;
-    rows: QueueRow[]; downloadChanged: () => Promise<void> }) {
+    rows: QueueRow[]; downloadChanged: () => Promise<void>; paused: boolean }) {
   const t = translator(language, discoveryLabels);
   const [options, setOptions] = useState<Options>();
   const [scope, setScope] = useState<Scope>();
@@ -71,6 +72,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
   const picks = useRef(selected);
   const write = useRef(Promise.resolve());
   const [review, setReview] = useState(false);
+  const [batchOptions, setBatchOptions] = useState<BatchOptions>({});
+  const [batchDestination, setBatchDestination] = useState<string>();
   const [receipts, setReceipts] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -210,7 +213,10 @@ export function Discovery({ language, active, connected, connectionError, reconn
     setMessage("");
     try {
       await write.current;
-      const result = await request<Receipt[]>("submit", { keys: [...picks.current.keys()], start, allowUnknown });
+      const result = await request<Receipt[]>("submit", {
+        keys: [...picks.current.keys()], start, allowUnknown, options: batchPayload(batchOptions),
+        destination: batchDestination?.trim() || undefined,
+      });
       setReceipts(Object.fromEntries(result.map(row => [row.key, row.status])));
       const next = new Map(picks.current);
       for (const receipt of result) if (receipt.status === "accepted") next.delete(receipt.key);
@@ -220,7 +226,11 @@ export function Discovery({ language, active, connected, connectionError, reconn
       setMessage(next.size ? t("已提交 {n} 项，保留 {left} 项待处理。", { n: accepted, left: next.size })
         : t("已提交 {n} 项。", { n: accepted }));
       await downloadChanged();
-      if (!next.size) dialog.current?.close();
+      if (!next.size) {
+        setBatchOptions({});
+        setBatchDestination(undefined);
+        dialog.current?.close();
+      }
     } catch (error) {
       setMessage(String(error));
     } finally { setSubmitting(false); }
@@ -369,6 +379,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
     }} onClose={() => { setReview(false); setAllowUnknown(false); }}>
       <header><h2 id="review-title">{t("审核下载 · {n} 项", { n: selected.size })}</h2>
         <Button aria-label={t("关闭审核")} disabled={submitting} onClick={() => dialog.current?.close()}><X size={17} /></Button></header>
+      <BatchOptionsPanel language={language} value={batchOptions} onChange={setBatchOptions}
+        disabled={submitting} folder={{ value: batchDestination, onChange: setBatchDestination }} />
       <ul>{[...selected.values()].map(video => <li key={video.key}><div>{video.title}
         {receipts[video.key] && <small>{t(labels[receipts[video.key]] || "暂未提交")}</small>}</div>
         <Button disabled={submitting} aria-label={t("移除 {title}", { title: video.title })} onClick={() => toggle(video)}><X size={15} /></Button>
@@ -379,7 +391,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
       {review && message && <p role="status">{message}</p>}
       <footer className="actions">
         <Button disabled={!connected || submitting || !selected.size} onClick={() => void submit(false)}>{t("存入待下载")}</Button>
-        <Button className="primary" disabled={!connected || submitting || !selected.size} onClick={() => void submit(true)}>{t(submitting ? "提交中…" : "开始下载")}</Button>
+        <Button className="primary" disabled={!connected || submitting || !selected.size} onClick={() => void submit(true)}>
+          {t(submitting ? "提交中…" : paused ? "加入队列等待恢复" : "开始下载")}</Button>
       </footer>
     </dialog>
     <dialog className="discover-dialog creator-dialog" ref={decision} aria-labelledby="creator-title" onClose={() => setMenu(undefined)}>
