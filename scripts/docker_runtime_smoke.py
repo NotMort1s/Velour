@@ -152,8 +152,11 @@ def main():
             snapshot = json.loads(expect_status(request(base, '/api/queue', token), 200)[2])
             assert snapshot['halted'] and snapshot['jobs'][0]['id'] == identity
             assert snapshot['jobs'][0]['status'] == 'cancelled'
-            cleared = json.loads(expect_status(request(base, '/api/clear', token, {}), 200)[2])
-            assert not cleared['jobs'] and cleared['halted']
+            cleared = json.loads(expect_status(request(
+                base, '/api/clear', token, {'targets': [{'id': identity, 'status': 'cancelled'}]}), 200)[2])
+            assert cleared == {'removed': 1}
+            after_clear = json.loads(expect_status(request(base, '/api/queue', token), 200)[2])
+            assert not after_clear['jobs'] and after_clear['halted']
             checks.append('actual-web-process-restart-and-clear-finished')
         finally:
             stop_web(process, token)

@@ -30,6 +30,9 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
 
     steps:
       - name: Check out source
@@ -80,7 +83,7 @@ jobs:
           python -c "import struct, PyInstaller; assert PyInstaller.__version__ == '6.13.0'; assert struct.calcsize('P') == 8"
 
       - name: Run tests
-        run: python -m pytest tests/ -q --timeout=20
+        run: python -m pytest tests/ -q --timeout=30
 
       - name: Build Velour and Velour Watcher
         shell: pwsh

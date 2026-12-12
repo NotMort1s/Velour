@@ -125,7 +125,8 @@ def test_rendered_pornhub_filters_and_queue(tmp_path):
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run([sys.executable, str(root/'tools/manual/check_v330_features.py'),
         '--site', 'Pornhub', '--output', str(tmp_path/'pornhub.json')], cwd=root,
-        env=dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software', QT_SCALE_FACTOR='1'),
+        env=dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software', QT_SCALE_FACTOR='1',
+                 PYTHONUTF8='1', PYTHONIOENCODING='utf-8'),
         capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -205,7 +206,8 @@ def test_comprehensive_qt_smoke_uses_manual_retry(tmp_path):
     output = tmp_path/'smoke.json'
     result = subprocess.run([sys.executable, str(root/'tools/manual/check_qt_tasks.py'),
         '--output', str(output)], cwd=root,
-        env=dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software', QT_SCALE_FACTOR='1'),
+        env=dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software', QT_SCALE_FACTOR='1',
+                 PYTHONUTF8='1', PYTHONIOENCODING='utf-8'),
         capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(output.read_text(encoding='utf-8'))
@@ -595,7 +597,7 @@ def test_rotating_fmp4_download_is_complete_or_not_published(monkeypatch, tmp_pa
         capture_output=True, timeout=15)
     assert decoded.returncode == 0 and b'Audio:' in decoded.stderr
     raw = subprocess.run([locate_ffmpeg(), '-v', 'error', '-i', str(target), '-map', '0:v:0',
-        '-vsync', '0', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], capture_output=True, timeout=15)
+        '-fps_mode', 'passthrough', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], capture_output=True, timeout=15)
     frame_bytes = 160 * 90 * 3
     assert raw.returncode == 0 and len(raw.stdout) == len(order) * 60 * frame_bytes
     for index, color in enumerate(order):

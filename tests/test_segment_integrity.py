@@ -499,6 +499,7 @@ def test_real_hls_sample_recovers_and_remuxes_to_identical_decoded_frames(hls, t
 
 @pytest.mark.parametrize('boundary', ['staged', 'renamed', 'recorded'])
 def test_actual_process_exit_at_publication_boundary_can_resume(hls, tmp_path, boundary):
+    import os
     import subprocess
     import sys
     create, state = hls
@@ -542,7 +543,8 @@ Site('https://jable.tv/videos/integrity-001/',savepath=destination,silence=True,
 raise SystemExit('publication checkpoint was not reached')
 '''
     result = subprocess.run([sys.executable, '-c', program, str(tmp_path), boundary,
-        state.content.hex(), probe._resolution_pref], capture_output=True, timeout=10, **base._no_window_kwargs())
+        state.content.hex(), probe._resolution_pref], capture_output=True, timeout=10,
+        env={**os.environ, 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'}, **base._no_window_kwargs())
     assert result.returncode == 73, result.stderr.decode(errors='replace')
     recovered = create()
     assert recovered.start_download() is True

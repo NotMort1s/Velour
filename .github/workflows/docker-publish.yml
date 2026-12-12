@@ -75,6 +75,7 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: |
+            ghcr.io/${{ github.repository_owner }}/velour
             ghcr.io/${{ github.repository_owner }}/uav-downloader
             ghcr.io/${{ github.repository_owner }}/alos-unified-av-downloader
             ghcr.io/${{ github.repository_owner }}/jabletv

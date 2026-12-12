@@ -1581,7 +1581,7 @@ class M3U8Crawler:
             self._check_media_state()
             if not self._pending_set or self._cancel_job:
                 break
-            tasks = list(self._pending_set)
+            tasks = sorted(self._pending_set)
             with concurrent.futures.ThreadPoolExecutor(max_workers=self._max_workers) as executor:
                 self._t2_executor = executor
                 try:

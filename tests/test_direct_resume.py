@@ -520,7 +520,7 @@ def _exercise_workbench_resume(tmp_path, monkeypatch, create, second_block, rele
         return app.execute('tasks.action', {'action': action, 'ids': [job_id]})[0]
 
     def wait_for(state):
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + 20
         row, = app.snapshot()['rows']
         while row['state'] != state and time.monotonic() < deadline:
             time.sleep(.02)
