@@ -18,7 +18,8 @@ pub async fn show_completion(window: WebviewWindow, content: Option<Value>) -> R
     let state = app.state::<Completion>();
     let show = content.is_some()
         && !app.state::<super::Core>().closing.load(Ordering::Acquire)
-        && (window.is_minimized().map_err(|err| err.to_string())?
+        && (!window.is_visible().unwrap_or(true)
+            || window.is_minimized().map_err(|err| err.to_string())?
             || !window.is_focused().map_err(|err| err.to_string())?);
     *state.0.lock().map_err(|err| err.to_string())? = if show { content } else { None };
     if !show {
@@ -32,7 +33,7 @@ pub async fn show_completion(window: WebviewWindow, content: Option<Value>) -> R
         app.emit_to(LABEL, "uav-completion-changed", ()).map_err(|err| err.to_string())?;
     } else {
         WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html#completion".into()))
-            .title("UAV Browser")
+            .title("Velour")
             .visible(false)
             .decorations(false)
             .resizable(false)
@@ -94,11 +95,12 @@ pub fn act_on_completion(window: WebviewWindow, open_tasks: bool) -> Result<(), 
     if let Some(content) = content {
         if let Some(main) = app.get_webview_window("main") {
             if open_tasks {
+                main.show().map_err(|err| err.to_string())?;
                 main.unminimize().map_err(|err| err.to_string())?;
                 main.set_focus().map_err(|err| err.to_string())?;
             }
             app.emit_to("main", "uav-completion-action", json!({
-                "openTasks": open_tasks, "ids": content["ids"],
+                "openTasks": open_tasks, "ids": content["ids"], "kind": content["kind"],
             }))
                 .map_err(|err| err.to_string())?;
         }

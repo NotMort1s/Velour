@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 
 from velour.core import task_queue as gui_modern
-from velour.core import watcher as jable_smalltool
 from velour import core, subtitles
 from velour.core import bootstrap
 from velour.i18n import locales
@@ -27,28 +26,7 @@ def _wait_until(predicate, timeout=2):
     return bool(predicate())
 
 
-def test_smalltool_defers_subtitle_engine_until_download():
-    source = Path(jable_smalltool.__file__).read_text(encoding='utf-8')
-    tree = ast.parse(source)
-    eager_imports = [
-        node for node in tree.body
-        if isinstance(node, (ast.Import, ast.ImportFrom))
-        and (
-            getattr(node, 'module', None) in {
-                'subtitle_engine',
-                'velour.subtitles.engine',
-            }
-            or any(alias.name in {
-                       'subtitle_engine',
-                       'velour.subtitles.engine',
-                   }
-                   for alias in getattr(node, 'names', ()))
-        )
-    ]
-    assert eager_imports == []
-
-
-def test_both_frozen_entry_points_expose_explicit_translation_diagnostic():
+def test_frozen_entry_point_exposes_explicit_translation_diagnostic():
     entrypoint_root = (
         Path(__file__).resolve().parents[1]
         / 'src' / 'velour' / 'entrypoints'
@@ -61,9 +39,8 @@ def test_both_frozen_entry_points_expose_explicit_translation_diagnostic():
             bootstrap_source)
         assert f'{prefix}_LLM_TRANSLATION_DIAGNOSTIC_OUTPUT' in (
             bootstrap_source)
-    for filename in ('browse.py', 'watch.py'):
-        source = (entrypoint_root / filename).read_text(encoding='utf-8')
-        assert 'run_translation_diagnostic_if_requested' in source
+    source = (entrypoint_root / 'browse.py').read_text(encoding='utf-8')
+    assert 'run_translation_diagnostic_if_requested' in source
     assert 'run_local_translation_diagnostic' in bootstrap_source
     assert 'run_local_translation_worker_soak_diagnostic' in bootstrap_source
     assert 'run_llm_translation_diagnostic' in bootstrap_source
@@ -124,7 +101,7 @@ def test_llm_diagnostic_exits_both_entry_points_before_gui_import(
         return real_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, '__import__', reject_gui_import)
-    for filename in ('browse.py', 'watch.py'):
+    for filename in ('browse.py',):
         output = str(tmp_path / f'{filename}.json')
         monkeypatch.setenv(
             'JABLE_LLM_TRANSLATION_DIAGNOSTIC_OUTPUT', output)
@@ -156,42 +133,6 @@ class FakeDownloadJob:
 
     def cancel_download(self, cleanup=True):
         self._cancel_job = True
-
-
-def test_watcher_preserves_valid_segments_for_incomplete_retry(
-        monkeypatch, tmp_path):
-    temp_folder = tmp_path / 'missav-sample'
-    temp_folder.mkdir()
-    completed_segment = temp_folder / '00001.ts'
-    completed_segment.write_bytes(b'validated segment')
-
-    class IncompleteDownloadJob(FakeDownloadJob):
-        def __init__(self):
-            super().__init__(tmp_path / 'sample.mp4')
-            self._temp_folder = str(temp_folder)
-
-        def start_download(self):
-            raise jable_smalltool.DownloadIncompleteError(1)
-
-    job = IncompleteDownloadJob()
-    monkeypatch.setattr(jable_smalltool, 'load_seen', lambda: {})
-    monkeypatch.setattr(
-        jable_smalltool.M3U8Sites, 'CreateSite', lambda _url, _dest: job)
-    logs = []
-    worker = jable_smalltool.SmallToolWorker(logs.append)
-    marked = []
-    worker._mark_seen = lambda *args, **kwargs: marked.append(args)
-
-    result = worker._download_one({
-        'url': 'https://missav.ws/sample-001',
-        'title': 'SAMPLE-001 title',
-        '_site': 'MissAV',
-    }, str(tmp_path))
-
-    assert result == 'download_incomplete'
-    assert completed_segment.read_bytes() == b'validated segment'
-    assert marked == []
-    assert any('[RETRY]' in line and '1 segment' in line for line in logs)
 
 
 def test_modern_manager_runs_selected_subtitle_mode(monkeypatch, tmp_path):
@@ -682,178 +623,3 @@ def test_modern_remove_active_subtitle_does_not_restore_removed_item(
     assert _wait_until(lambda: manager.subtitle_active_count == 0)
     assert manager.get_items() == []
 
-
-def test_smalltool_runs_subtitles_before_marking_seen(monkeypatch, tmp_path):
-    video_path = tmp_path / 'sample.mp4'
-    video_path.write_bytes(b'video')
-    job = FakeDownloadJob(video_path)
-    monkeypatch.setattr(jable_smalltool, 'load_seen', lambda: {})
-    monkeypatch.setattr(
-        jable_smalltool.M3U8Sites, 'CreateSite', lambda _url, _dest: job)
-    calls = []
-    subtitle_progress = []
-
-    def fake_generate(path, mode, progress_callback=None, cancel_check=None):
-        calls.append((path, mode))
-        progress_callback('transcribe_ja', 0)
-        subtitle_progress.append(worker.get_progress())
-        progress_callback('translate_zh', 100)
-        return SubtitleResult((str(tmp_path / 'sample.zh-TW.srt'),), ())
-
-    monkeypatch.setattr(jable_smalltool, 'generate_subtitles', fake_generate)
-    worker = jable_smalltool.SmallToolWorker(lambda _line: None)
-    worker._subtitle_mode = 'zh'
-    marked = []
-    worker._mark_seen = lambda url, title, **kwargs: marked.append((url, title))
-    sample = {
-        'url': 'https://missav.ai/sample', 'title': 'sample', '_site': 'MissAV'}
-
-    result = worker._download_one(sample, str(tmp_path))
-
-    assert result is None
-    assert calls == [(str(video_path), 'zh')]
-    assert subtitle_progress
-    assert subtitle_progress[0][:3] == (0, 100, -1)
-    assert marked == [('https://missav.ai/sample', 'sample')]
-    assert worker.get_progress() is None
-
-
-@pytest.mark.parametrize(('sample', 'expected_evidence'), [
-    ({
-        'url': 'https://jable.tv/videos/sample-001/',
-        'title': 'sample',
-        '_site': 'JableTV',
-        '_target_id': 'category:chinese-subtitle',
-    }, ('jable-category-chinese-subtitle',)),
-    ({
-        'url': 'https://missav.ai/sample-001',
-        'title': 'sample',
-        '_site': 'MissAV',
-        '_target_id': 'feed:chinese-subtitle',
-    }, ('missav-category-chinese-subtitle',)),
-    ({
-        'url': 'https://supjav.com/440577.html',
-        'title': 'sample',
-        '_site': 'SupJav',
-        '_target_id': 'category:chinese-subtitles',
-    }, ('supjav-category-chinese-subtitle',)),
-])
-def test_smalltool_passes_category_evidence_and_marks_source_satisfied_zh_seen(
-        monkeypatch, tmp_path, sample, expected_evidence):
-    video_path = tmp_path / 'sample.mp4'
-    video_path.write_bytes(b'video')
-    job = FakeDownloadJob(video_path)
-    monkeypatch.setattr(jable_smalltool, 'load_seen', lambda: {})
-    monkeypatch.setattr(
-        jable_smalltool.M3U8Sites, 'CreateSite',
-        lambda _url, _dest: job)
-    calls = []
-
-    def fake_generate(path, mode, **kwargs):
-        calls.append((
-            path, mode, kwargs.get('source_subtitle_evidence')))
-        return SubtitleResult(
-            (), (), satisfied_by_source=('zh-TW',))
-
-    monkeypatch.setattr(
-        jable_smalltool, 'generate_subtitles', fake_generate)
-    logs = []
-    worker = jable_smalltool.SmallToolWorker(logs.append)
-    worker._subtitle_mode = 'zh'
-    marked = []
-    worker._mark_seen = (
-        lambda url, title, **kwargs:
-            marked.append((url, title, kwargs.get('video'))))
-    result = worker._download_one(sample, str(tmp_path))
-
-    assert result is None
-    assert calls == [(str(video_path), 'zh', expected_evidence)]
-    assert marked == [(sample['url'], sample['title'], sample)]
-    assert any(
-        locales.T('subtitle_source_chinese_skip') in line
-        for line in logs)
-    assert not any('[SUBTITLE-ERR]' in line for line in logs)
-    assert locales.T('subtitle_ready', count=0) not in logs
-
-
-def test_smalltool_no_speech_is_logged_and_marked_seen(monkeypatch, tmp_path):
-    video_path = tmp_path / 'silent.mp4'
-    video_path.write_bytes(b'video')
-    monkeypatch.setattr(jable_smalltool, 'load_seen', lambda: {})
-    monkeypatch.setattr(
-        jable_smalltool.M3U8Sites, 'CreateSite',
-        lambda _url, _dest: FakeDownloadJob(video_path))
-    monkeypatch.setattr(
-        jable_smalltool, 'generate_subtitles',
-        lambda *_args, **_kwargs: SubtitleResult((), (), no_speech=True))
-    logs = []
-    worker = jable_smalltool.SmallToolWorker(logs.append)
-    worker._subtitle_mode = 'ja'
-    marked = []
-    worker._mark_seen = lambda url, title, **kwargs: marked.append((url, title))
-    sample = {
-        'url': 'https://missav.ai/silent',
-        'title': 'silent',
-        '_site': 'MissAV',
-    }
-
-    result = worker._download_one(sample, str(tmp_path))
-
-    assert result is None
-    assert any(locales.T('subtitle_no_speech') in line for line in logs)
-    assert not any('[SUBTITLE-ERR]' in line for line in logs)
-    assert marked == [('https://missav.ai/silent', 'silent')]
-
-
-def test_smalltool_empty_subtitle_result_retries_without_marking_seen(
-        monkeypatch, tmp_path):
-    video_path = tmp_path / 'empty.mp4'
-    video_path.write_bytes(b'video')
-    monkeypatch.setattr(jable_smalltool, 'load_seen', lambda: {})
-    monkeypatch.setattr(
-        jable_smalltool.M3U8Sites, 'CreateSite',
-        lambda _url, _dest: FakeDownloadJob(video_path))
-    monkeypatch.setattr(
-        jable_smalltool, 'generate_subtitles',
-        lambda *_args, **_kwargs: SubtitleResult((), ()))
-    logs = []
-    worker = jable_smalltool.SmallToolWorker(logs.append)
-    worker._subtitle_mode = 'ja'
-    marked = []
-    worker._mark_seen = lambda *args, **kwargs: marked.append(args)
-
-    result = worker._download_one(
-        {
-            'url': 'https://missav.ai/empty',
-            'title': 'empty',
-            '_site': 'MissAV',
-        },
-        str(tmp_path))
-
-    assert result == 'subtitle_failed'
-    assert marked == []
-    assert any(locales.T('subtitle_empty_result') in line for line in logs)
-
-
-def test_smalltool_retries_when_subtitle_generation_fails(monkeypatch, tmp_path):
-    video_path = tmp_path / 'sample.mp4'
-    video_path.write_bytes(b'video')
-    monkeypatch.setattr(jable_smalltool, 'load_seen', lambda: {})
-    monkeypatch.setattr(
-        jable_smalltool.M3U8Sites, 'CreateSite',
-        lambda _url, _dest: FakeDownloadJob(video_path))
-    monkeypatch.setattr(
-        jable_smalltool, 'generate_subtitles',
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError('offline')))
-    worker = jable_smalltool.SmallToolWorker(lambda _line: None)
-    worker._subtitle_mode = 'all'
-    marked = []
-    worker._mark_seen = lambda *args, **kwargs: marked.append(args)
-
-    result = worker._download_one(
-        {'url': 'https://missav.ai/sample', 'title': 'sample', '_site': 'MissAV'},
-        str(tmp_path))
-
-    assert result == 'subtitle_failed'
-    assert marked == []
-    assert os.path.isfile(video_path)

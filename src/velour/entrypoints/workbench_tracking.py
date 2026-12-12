@@ -4,6 +4,8 @@ from concurrent.futures import CancelledError
 from math import ceil
 from pathlib import Path
 from queue import Empty, SimpleQueue
+import threading
+import time
 from uuid import uuid4
 
 from velour.core import config
@@ -38,6 +40,9 @@ class Tracking:
         self.needs_baseline = False
         self.retry_wait = 0
         self.begun = self.closed = False
+        self._auto_lock = threading.Lock()
+        self._auto_timer = None
+        self.next_auto_check_at = None
 
     def _changed(self):
         self.version += 1
@@ -59,6 +64,36 @@ class Tracking:
             return {'view': self.source.view()}
 
         self._start('check' if self.settings['subscription_check_on_startup'] else 'startup', load)
+        self._schedule_auto_check()
+
+    def _schedule_auto_check(self, delay_seconds=None):
+        with self._auto_lock:
+            if self._auto_timer is not None:
+                self._auto_timer.cancel()
+                self._auto_timer = None
+            minutes = int(self.settings.get('subscription_auto_check_minutes') or 0)
+            if self.closed or minutes <= 0:
+                self.next_auto_check_at = None
+                return
+            wait = float(delay_seconds if delay_seconds is not None else minutes * 60)
+            self.next_auto_check_at = time.time() + wait
+            timer = threading.Timer(wait, self._on_auto_check_due)
+            timer.daemon = True
+            self._auto_timer = timer
+            timer.start()
+
+    def _on_auto_check_due(self):
+        if self.closed:
+            return
+        if self.active is not None or self.transfer is not None:
+            self._schedule_auto_check(delay_seconds=60)
+            return
+        try:
+            self._start('check', lambda stop: self._check(stop))
+        except ValueError:
+            self._schedule_auto_check(delay_seconds=60)
+            return
+        self._schedule_auto_check()
 
     def _start(self, name, work, *, transfer=False):
         if self.closed or (self.transfer is not None if transfer else self.active is not None):
@@ -284,6 +319,7 @@ class Tracking:
 
     def reload_settings(self):
         self.settings = config.get_subscriber_preferences()
+        self._schedule_auto_check()
         self._changed()
 
     def creator_changed(self):
@@ -372,6 +408,8 @@ class Tracking:
                 setattr(self, key, value)
                 if key == 'view':
                     self.view_version += 1
+                elif key == 'settings':
+                    self._schedule_auto_check()
 
     def status(self, cursor):
         cursor_now = f'{self.session}:{self.version}'
@@ -391,10 +429,16 @@ class Tracking:
                 'progress': self.progress, 'retryWait': self.retry_wait,
                 'authorProgress': self.authors_progress, 'authors': authors, 'updates': updates,
                 'review': self.review, 'receipt': self.receipt, 'settings': self.settings,
+                'nextAutoCheckAt': self.next_auto_check_at,
                 'destination': subscription_destination(self.destination), 'scanDirectory': self.directory or self.destination}
 
     def close(self):
         self.closed = True
+        with self._auto_lock:
+            if self._auto_timer is not None:
+                self._auto_timer.cancel()
+                self._auto_timer = None
+            self.next_auto_check_at = None
         for stop in (self.stop, self.transfer_stop):
             if stop:
                 stop.request(StopReason.SHUTDOWN)

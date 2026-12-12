@@ -69,14 +69,8 @@ def test_zero_duration_lower_bound_is_omitted():
     assert parse_qs(urlsplit(url).query) == dict(max_duration=['10'], o=['cm'])
 
 
-def test_watcher_categories_and_confirmed_date(monkeypatch):
-    from velour.apps.watch_categories import SITES, iter_targets
+def test_pornhub_confirmed_date(monkeypatch):
     from velour.sites import pornhub
-    assert SITES['Pornhub']['browser'] is PornhubBrowser
-    targets = list(iter_targets('Pornhub'))
-    assert len(targets) == 97
-    assert len({target['id'] for target in targets}) == 97
-    assert all('o=cm' in target['url'] for target in targets)
     monkeypatch.setattr(pornhub, '_fetch', lambda *a: BeautifulSoup('''
         <script type="application/ld+json">{"@type":"VideoObject","uploadDate":"2026-11-13T08:00:00Z"}</script>''', 'html.parser'))
     assert PornhubBrowser.fetch_video_date(ROOT + '/embed/123') == '2026-11-13'
@@ -117,18 +111,6 @@ def test_metadata_cancel_reaps_worker(monkeypatch):
         timer.cancel()
     assert time.monotonic() - started < 3
     assert {p.pid for p in multiprocessing.active_children()} <= before
-
-
-def test_rendered_pornhub_filters_and_queue(tmp_path):
-    import os, sys, subprocess
-    from pathlib import Path
-    root = Path(__file__).resolve().parents[1]
-    result = subprocess.run([sys.executable, str(root/'tools/manual/check_v330_features.py'),
-        '--site', 'Pornhub', '--output', str(tmp_path/'pornhub.json')], cwd=root,
-        env=dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software', QT_SCALE_FACTOR='1',
-                 PYTHONUTF8='1', PYTHONIOENCODING='utf-8'),
-        capture_output=True, text=True, timeout=30)
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_direct_headers_preserve_media_but_own_range(monkeypatch):
@@ -196,23 +178,6 @@ def test_hls_preserves_signed_source_headers(monkeypatch, tmp_path):
     assert kwargs['headers']['Origin'] == ROOT
     job._media_get('https://cdn.example.test/segment.ts', request_headers={**job._extra_headers, 'Range':'bytes=0-99'})
     assert calls[1][1]['headers']['Range'] == 'bytes=0-99'
-
-
-@pytest.mark.timeout(40)
-def test_comprehensive_qt_smoke_uses_manual_retry(tmp_path):
-    import os, sys, subprocess, json
-    from pathlib import Path
-    root = Path(__file__).resolve().parents[1]
-    output = tmp_path/'smoke.json'
-    result = subprocess.run([sys.executable, str(root/'tools/manual/check_qt_tasks.py'),
-        '--output', str(output)], cwd=root,
-        env=dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software', QT_SCALE_FACTOR='1',
-                 PYTHONUTF8='1', PYTHONIOENCODING='utf-8'),
-        capture_output=True, text=True, timeout=30)
-    assert result.returncode == 0, result.stdout + result.stderr
-    report = json.loads(output.read_text(encoding='utf-8'))
-    assert report['states'] == ['未完成', '已下載'] and report['attempts'] == 3
-    assert report['browse_tools']['late_listing_after_cancel_ignored']
 
 
 @pytest.mark.parametrize('init_response', ['file', 'range206', 'ignored200', 'bad206'])

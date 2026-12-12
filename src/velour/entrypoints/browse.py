@@ -31,15 +31,12 @@ def main(argv=None):
         result = M3U8Sites.consoles_main(
             url_arg, args.output, args.max_workers_per_video)
         return 0 if result is None else int(result)
-    from velour.apps.qt_tasks import main as desktop_main
-    options = ['--workspace', 'browser', '--update-channel', 'browse',
-               '--queue', args.queue or config.queue_csv_path(),
-               '--initial-url', url_arg]
-    if any(arg == '--output' or arg.startswith('--output=') or arg.startswith('-o') for arg in supplied):
-        options += ['--dest', args.output]
-    if args.smoke_report:
-        options += ['--smoke-report', args.smoke_report]
-    return desktop_main(options)
+    print(
+        'The legacy Qt GUI has been removed. Launch Velour.exe for the desktop '
+        'workbench, or pass --nogui for headless CLI downloads.',
+        file=sys.stderr,
+    )
+    return 2
 
 
 

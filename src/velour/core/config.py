@@ -118,6 +118,10 @@ SUBSCRIBER_CHOICES = {
     'subscription_mode': ('confirm', 'silent', 'off'),
     'unknown_artist': ('hold', 'ask'),
 }
+VALID_SUBSCRIPTION_CHECK_INTERVALS = (0, 30, 60, 180, 360, 720, 1440)
+SUBSCRIBER_INTEGER_DEFAULTS = {
+    'subscription_auto_check_minutes': 0,
+}
 
 
 def get_subscriber_preferences():
@@ -126,7 +130,22 @@ def get_subscriber_preferences():
               for key, default in SUBSCRIBER_BOOLEAN_DEFAULTS.items()}
     result.update((key, saved[key] if saved.get(key) in values else values[0])
                   for key, values in SUBSCRIBER_CHOICES.items())
+    raw_interval = saved.get('subscription_auto_check_minutes')
+    result['subscription_auto_check_minutes'] = (
+        raw_interval if isinstance(raw_interval, int) and not isinstance(raw_interval, bool)
+        and raw_interval in VALID_SUBSCRIPTION_CHECK_INTERVALS else 0
+    )
     return result
+
+
+def get_close_to_tray():
+    value = _load_prefs().get('close_to_tray')
+    return value if isinstance(value, bool) else True
+
+
+def get_notify_on_tracking_new():
+    value = _load_prefs().get('notify_on_tracking_new')
+    return value if isinstance(value, bool) else True
 
 
 def get_theme():

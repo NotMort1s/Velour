@@ -39,7 +39,7 @@ type CreatorQuestion = { token: string; url: string };
 type Update = { question?: CreatorQuestion | null; imports?: Imports; cursor: string; paused: boolean; notices: string[]; completion?: Completion; clipboardAdded?: number } & (
   { rows: Row[] } | { base: string; changes: Row[]; order?: string[] }
 );
-type Hello = { protocol: number; profile: string; destination: string; theme?: Theme; lang?: Language };
+type Hello = { protocol: number; profile: string; destination: string; theme?: Theme; lang?: Language; closeToTray?: boolean; notifyOnTrackingNew?: boolean };
 type ActionResult = { id: string; accepted: boolean; error?: string; reason?: string };
 type ActionReceipt = { id: string; title: string; status: "已受理" | "已跳过" | "失败"; detail?: string };
 type AddResult = { input: string; status: string; jobId: string };
@@ -148,6 +148,7 @@ function App() {
   const [error, setError] = useState("");
   const { dialog: messagesDialog, history: taskMessages, message: notice, show: setNotice, clear: clearTaskMessages } = useTaskMessages();
   const shortcutsDialog = useRef<HTMLDialogElement>(null);
+  const [notifyTrackingNew, setNotifyTrackingNew] = useState(true);
   const [completion, setCompletion] = useState<Completion>();
   const [linkOptions, setLinkOptions] = useState<BatchOptions>({});
   const [allowUnknownLink, setAllowUnknownLink] = useState(false);
@@ -326,6 +327,8 @@ function App() {
       setDefaultDestination(info.destination);
       if (info.theme) setTheme(info.theme);
       setLanguage(languageOf(info.lang));
+      setNotifyTrackingNew(info.notifyOnTrackingNew !== false);
+      void invoke("set_close_to_tray", { enabled: info.closeToTray !== false }).catch(() => {});
       await refresh(true);
       setError("");
       setHello(info);
@@ -432,11 +435,16 @@ function App() {
     virtual.scrollToOffset(0);
   }
 
-  const handleCompletionAction = useEffectEvent(({ openTasks, ids }: { openTasks: boolean; ids: string[] }) => {
+  const handleCompletionAction = useEffectEvent(({ openTasks, ids, kind }: { openTasks: boolean; ids: string[]; kind?: string }) => {
     if (closing) return;
-    if (openTasks) openCompletedTasks(ids);
+    if (openTasks) {
+      if (kind === "tracking") navigate("tracking");
+      else openCompletedTasks(ids);
+    }
     setCompletion(current => {
-      if (!current?.ids.length) return current;
+      if (!current) return current;
+      if (kind === "tracking" && current.kind === "tracking") return undefined;
+      if (!current.ids.length) return current;
       const remaining = current.ids.filter(id => !ids.includes(id));
       if (remaining.length === current.ids.length) return current;
       return remaining.length ? { ...current, ids: remaining } : undefined;
@@ -530,8 +538,11 @@ function App() {
     void listen("uav-update-close-failed", () => {
       setClosing(false);
     }).then(keep).catch(() => {});
-    void listen<{ openTasks: boolean; ids: string[] }>("uav-completion-action", event => {
+    void listen<{ openTasks: boolean; ids: string[]; kind?: string }>("uav-completion-action", event => {
       handleCompletionAction(event.payload);
+    }).then(keep).catch(() => {});
+    void listen<string>("velour-tray-action", event => {
+      if (event.payload === "pause-all") void act("pause_all", []);
     }).then(keep).catch(() => {});
     return () => {
       disposed = true;
@@ -891,13 +902,20 @@ function App() {
         setTrackingSettingsRequest(value => value + 1);
         navigate("settings");
       }}
-      refreshTasks={refresh} onPending={setPendingWorks} queueRows={snapshot.rows} paused={snapshot.paused} onTasks={showTasks}
+      refreshTasks={refresh} onPending={setPendingWorks}
+      onNewWorks={count => {
+        if (!notifyTrackingNew) return;
+        setCompletion({ ids: [`tracking-${Date.now()}`], style: "tasks", kind: "tracking", count });
+      }}
+      queueRows={snapshot.rows} paused={snapshot.paused} onTasks={showTasks}
       creatorTarget={creatorTarget} onCreatorTargetUsed={() => setCreatorTarget(undefined)} />
     <SettingsPanel trackingRequest={trackingSettingsRequest} active={settings} connected={!!hello && !closing} profilePath={hello?.profile}
       language={language} onLanguage={setLanguage}
       onDestination={setDefaultDestination}
       onCompletionPreview={style => setCompletion(current => current?.ids.length ? current : { ids: [], style })}
       onDisableCompletion={() => setCompletion(undefined)}
+      onCloseToTray={enabled => void invoke("set_close_to_tray", { enabled }).catch(() => {})}
+      onNotifyTrackingNew={setNotifyTrackingNew}
       theme={theme} onTheme={setTheme} onDirty={setDirtySettings} resetSignal={resetSettings}
       onUpdate={setNewRelease} onCloseError={error} reconnect={connect} />
     <dialog className="discover-dialog" ref={discardDialog} aria-labelledby="discard-settings">

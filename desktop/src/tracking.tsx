@@ -10,11 +10,12 @@ type Author = { id: string; name: string; list: "white" | "black"; paused: numbe
 type Work = { url: string; author_id: string; author: string; title: string; state: string; ready: boolean; known: boolean; local?: boolean; error_code?: string; job_url: string };
 type Candidate = { membership?: string; candidate: string; artist?: string; artist_source?: string; file?: string; files?: string[]; title?: string; url?: string; reason?: string };
 type Step = { phase?: string; name?: string; done?: number; total?: number; page?: number; complete?: number; failed?: number; partial?: number; deferred?: number; skipped?: number; ignored?: number; error_code?: string; http_status?: number };
-type Settings = { subscription_check_on_startup: boolean; subscription_mode: "confirm" | "silent" | "off"; select_skip_downloaded: boolean; select_skip_blacklist: boolean; block_browse: boolean; block_subscription: boolean; browse_refresh_after_creator_edit: boolean };
+type Settings = { subscription_check_on_startup: boolean; subscription_auto_check_minutes?: number; subscription_mode: "confirm" | "silent" | "off"; select_skip_downloaded: boolean; select_skip_blacklist: boolean; block_browse: boolean; block_subscription: boolean; browse_refresh_after_creator_edit: boolean };
 type View = { cursor: string; operation: string; busy: boolean; transferring: boolean; cancelling: boolean; error: string; progress: Step; authorProgress: Record<string, Step>;
   transferId?: number; transferOutcome?: string; transferError?: string; transferCancelling?: boolean;
   outcome: string;
   retryWait: number;
+  nextAutoCheckAt?: number | null;
   authors: Author[]; updates: Work[]; review: Candidate[]; settings: Settings; destination: string; scanDirectory: string;
   receipt: { requested?: number; added?: number; duplicates?: number; started?: number; job_urls?: Record<string, string>; skipped?: Record<string, string> } };
 type Tab = "works" | "white" | "black" | "review";
@@ -43,10 +44,10 @@ const stateLabels: Record<string, string> = {
 const keyFor = (work: Work) => `${work.author_id}|${work.url}`;
 const canReview = (row: Candidate) => !!(row.artist && row.artist_source);
 
-export function Tracking({ language, active, connected, error, reconnect, refreshTasks, onPending, queueRows, paused, onTasks, onSettings,
+export function Tracking({ language, active, connected, error, reconnect, refreshTasks, onPending, onNewWorks, queueRows, paused, onTasks, onSettings,
   creatorTarget, onCreatorTargetUsed }:
   { language: Language; active: boolean; connected: boolean; error: string; reconnect: () => Promise<void>;
-    refreshTasks: () => Promise<void>; onPending: (count: number) => void;
+    refreshTasks: () => Promise<void>; onPending: (count: number) => void; onNewWorks?: (count: number) => void;
     paused: boolean; onSettings: () => void; onTasks: (ids?: string[]) => void; queueRows: { id: string; url: string; workKey: string }[]; creatorTarget?: string; onCreatorTargetUsed: () => void }) {
   const t = translator(language, trackingLabels);
   const reasonText = (code: string) => t(reasons[code.split(":")[0]] || "暂未处理");
@@ -96,8 +97,22 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   const updates = view?.updates;
   const mode = view?.settings.subscription_mode;
 
+  const seenPending = useRef<Set<string> | null>(null);
   useEffect(() => {
-    onPending(mode === "confirm" ? (updates ?? []).filter(row => row.state === "pending" && downloadable(row)).length : 0);
+    const readyPending = (updates ?? []).filter(row => row.state === "pending" && downloadable(row));
+    onPending(mode === "confirm" ? readyPending.length : 0);
+    if (!updates) return;
+    const keys = new Set(readyPending.map(keyFor));
+    if (seenPending.current === null) {
+      seenPending.current = keys;
+      return;
+    }
+    let added = 0;
+    for (const key of keys) {
+      if (!seenPending.current.has(key)) added += 1;
+    }
+    seenPending.current = keys;
+    if (added > 0 && onNewWorks) onNewWorks(added);
   }, [updates, queue, mode]);
 
   useEffect(() => {
@@ -231,9 +246,19 @@ export function Tracking({ language, active, connected, error, reconnect, refres
     return command(method, { ...extra, works: selected.map(row => ({ url: row.url, author: row.author_id })) });
   }
 
+  const autoMinutes = Number(view?.settings.subscription_auto_check_minutes ?? 0);
+  const nextAutoLabel = useMemo(() => {
+    if (!autoMinutes || !view?.nextAutoCheckAt) return "";
+    const next = new Date(view.nextAutoCheckAt * 1000);
+    const hh = String(next.getHours()).padStart(2, "0");
+    const mm = String(next.getMinutes()).padStart(2, "0");
+    const interval = autoMinutes >= 60 ? `${autoMinutes / 60}h` : `${autoMinutes}m`;
+    return `${interval} · ${hh}:${mm}`;
+  }, [autoMinutes, view?.nextAutoCheckAt]);
+
   return <main className="main tracking" hidden={!active}>
     <header className="page-header">
-      <div><h1>{t("追踪")}</h1><p>{t("Hanime1 创作者订阅")}</p></div>
+      <div><h1>{t("追踪")}</h1><p>{t("Hanime1 创作者订阅")}{nextAutoLabel ? ` · ${t("定时查新")} ${nextAutoLabel}` : ""}</p></div>
       <div className="actions">
         <Button onClick={() => help.current?.showModal()}><CircleHelp size={16} /> {t("使用说明")}</Button>
         <Button className="primary" disabled={locked} onClick={() => void command("check")}><RefreshCw size={16} /> {t("检查全部")}</Button>

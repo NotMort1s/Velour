@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { translator, type Language } from "./locale";
 
-export type Completion = { ids: string[]; style: string };
+export type Completion = { ids: string[]; style: string; kind?: "tasks" | "tracking"; count?: number };
 type DesktopCompletion = Completion & { language: Language; theme: string };
 
 export function CompletionToast({ completion, language, onOpen, onDismiss, desktop = false }:
@@ -17,11 +17,15 @@ export function CompletionToast({ completion, language, onOpen, onDismiss, deskt
     const { width, height } = toast.current.getBoundingClientRect();
     void invoke("present_completion", { width: Math.ceil(width), height: Math.ceil(height) }).catch(() => {});
   }, [completion, desktop]);
+  const isTracking = completion.kind === "tracking";
   return <section ref={toast} className="completion-toast" data-style={completion.style}>
-    {completion.ids.length === 0 ? <strong>{t("预览完成通知")}</strong>
+    {completion.ids.length === 0 && !isTracking ? <strong>{t("预览完成通知")}</strong>
       : completion.style !== "strip" && <strong>Velour</strong>}
-    <span role="status">{t("已完成 {n} 项下载。", { n: completion.ids.length || 3 })}</span>
-    {completion.style === "tasks" && <Button disabled={!completion.ids.length} onClick={onOpen}>{t("查看完成的任务")}</Button>}
+    <span role="status">{isTracking
+      ? t("追踪发现 {n} 部新作品。", { n: completion.count || completion.ids.length })
+      : t("已完成 {n} 项下载。", { n: completion.ids.length || 3 })}</span>
+    {(isTracking || completion.style === "tasks") && <Button disabled={!isTracking && !completion.ids.length} onClick={onOpen}>
+      {t(isTracking ? "查看追踪" : "查看完成的任务")}</Button>}
     <Button className="completion-dismiss" aria-label={t("关闭提示")} onClick={onDismiss}><X size={16} /></Button>
   </section>;
 }

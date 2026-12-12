@@ -46,6 +46,8 @@ class Workbench:
         else:
             self.destination = str(root / 'Downloads')
         self.notify_on_complete = config.get_notify_on_complete()
+        self.notify_on_tracking_new = config.get_notify_on_tracking_new()
+        self.close_to_tray = config.get_close_to_tray()
         self.auto_collect_clipboard = config.get_auto_collect_clipboard()
         self._clipboard_sequence = None
         theme = config._load_prefs().get('theme')
@@ -82,7 +84,8 @@ class Workbench:
             return {'protocol': PROTOCOL_VERSION, 'version': self.desktop_version,
                     'mode': 'isolated' if self.isolated else 'production',
                     'profile': str(self.root), 'destination': self.destination, 'theme': self.theme,
-                    'lang': self.language}
+                    'lang': self.language, 'closeToTray': self.close_to_tray,
+                    'notifyOnTrackingNew': self.notify_on_tracking_new}
         if method == 'tasks.snapshot':
             return self.snapshot(params.get('cursor'), collect_clipboard=params.get('collectClipboard') is True)
         if method == 'tasks.confirm-creator':

@@ -11,7 +11,7 @@ from velour import core, subtitles
 
 
 ROOT = Path(__file__).resolve().parent.parent
-ENTRY_POINTS = ('browse.py', 'watch.py')
+ENTRY_POINTS = ('browse.py',)
 ENTRYPOINT_ROOT = ROOT / 'src' / 'velour' / 'entrypoints'
 GUI_IMPORT_PREFIXES = {
     'velour.apps',

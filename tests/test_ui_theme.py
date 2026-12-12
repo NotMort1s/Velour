@@ -4,7 +4,6 @@ import types
 from pathlib import Path
 
 from velour.apps import browse as gui_modern
-from velour.apps import watch as jable_smalltool
 from velour.i18n import locales
 from velour.ui import theme as ui_theme
 from velour.core import thumbnails
@@ -46,7 +45,6 @@ def test_shared_palette_is_valid_and_used_by_both_apps():
     assert all(re.fullmatch(r'#[0-9A-Fa-f]{6}', color)
                for token in tokens for color in token)
     assert gui_modern.ACCENT is ui_theme.ACCENT
-    assert jable_smalltool.ACCENT is ui_theme.ACCENT
 
 
 def test_primary_text_contrast_is_accessible_in_both_themes():
@@ -55,117 +53,10 @@ def test_primary_text_contrast_is_accessible_in_both_themes():
         assert _contrast(ui_theme.TEXT_PRI[index], ui_theme.BG_CARD[index]) >= 7
 
 
-def test_current_version_and_global_smalltool_copy_are_complete():
-    assert gui_modern.APP_VERSION == jable_smalltool.APP_VERSION == '1.0.0'
-    required = {
-        'st_activity', 'st_progress_idle', 'st_footer_short',
-        'st_categories_expand', 'st_categories_collapse',
-        'st_scanning', 'st_downloading', 'st_scan_progress',
-        'st_candidates_found',
-        'st_calendar', 'st_date_quick', 'st_date_month_1',
-        'st_date_month_2', 'st_folder_error',
-        'st_version_preference', 'st_pref_chinese',
-        'st_pref_uncensored', 'st_pref_standard',
-        'st_pref_english', 'st_pref_reducing_mosaic',
-        'st_settings_expand', 'st_settings_collapse',
-        'st_activity_show', 'st_activity_hide',
-        'st_schedule', 'st_schedule_title', 'st_schedule_interval',
-        'st_schedule_hours', 'st_schedule_daily',
-        'st_schedule_local_time', 'st_schedule_hint',
-        'st_schedule_save', 'st_schedule_summary_interval',
-        'st_schedule_summary_daily', 'st_schedule_invalid_hours',
-        'st_schedule_invalid_time', 'st_schedule_saved',
-        'st_scan_queued', 'st_waiting_schedule', 'st_stopping',
-        'retry_short', 'requeue_short',
-        'filename_mode_setting', 'filename_mode_full',
-        'filename_mode_code', 'filename_mode_desc',
-    }
+def test_current_version_and_global_copy_are_complete():
+    assert gui_modern.APP_VERSION == '1.0.0'
     for language, strings in locales.STRINGS.items():
         assert strings['version_label'] == 'v1.0.0', language
-        assert required <= strings.keys(), language
-
-
-def test_windows_version_resources_match_app_version():
-    root = Path(__file__).resolve().parents[1]
-    workflow = (root / '.github' / 'workflows' / 'windows-build.yml').read_text(
-        encoding='utf-8')
-    assert '$expected = "1.0.0.0"' in workflow
-    packaging = root / 'packaging' / 'windows'
-    generator = (packaging / 'gen_version.py').read_text(
-        encoding='utf-8')
-    assert 'VERSION = (1, 0, 0, 0)' in generator
-    for name in ('Velour.version', 'Velour_Watcher.version'):
-        resource = (packaging / name).read_text(encoding='utf-8')
-        assert 'filevers=(1, 0, 0, 0)' in resource
-        assert "StringStruct('FileVersion', '1.0.0.0')" in resource
-        assert "StringStruct('ProductName', 'Velour')" in resource
-    for name in ('Velour.spec', 'Velour_Watcher.spec'):
-        spec = (packaging / name).read_text(encoding='utf-8')
-        assert 'qt_runtime(SPECPATH)' in spec
-    runtime = (packaging / 'qt_runtime.py').read_text(encoding='utf-8')
-    assert "'numpy._core._exceptions'" in runtime
-
-
-def test_windows_distribution_is_hardened_and_verifiable():
-    root = Path(__file__).resolve().parents[1]
-    browse_spec = (
-        root / 'packaging' / 'windows' / 'Velour.spec'
-    ).read_text(encoding='utf-8')
-    watch_spec = (
-        root / 'packaging' / 'windows' / 'Velour_Watcher.spec'
-    ).read_text(encoding='utf-8')
-    workflow = (
-        root / '.github' / 'workflows' / 'windows-build.yml'
-    ).read_text(encoding='utf-8')
-
-    for spec in (browse_spec, watch_spec):
-        assert 'upx=False' in spec
-        assert 'upx=True' not in spec
-
-    # Both native Qt workspaces expose updates and share the pinned runtime.
-    runtime = (root / 'packaging' / 'windows' / 'qt_runtime.py').read_text(encoding='utf-8')
-    assert "'velour.core.updater'" in runtime
-    for spec in (browse_spec, watch_spec):
-        assert 'qt_runtime(SPECPATH)' in spec
-        assert "excludes=['tkinter', 'customtkinter']" in spec
-    assert "'PySide6_Essentials'" in runtime
-
-    # Keep the convenient one-file build, but also ship a SmallTool onedir
-    # fallback that does not self-extract through a _MEI directory.
-    assert 'exclude_binaries=True' in watch_spec
-    assert 'COLLECT(' in watch_spec
-    assert "name='Velour_Watcher_portable'" in watch_spec
-    assert "portable = '--portable' in sys.argv" in watch_spec
-    assert 'Velour_Watcher.spec -- --portable' in workflow
-
-    # The official PyInstaller guidance recommends rebuilding its bootloader
-    # from source to reduce false positives tied to widely shared bootloaders.
-    assert 'PYINSTALLER_COMPILE_BOOTLOADER' in workflow
-    assert '--no-binary=PyInstaller' in workflow
-    assert 'pip uninstall --yes PyInstaller' in workflow
-    assert 'pip cache remove PyInstaller' in workflow
-    # Keep the previously qualified PyInstaller release for this hotfix;
-    # only the bootloader provenance changes.
-    assert 'pyinstaller==6.13.0' in workflow.lower()
-
-    # Checksums and provenance help users verify origin.  They do not replace
-    # Authenticode and must remain separate from malware-detection claims.
-    assert 'Velour_Watcher_portable.zip' in workflow
-    assert 'Velour_SHA256SUMS.txt' in workflow
-    assert '-Path "dist\\Velour_Watcher_portable"' in workflow
-    assert '-Path "dist\\Velour_Watcher_portable\\*"' not in workflow
-    assert 'actions/attest@v4' in workflow
-    assert 'attestations: write' in workflow
-    assert 'Compatibility alias is not byte-identical' not in workflow
-    for documentation in (
-        '"README.md"',
-        '"README.en.md"',
-        '"README.zh-CN.md"',
-        '"README.ja.md"',
-        '"THIRD_PARTY_NOTICES.md"',
-        '"WINDOWS_SECURITY.md"',
-    ):
-        assert documentation in workflow
 
 
 def test_all_readme_languages_are_complete_and_cross_linked():
@@ -202,7 +93,7 @@ def test_main_readme_describes_the_fork_release_and_implemented_features():
     assert all(token in text for token in (
         'https://github.com/NotMort1s/Velour/releases',
         'v1.0.0', 'Hanime1 创作者追踪', '连接诊断',
-        'Velour.exe', 'Velour_Watcher.exe', 'docs/docker-cli.md',
+        'Velour.exe', 'scripts/bump_version.py', 'docs/docker-cli.md',
     ))
 
 
@@ -261,76 +152,26 @@ def test_modern_defers_initial_workers_until_mainloop():
     assert calls == [('update', {'manual': False}), ('categories', {})]
 
 
-def test_smalltool_balances_category_and_activity_regions():
-    assert jable_smalltool.DEFAULT_WINDOW_WIDTH == 1180
-    assert jable_smalltool.DEFAULT_WINDOW_HEIGHT == 780
-    assert ui_theme.category_columns_for_width(
-        jable_smalltool.DEFAULT_WINDOW_WIDTH) == 3
-
-    source = inspect.getsource(jable_smalltool.SmallToolApp._build_ui)
-    assert "main.pack(fill='both', expand=True" in source
-    assert 'main.grid_columnconfigure(0, weight=1)' in source
-    assert 'main.grid_rowconfigure(1, weight=1)' in source
-    assert 'cfg_card.grid(row=0' in source
-    assert 'selection.grid(row=1' in source
-    assert 'ctrl.grid(row=2' in source
-    assert 'prog_outer.grid(row=3' in source
-    assert 'activity.grid(row=4' in source
-    assert 'prog_outer.grid_remove()' in source
-    assert 'activity.grid_remove()' in source
-
-    collapse_source = inspect.getsource(
-        jable_smalltool.SmallToolApp._set_categories_collapsed)
-    assert '1, weight=0, minsize=0' in collapse_source
-    assert '1, weight=1, minsize=0' in collapse_source
-
-    start_source = inspect.getsource(
-        jable_smalltool.SmallToolApp._start_worker)
-    check_source = inspect.getsource(
-        jable_smalltool.SmallToolApp._check_now)
-    assert '_set_categories_collapsed(True)' not in start_source
-    assert '_set_categories_collapsed(True)' not in check_source
-
-
-def test_both_apps_expose_windows_proxy_mode_and_mode_aware_status():
+def test_app_exposes_windows_proxy_mode_and_mode_aware_status():
     modern_ui = inspect.getsource(gui_modern.ModernApp._build_settings_tab)
-    smalltool_ui = inspect.getsource(jable_smalltool.SmallToolApp._build_ui)
-    for source in (modern_ui, smalltool_ui):
-        assert "text=T('proxy_windows')" in source
-        assert 'command=self._on_proxy_windows' in source
-
-    for cls in (gui_modern.ModernApp, jable_smalltool.SmallToolApp):
-        status_source = inspect.getsource(cls._refresh_proxy_status)
-        assert "config.get_proxy_mode()" in status_source
-        assert "config.refresh_system_proxy()" in status_source
-        assert "T('proxy_windows_pac')" in status_source
+    assert "text=T('proxy_windows')" in modern_ui
+    assert 'command=self._on_proxy_windows' in modern_ui
+    status_source = inspect.getsource(gui_modern.ModernApp._refresh_proxy_status)
+    assert "config.get_proxy_mode()" in status_source
+    assert "config.refresh_system_proxy()" in status_source
+    assert "T('proxy_windows_pac')" in status_source
 
 
-def test_both_apps_expose_shared_recognition_quality_without_squeezing_copy():
+def test_app_exposes_shared_recognition_quality_without_squeezing_copy():
     modern_ui = inspect.getsource(gui_modern.ModernApp._build_settings_tab)
-    smalltool_ui = inspect.getsource(jable_smalltool.SmallToolApp._build_ui)
-
     assert 'self._recognition_quality_var = ctk.StringVar(' in modern_ui
     assert 'wraplength=SETTINGS_INLINE_HELP_WRAP' in modern_ui
-    assert 'self._recognition_quality_var = tk.StringVar(' in smalltool_ui
-    assert "wraplength=286" in smalltool_ui
-    for source in (modern_ui, smalltool_ui):
-        assert "T('recognition_quality_setting')" in source
-        assert 'values=self._recognition_quality_values()' in source
-        assert "T('recognition_quality_desc')" in source
-
-    snapshot_source = inspect.getsource(
-        jable_smalltool.SmallToolApp._snapshot_ui_state)
-    restore_source = inspect.getsource(
-        jable_smalltool.SmallToolApp._restore_ui_state)
-    close_source = inspect.getsource(jable_smalltool.SmallToolApp._on_close)
-    assert "'recognition_quality': config.get_recognition_quality()" in (
-        snapshot_source)
-    assert '_recognition_quality_label(' in restore_source
-    assert "'recognition_quality'" not in close_source
+    assert "T('recognition_quality_setting')" in modern_ui
+    assert 'values=self._recognition_quality_values()' in modern_ui
+    assert "T('recognition_quality_desc')" in modern_ui
 
 
-def test_both_quality_selectors_persist_to_shared_config(monkeypatch):
+def test_quality_selector_persists_to_shared_config(monkeypatch):
     locales.set_lang('en')
 
     class _Var:
@@ -352,21 +193,8 @@ def test_both_quality_selectors_persist_to_shared_config(monkeypatch):
     modern._on_recognition_quality_change(
         locales.STRINGS['en']['recognition_quality_balanced'])
 
-    monkeypatch.setattr(
-        jable_smalltool.config, 'set_recognition_quality',
-        lambda value: saved.append(('smalltool', value)) or value)
-    smalltool = jable_smalltool.SmallToolApp.__new__(
-        jable_smalltool.SmallToolApp)
-    smalltool._recognition_quality_var = _Var()
-    assert smalltool._recognition_quality_values()[0] == 'Auto (recommended)'
-    assert smalltool._recognition_quality_from_label(
-        'Auto (recommended)') == 'auto'
-    smalltool._on_recognition_quality_change(
-        locales.STRINGS['en']['recognition_quality_fast'])
-
-    assert saved == [('modern', 'balanced'), ('smalltool', 'fast')]
+    assert saved == [('modern', 'balanced')]
     assert modern._recognition_quality_var.value == 'Balanced'
-    assert smalltool._recognition_quality_var.value == 'Fast'
 
 
 def test_modern_concurrency_is_editable_persisted_and_clamped(monkeypatch):
@@ -413,12 +241,10 @@ def test_modern_concurrency_is_editable_persisted_and_clamped(monkeypatch):
     assert app._conc_var.get() == '32'
 
 
-def test_both_apps_expose_and_persist_per_video_worker_limit(monkeypatch):
+def test_app_exposes_and_persists_per_video_worker_limit(monkeypatch):
     modern_ui = inspect.getsource(gui_modern.ModernApp._build_settings_tab)
-    smalltool_ui = inspect.getsource(jable_smalltool.SmallToolApp._build_ui)
-    for source in (modern_ui, smalltool_ui):
-        assert "T('max_workers_per_video_setting')" in source
-        assert "'max_workers_per_video_desc'" in source
+    assert "T('max_workers_per_video_setting')" in modern_ui
+    assert "'max_workers_per_video_desc'" in modern_ui
 
     assert gui_modern.SETTINGS_INLINE_HELP_WRAP <= 620
     assert modern_ui.count(
@@ -447,25 +273,15 @@ def test_both_apps_expose_and_persist_per_video_worker_limit(monkeypatch):
     modern._workers_var = _Var('99')
     modern._on_workers_change()
 
-    monkeypatch.setattr(
-        jable_smalltool.config, 'set_max_workers_per_video', _save)
-    smalltool = jable_smalltool.SmallToolApp.__new__(
-        jable_smalltool.SmallToolApp)
-    smalltool._workers_var = _Var('2')
-    smalltool._on_workers_change()
-
-    assert saved == [99, 2]
+    assert saved == [99]
     assert modern._workers_var.get() == '16'
-    assert smalltool._workers_var.get() == '2'
 
 
-def test_both_apps_expose_and_persist_filename_mode(monkeypatch):
+def test_app_exposes_and_persists_filename_mode(monkeypatch):
     modern_ui = inspect.getsource(gui_modern.ModernApp._build_settings_tab)
-    watcher_ui = inspect.getsource(jable_smalltool.SmallToolApp._build_ui)
-    for source in (modern_ui, watcher_ui):
-        assert "T('filename_mode_setting')" in source
-        assert "T('filename_mode_desc')" in source
-        assert 'command=self._on_filename_mode_change' in source
+    assert "T('filename_mode_setting')" in modern_ui
+    assert "T('filename_mode_desc')" in modern_ui
+    assert 'command=self._on_filename_mode_change' in modern_ui
 
     class _Var:
         def __init__(self, value=''):
@@ -489,14 +305,8 @@ def test_both_apps_expose_and_persist_filename_mode(monkeypatch):
     modern._filename_mode_var = _Var()
     modern._on_filename_mode_change(modern._filename_mode_values()[1])
 
-    watcher = jable_smalltool.SmallToolApp.__new__(
-        jable_smalltool.SmallToolApp)
-    watcher._filename_mode_var = _Var()
-    watcher._on_filename_mode_change(watcher._filename_mode_values()[1])
-
-    assert saved == ['code-only', 'code-only']
+    assert saved == ['code-only']
     assert modern._filename_mode_var.get() == modern._filename_mode_values()[1]
-    assert watcher._filename_mode_var.get() == watcher._filename_mode_values()[1]
 
 
 def test_language_rebuild_commits_the_focused_worker_entry(monkeypatch):
@@ -521,22 +331,7 @@ def test_language_rebuild_commits_the_focused_worker_entry(monkeypatch):
     assert modern._commit_workers_preference() == 3
     assert "'max_workers_per_video': self._commit_workers_preference()" in (
         inspect.getsource(gui_modern.ModernApp._apply_language))
-
-    monkeypatch.setattr(
-        jable_smalltool.config, 'get_max_workers_per_video', lambda: 16)
-    monkeypatch.setattr(
-        jable_smalltool.config, 'set_max_workers_per_video',
-        lambda value: saved.append(('smalltool', value)) or int(value))
-    smalltool = jable_smalltool.SmallToolApp.__new__(
-        jable_smalltool.SmallToolApp)
-    smalltool._workers_var = _Var('3')
-    assert smalltool._commit_workers_preference() == 3
-    assert "'max_workers_per_video': self._commit_workers_preference()" in (
-        inspect.getsource(jable_smalltool.SmallToolApp._snapshot_ui_state))
-    assert "snapshot['max_workers_per_video']" in inspect.getsource(
-        jable_smalltool.SmallToolApp._restore_ui_state)
-
-    assert saved == [('modern', 3), ('smalltool', 3)]
+    assert saved == [('modern', 3)]
 
 
 def test_supjav_thumbnail_context_reuses_cf_override_only_on_trusted_zone(
@@ -655,34 +450,3 @@ def test_stale_supjav_thumbnail_override_retries_without_credentials(
     }
     assert calls[1]['headers'] == gui_modern.headers
     assert 'cookies' not in calls[1]
-
-
-def test_global_version_selector_saves_internal_preference(monkeypatch):
-    app = jable_smalltool.SmallToolApp.__new__(jable_smalltool.SmallToolApp)
-    app._cfg = {}
-    saved = []
-    monkeypatch.setattr(
-        jable_smalltool, 'update_config',
-        lambda patch, **_kwargs: saved.append(dict(patch)))
-
-    app._on_version_change(jable_smalltool.T('st_pref_uncensored'))
-
-    assert app._cfg['version_preference'] == 'uncensored'
-    assert saved[-1]['version_preference'] == 'uncensored'
-
-
-def test_smalltool_selected_count_reflects_target_vars_only():
-    app = jable_smalltool.SmallToolApp.__new__(jable_smalltool.SmallToolApp)
-    captured = {}
-    app._selected_count_lbl = types.SimpleNamespace(
-        configure=lambda **kwargs: captured.update(kwargs))
-    app._check_vars = {
-        'JableTV|__group__|feeds': types.SimpleNamespace(get=lambda: True),
-        'JableTV|feed:latest': types.SimpleNamespace(get=lambda: True),
-        'MissAV|feed:latest': types.SimpleNamespace(get=lambda: False),
-    }
-
-    app._update_selected_count()
-
-    assert captured['text'].startswith('1 ')
-    assert captured['text_color'] is ui_theme.ACCENT

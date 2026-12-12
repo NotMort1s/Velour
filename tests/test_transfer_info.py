@@ -73,35 +73,3 @@ def test_saved_probe_notice_does_not_restore_a_fake_running_check(tmp_path):
     row, = restored.snapshot_items()
     assert row.state == '未完成' and row.resume_hint == 'needs_check'
     assert restored.active_count == 0
-
-
-@pytest.mark.parametrize('failure', ['exception', 'false_result'])
-def test_watcher_keeps_direct_resume_data_after_temporary_download_failure(tmp_path, monkeypatch, failure):
-    from velour.core import watcher
-    from velour.core.watcher_store import WatcherStore
-    partial = tmp_path / 'controlled.part'
-    partial.write_bytes(b'verified saved bytes')
-    class Job:
-        _cancel_job = False
-        _resolution_pref = '720'
-        transfer_info = TransferInfo('direct', True, 'resuming')
-        def is_url_vaildate(self): return True
-        def is_target_video_exist(self): return False
-        def cleanup_temp(self):
-            partial.unlink()
-            return True
-        def start_download(self):
-            self._progress_callback(4, 16, 10)
-            if failure == 'exception':
-                raise ConnectionError('controlled direct disconnection')
-            return False
-    monkeypatch.setattr(watcher.M3U8Sites, 'CreateSite', lambda *args: Job())
-    logs = []
-    worker = watcher.SmallToolWorker(logs.append, storage=WatcherStore(tmp_path / 'profile'))
-    marked = []
-    worker._mark_seen = lambda *args, **kwargs: marked.append(args)
-    result = worker._download_one({'url': 'https://supjav.com/123.html', 'title': 'controlled'}, str(tmp_path))
-    assert partial.exists()
-    assert result == 'download_incomplete'
-    assert marked == []
-    assert any(locales.T('direct_quality_unknown', resolution='720') in line for line in logs)

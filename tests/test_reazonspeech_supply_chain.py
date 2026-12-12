@@ -5,7 +5,7 @@ from velour.subtitles import engine
 
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = ROOT / '.github' / 'workflows' / 'windows-build.yml'
+WORKFLOW = ROOT / '.github' / 'workflows' / 'release.yml'
 
 PACK_NAME = 'UAV_reazonspeech_asr_v1.zip'
 PACK_SIZE = 186_186_197
@@ -49,16 +49,13 @@ def test_windows_ci_attests_and_uploads_only_end_user_app_assets():
 
     assert PACK_NAME not in workflow
     assert TRANSLATION_PACK_NAME not in workflow
-    assert 'actions/attest@v4' in workflow
-    assert 'compression-level: 0' in workflow
+    assert 'actions/attest-build-provenance@v2' in workflow
     assert 'Velour_SHA256SUMS.txt' in workflow
-    for asset in (
-        'Velour.exe',
+    assert 'Velour-$version-win-x64-portable.zip' in workflow
+    assert 'Velour-$version-win-x64-setup.exe' in workflow
+    for legacy_asset in (
         'Velour_Watcher.exe',
         'Velour_Watcher_portable.zip',
-    ):
-        assert f'dist/{asset}' in workflow
-    for legacy_asset in (
         'ALOS_Browse.exe',
         'ALOS_Watch.exe',
         'ALOS_Watch_portable.zip',

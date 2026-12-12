@@ -121,7 +121,7 @@ def test_runtime_source_and_entrypoints_use_velour_namespace():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert 'name = "velour"' in pyproject
     assert 'velour-browser = "velour.entrypoints.browse:main"' in pyproject
-    assert 'velour-watcher = "velour.entrypoints.watch:main"' in pyproject
+    assert 'PySide6' not in pyproject
     assert "alos =" not in pyproject.lower()
     assert list(ROOT.glob("*.py")) == []
 
@@ -149,14 +149,10 @@ def test_visible_runtime_branding_uses_velour():
             assert "UAV" not in strings[key]
 
 
-def test_canonical_windows_packaging_uses_velour_names():
-    packaging = ROOT / "packaging" / "windows"
-    for name in (
-        "Velour.spec",
-        "Velour.version",
-        "Velour_Watcher.spec",
-        "Velour_Watcher.version",
-    ):
-        assert (packaging / name).is_file()
-    assert not list(packaging.glob("ALOS_*.spec"))
-    assert not list(packaging.glob("UAV_*.spec"))
+def test_canonical_desktop_packaging_uses_velour_names():
+    import json
+    tauri = json.loads((ROOT / "desktop" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+    assert tauri["productName"] == "Velour"
+    assert tauri["mainBinaryName"] == "Velour"
+    assert tauri["version"] == metadata.VERSION
+    assert not (ROOT / "packaging" / "windows").exists()

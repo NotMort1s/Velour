@@ -23,6 +23,7 @@ CHOICES = {
     'theme': {'system', 'light', 'dark'},
     'lang': {'en', 'zh', 'zh-Hans', 'ja', 'th'},
     'completion_notification_style': config.COMPLETION_NOTIFICATION_STYLES,
+    'subscription_auto_check_minutes': set(config.VALID_SUBSCRIPTION_CHECK_INTERVALS),
 } | config.SUBSCRIBER_CHOICES
 LIMITS = {
     'download_concurrency': (config.MIN_DOWNLOAD_CONCURRENCY, config.MAX_DOWNLOAD_CONCURRENCY),
@@ -54,6 +55,8 @@ def read_preferences():
                 minimum_free_gb=config.get_minimum_free_gb(),
                 auto_retry_count=config.get_auto_retry_count(),
                 notify_on_complete=config.get_notify_on_complete(),
+                notify_on_tracking_new=config.get_notify_on_tracking_new(),
+                close_to_tray=config.get_close_to_tray(),
                 auto_collect_clipboard=config.get_auto_collect_clipboard(),
                 completion_notification_style=config.get_completion_notification_style(),
                 recognition_quality=config.get_recognition_quality(),
@@ -71,7 +74,8 @@ def save_preferences(values, manager):
     values = dict(values)
     unknown = values.keys() - (CHOICES.keys() | LIMITS.keys() | {
         'proxy_url', 'speed_limit_mbps', 'download_directory', 'filename_template',
-        'download_schedule', 'minimum_free_gb', 'notify_on_complete', 'auto_collect_clipboard',
+        'download_schedule', 'minimum_free_gb', 'notify_on_complete', 'notify_on_tracking_new',
+        'close_to_tray', 'auto_collect_clipboard',
         'browse_site_order', 'browse_default_site'} | config.SUBSCRIBER_BOOLEAN_DEFAULTS.keys())
     if unknown:
         raise ValueError('Unknown preference')
@@ -101,6 +105,10 @@ def save_preferences(values, manager):
         values['minimum_free_gb'] = value
     if 'notify_on_complete' in values and not isinstance(values['notify_on_complete'], bool):
         raise ValueError('Notification setting must be boolean')
+    if 'notify_on_tracking_new' in values and not isinstance(values['notify_on_tracking_new'], bool):
+        raise ValueError('Tracking notification setting must be boolean')
+    if 'close_to_tray' in values and not isinstance(values['close_to_tray'], bool):
+        raise ValueError('Close-to-tray setting must be boolean')
     if 'auto_collect_clipboard' in values and not isinstance(values['auto_collect_clipboard'], bool):
         raise ValueError('Clipboard setting must be boolean')
     for key in values.keys() & config.SUBSCRIBER_BOOLEAN_DEFAULTS.keys():

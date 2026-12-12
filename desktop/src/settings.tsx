@@ -26,7 +26,7 @@ const providers: [string, string][] = [
   ["local", "本地翻译"], ["openai", "OpenAI"], ["anthropic", "Anthropic"], ["gemini", "Gemini"], ["openai-compatible", "OpenAI 兼容服务"],
 ];
 const numberFields = new Set(["minimum_free_gb", "download_concurrency", "max_workers_per_video",
-  "slow_requeue_kbps", "auto_retry_count", "speed_limit_mbps"]);
+  "slow_requeue_kbps", "auto_retry_count", "speed_limit_mbps", "subscription_auto_check_minutes"]);
 const updateLabels: Record<string, string> = {
   idle: "尚未检查", checking: "正在检查发布版本…", disabled: "已按设置跳过启动检查",
   failed: "无法读取发布信息。请检查连接后重试。", current: "当前版本已是最新",
@@ -36,10 +36,11 @@ const proxyStatusLabels: Record<string, string> = {
   pac: "系统使用代理配置脚本（PAC）", invalid: "系统代理地址格式无效", disabled: "系统未启用代理",
 };
 
-export function SettingsPanel({ trackingRequest, active, connected, profilePath, theme, onTheme, language, onLanguage, onDestination, onCompletionPreview, onDisableCompletion, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
+export function SettingsPanel({ trackingRequest, active, connected, profilePath, theme, onTheme, language, onLanguage, onDestination, onCompletionPreview, onDisableCompletion, onCloseToTray, onNotifyTrackingNew, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
   { active: boolean; connected: boolean; profilePath?: string; theme: Theme;
     language: Language; onLanguage: (language: Language) => void; onDestination: (path: string) => void;
     onCompletionPreview: (style: string) => void; onDisableCompletion: () => void;
+    onCloseToTray: (enabled: boolean) => void; onNotifyTrackingNew: (enabled: boolean) => void;
     onTheme: (theme: Theme) => void; onDirty: (dirty: boolean) => void; resetSignal: number; trackingRequest: number;
     onUpdate: (version: string) => void; onCloseError: string; reconnect: () => Promise<void> }) {
   const t = translator(language, { ...trackingLabels, ...settingsLabels });
@@ -182,7 +183,11 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
       const saved = await request<Prefs>("settings.save", { group, values });
       setPrefs(saved); setDraft({});
       if (typeof saved.download_directory === "string") onDestination(saved.download_directory);
-      if (group === "notifications" && saved.notify_on_complete === false) onDisableCompletion();
+      if (group === "notifications") {
+        if (saved.notify_on_complete === false) onDisableCompletion();
+        if (typeof saved.close_to_tray === "boolean") onCloseToTray(saved.close_to_tray);
+        if (typeof saved.notify_on_tracking_new === "boolean") onNotifyTrackingNew(saved.notify_on_tracking_new);
+      }
       if (group === "appearance") onTheme(saved.theme as Theme);
       if (Object.hasOwn(values, "lang")) {
         const savedLanguage = languageOf(saved.lang);
@@ -232,6 +237,10 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
                 ["confirm", "确认后下载"], ["silent", "静默自动下载"], ["off", "禁用订阅作品下载"],
               ])}
               {toggle("subscription_check_on_startup", "打开应用时自动检查订阅")}
+              {selectField("subscription_auto_check_minutes", "定时自动检查订阅", [
+                ["0", "关闭（仅手动）"], ["30", "每 30 分钟"], ["60", "每 1 小时"],
+                ["180", "每 3 小时"], ["360", "每 6 小时"], ["720", "每 12 小时"], ["1440", "每 24 小时"],
+              ])}
               {toggle("select_skip_downloaded", "发现页全选时跳过下载过的作品")}
               {toggle("select_skip_blacklist", "发现页全选时跳过黑名单作者的作品")}
               {toggle("browse_refresh_after_creator_edit", "发现页修改名单后刷新当前页")}
@@ -309,7 +318,9 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
               <label className="settings-field">{t("数据目录")}<code>{profilePath}</code></label>
             </>}
             {group === "notifications" && <>
+              {toggle("close_to_tray", "关闭窗口时最小化到系统托盘")}
               {toggle("notify_on_complete", "下载完成时通知")}
+              {toggle("notify_on_tracking_new", "追踪发现新作品时通知")}
               {value("notify_on_complete") === true && <>
                 {selectField("completion_notification_style", "完成通知样式", [["strip", "简洁提示"], ["card", "通知卡片"], ["tasks", "带任务入口的卡片"]])}
                 <div className="settings-inline-actions"><Button type="button" disabled={disabled}

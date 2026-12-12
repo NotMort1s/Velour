@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from velour.apps import browse, watch
+from velour.apps import browse
 
 
 class Widget:
@@ -115,40 +115,6 @@ def test_same_column_resize_updates_wrapping(monkeypatch):
     before = dict(app.scheduled)
     app._on_root_resize(SimpleNamespace(widget=app, width=1280, height=820, x=300))
     assert app.scheduled == before
-
-
-def test_watcher_moves_do_not_reconfigure_height():
-    scroll = Widget(height=1)
-    app = SimpleNamespace(
-        _is_closing=False, _get_window_scaling=lambda: 1,
-        _settings_scroll=scroll, _category_columns=2, _resize_after_id=None,
-        _last_window_size=None,
-    )
-    for x in (100, 200):
-        watch.SmallToolApp._on_root_resize(
-            app, SimpleNamespace(widget=app, width=1000, height=800, x=x))
-    assert len(scroll.updates) == 1
-
-
-def test_watcher_unchanged_progress_is_not_repainted():
-    app = SimpleNamespace(
-        _is_closing=False, _rebuilding=False, _build_gen=0,
-        _prog_bar=Widget(), _prog_pct=Widget(), _prog_info=Widget(),
-        _prog_title=Widget(), _last_progress_snapshot=None,
-        _worker=SimpleNamespace(get_progress=lambda: (1, 4, 100, 'video'),
-                                get_scan_state=lambda: None),
-        _sync_worker_controls=lambda: None, _refresh_schedule_summary=lambda: None,
-        _set_progress_visible=lambda value: None,
-        _set_progress_display_mode=lambda mode: None,
-        after=lambda *args: None,
-    )
-    values = []
-    app._prog_bar.set = values.append
-    app._refresh_progress = watch.SmallToolApp._refresh_progress.__get__(app)
-    app._refresh_progress(0)
-    app._refresh_progress(0)
-    assert values == [0.25]
-    assert len(app._prog_title.updates) == 1
 
 
 def test_resize_burst_uses_latest_width_without_rebuilding(monkeypatch):

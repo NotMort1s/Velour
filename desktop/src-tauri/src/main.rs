@@ -16,6 +16,7 @@ mod migration;
 mod launch;
 mod update_install;
 mod completion;
+mod tray;
 
 const SAVED_WORKER_EXIT_TIMEOUT: Duration = Duration::from_secs(25);
 
@@ -461,11 +462,13 @@ fn main() {
         .manage(Core::default())
         .manage(file_review::Pending::default())
         .manage(completion::Completion::default())
+        .manage(tray::TrayState::default())
         .manage(StartupDraft(Mutex::new(initial)))
         .setup(move |app| {
             if let Some(window) = app.get_webview_window("main") {
                 file_review::install(&window)?;
             }
+            tray::install(app)?;
             let app_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
             app.manage(migration::Profiles::new(app.path().app_local_data_dir()?, profile, app_dir));
             Ok(())
@@ -478,12 +481,20 @@ fn main() {
             update_install::desktop_update_supported, update_install::desktop_update_install,
             completion::show_completion, completion::completion_content, completion::present_completion,
             completion::act_on_completion,
+            tray::set_close_to_tray, tray::quit_app,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     api.prevent_close();
-                    request_close(window.app_handle().clone());
+                    let app = window.app_handle();
+                    if app.state::<tray::TrayState>().should_hide_to_tray()
+                        && !app.state::<Core>().closing.load(Ordering::Acquire)
+                    {
+                        let _ = window.hide();
+                    } else {
+                        request_close(app.clone());
+                    }
                 }
             }
         })

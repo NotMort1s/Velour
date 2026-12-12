@@ -4,12 +4,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from velour.apps import browse, watch
+from velour.apps import browse
 from velour.core.queue_store import QueueSnapshotWriter
 from velour.core.task_queue import DownloadManager
 
 
-@pytest.mark.parametrize('kind', ['browser', 'watcher'])
+@pytest.mark.parametrize('kind', ['browser'])
 def test_tk_event_loop_remains_live_until_shutdown_owner_retires(tmp_path, monkeypatch, kind):
     import tkinter as tk
     try:
@@ -43,16 +43,6 @@ def test_tk_event_loop_remains_live_until_shutdown_owner_retires(tmp_path, monke
         root._thumb_executor = SimpleNamespace(shutdown=lambda **kw: None)
         root._poll_close_save = browse.ModernApp._poll_close_save.__get__(root)
         close = browse.ModernApp._on_close
-    else:
-        root._is_closing = False
-        root._build_gen = 0
-        root._cfg = {}
-        root._get_selected_targets = lambda: []
-        root._worker = SimpleNamespace(stop=lambda *a, **kw: None,
-                                       cancel_active_download=lambda: None,
-                                       wait_until_stopped=blocked)
-        monkeypatch.setattr(watch, 'update_config', lambda *a, **kw: saves.append(threading.current_thread()))
-        close = watch.SmallToolApp._on_close
 
     def heartbeat():
         if entered.is_set() and not release.is_set():

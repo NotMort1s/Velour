@@ -13,7 +13,6 @@ license-files = ["LICENSE"]
 authors = [{ name = "ALOS", email = "alos21750@users.noreply.github.com" }]
 dependencies = [
   "yt-dlp==2026.10.26",
-  "PySide6==6.10.2",
   "requests>=2.28.0",
   "PySocks>=1.7.1",
   "beautifulsoup4>=4.11.0",
@@ -53,7 +52,6 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-qt = ["PySide6==6.10.2"]
 dev = [
   "pytest>=8",
   "pytest-timeout>=2.3",
@@ -73,18 +71,13 @@ uav-downloader-cli = "velour.cli.headless:main"
 
 [project.gui-scripts]
 velour-browser = "velour.entrypoints.browse:main"
-velour-watcher = "velour.entrypoints.watch:main"
 uav-browser = "velour.entrypoints.browse:main"
-uav-watcher = "velour.entrypoints.watch:main"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[tool.setuptools.package-data]
-"velour.ui.qt" = ["*.qml", "icons/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

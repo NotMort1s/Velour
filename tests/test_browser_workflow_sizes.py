@@ -90,23 +90,6 @@ def test_default_directory_is_saved_without_changing_existing_destinations(tmp_p
     assert item.dest == 'old-folder'
 
 
-def test_unknown_total_byte_updates_reach_qt_model_without_a_percentage_change():
-    pytest.importorskip('PySide6')
-    from PySide6.QtCore import QCoreApplication, Qt
-    from velour.ui.qt.task_model import DownloadListModel
-    QCoreApplication.instance() or QCoreApplication([])
-    manager, context = task()
-    manager._on_context_progress(context, 2**32, 0, 2048)
-    model = DownloadListModel(); model.refresh(manager.snapshot_items())
-    assert model.ROLES[Qt.UserRole + 9] == b'selected'
-    changes = []
-    model.dataChanged.connect(lambda first, last, roles: changes.extend(roles))
-    manager._on_context_progress(context, 2**32 + 1024, 0, 2048)
-    model.refresh(manager.snapshot_items())
-    role = next(role for role, field in model.ROLES.items() if field == b'downloaded_bytes')
-    assert role in changes and model.data(model.index(0), role) == 2**32 + 1024
-
-
 def test_queue_listing_url_reports_correct_action_without_partial_import(tmp_path):
     from velour.core.task_service import TaskService
     service = TaskService(str(tmp_path / 'queue.csv'))
@@ -117,33 +100,3 @@ def test_queue_listing_url_reports_correct_action_without_partial_import(tmp_pat
         assert not service.manager.snapshot_items()
     finally: service.close().result(3); service.abandon()
 
-
-def test_browse_refresh_retry_and_visible_criteria():
-    pytest.importorskip('PySide6')
-    from PySide6.QtCore import QCoreApplication
-    from velour.ui.qt.browse_controller import BrowseController
-    QCoreApplication.instance() or QCoreApplication([])
-    browser = BrowseController(SimpleNamespace())
-    browser.timer.stop(); browser._worker.close()
-    pending = []
-    def submit(work):
-        future = Future(); pending.append(future); return future
-    browser._worker = SimpleNamespace(submit=submit, close=lambda: None)
-    try:
-        browser.load('JableTV', 'https://jable.tv/categories/a/', '', 2)
-        assert browser.status == 'loading' and browser.loading
-        pending[-1].set_result(dict(base='https://jable.tv/categories/a/', categories=[dict(name='A', url='https://jable.tv/categories/a/')], videos=[dict(url='https://jable.tv/videos/test/', title='Fixture')]))
-        browser.poll()
-        assert browser.status == 'success' and browser.categoryIndex == 0
-        browser.refresh()
-        assert browser._requested_page == 2 and browser._base.endswith('/a/')
-        pending[-1].set_exception(OSError('fixture timeout')); browser.poll()
-        assert browser.status == 'error' and browser.loadError == 'fixture timeout'
-        assert browser.model.rowCount() == 1
-        browser.retryLoad(); pending[-1].set_result(dict(base=browser._base, categories=[], videos=[])); browser.poll()
-        assert browser.status == 'end' and browser.model.rowCount() == 1
-        browser.search('new keyword')
-        assert browser.query == 'new keyword' and browser._base == '' and browser.categoryIndex == -1
-        browser.loadSite('MissAV')
-        assert browser.query == '' and browser.categoryIndex == -1
-    finally: browser.close()

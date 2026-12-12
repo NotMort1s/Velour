@@ -457,10 +457,8 @@ def test_hanime1_missing_watch_title_recovers_name_without_replacing_source(tmp_
 def test_hanime1_is_exposed_by_every_desktop_browser_and_listing_detection():
     from velour.legacy.browser import BrowsePanel
     from velour.apps.browse import ModernApp, SITES as MODERN_SITES
-    from velour.apps.watch_categories import SITES as SMALLTOOL_SITES
 
     assert MODERN_SITES['Hanime1']['browser'] is Hanime1Browser
-    assert SMALLTOOL_SITES['Hanime1']['browser'] is Hanime1Browser
     assert BrowsePanel.SITES['Hanime1']['browser'] is Hanime1Browser
     assert ModernApp._is_listing_url(
         None, 'https://hanime1.me/watch?v=407751') is False

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from velour.apps import downloads
-from velour.core import config, task_queue, task_service, watcher
+from velour.core import config, task_queue, task_service
 from velour.core.task_service import TaskService
 
 GIB = 1024**3
@@ -48,20 +48,6 @@ def test_manual_resume_reports_low_space_even_with_dispatch_paused(monkeypatch, 
         assert item.state == '已暫停' and not service.manager.pending_count
     finally:
         service.close().result(timeout=3)
-
-
-def test_watcher_reports_low_space_before_opening_site(monkeypatch, tmp_path):
-    messages, statuses = [], []
-    worker = watcher.SmallToolWorker(
-        messages.append, lambda key, *args: statuses.append(key),
-        storage=SimpleNamespace(load_seen=dict))
-    monkeypatch.setattr(watcher, 'download_space_warning', lambda dest: 'Low space')
-    monkeypatch.setattr(watcher.M3U8Sites, 'CreateSite',
-                        lambda *args, **kwargs: pytest.fail('Opened site while under threshold'))
-
-    assert worker._download_one({'url': URL}, str(tmp_path)) == 'storage_failed'
-    assert messages[-1].endswith('Low space') and statuses[-1] == 'st_storage_failed'
-    assert worker._stop.is_set()
 
 
 def test_running_download_pauses_without_discarding_cache(monkeypatch, tmp_path):

@@ -14,11 +14,12 @@ GROUPS = {
                            'filename_template', 'download_schedule', 'download_concurrency', 'auto_collect_clipboard',
                            'max_workers_per_video', 'slow_requeue_kbps', 'auto_retry_count', 'speed_limit_mbps'}),
     'tracking': frozenset(config.SUBSCRIBER_BOOLEAN_DEFAULTS.keys() | config.SUBSCRIBER_CHOICES.keys()
-                          ) - {'disable_auto_update'},
+                          | config.SUBSCRIBER_INTEGER_DEFAULTS.keys()) - {'disable_auto_update'},
     'connection': frozenset({'proxy_mode', 'proxy_url', 'browse_default_site', 'browse_site_order'}),
     'subtitles': frozenset({'subtitle_mode', 'recognition_quality'}),
     'appearance': frozenset({'theme', 'lang'}),
-    'notifications': frozenset({'notify_on_complete', 'completion_notification_style'}),
+    'notifications': frozenset({'notify_on_complete', 'notify_on_tracking_new', 'close_to_tray',
+                                'completion_notification_style'}),
     'updates': frozenset({'disable_auto_update'}),
 }
 
@@ -82,6 +83,10 @@ class WorkbenchSettings:
                 tracking.reload_settings()
             if 'notify_on_complete' in values:
                 self.app.notify_on_complete = result['notify_on_complete']
+            if 'notify_on_tracking_new' in values:
+                self.app.notify_on_tracking_new = result['notify_on_tracking_new']
+            if 'close_to_tray' in values:
+                self.app.close_to_tray = result['close_to_tray']
             if 'auto_collect_clipboard' in values:
                 self.app.auto_collect_clipboard = result['auto_collect_clipboard']
             if 'theme' in values:

@@ -7,7 +7,7 @@ from velour.core.stop import StopTimeoutError
 
 import pytest
 
-from velour.apps import browse, watch
+from velour.apps import browse
 from velour.core.task_queue import DownloadManager
 from velour.core.queue_store import QueueSnapshotWriter
 
@@ -77,34 +77,6 @@ def test_browser_final_save_waits_for_actual_worker_and_preserves_pause(tmp_path
         app._queue_writer.close(); app._queue_writer.wait_closed(3)
 
 
-def test_watcher_close_waits_in_background_and_does_not_hide_save_errors(monkeypatch):
-    entered, release = threading.Event(), threading.Event()
-    scheduled, destroyed, calls, prompts = [], [], [], []
-    def cancel():
-        calls.append(threading.current_thread())
-    def wait(timeout=None):
-        entered.set()
-        return release.wait(timeout)
-    worker = SimpleNamespace(stop=lambda *a, **kw: None, cancel_active_download=cancel, wait_until_stopped=wait)
-    app = SimpleNamespace(_is_closing=False, _build_gen=1, _worker=worker, _cfg={},
-        _get_selected_targets=lambda: [], after=lambda delay, callback: scheduled.append(callback),
-        destroy=lambda: destroyed.append(True))
-    monkeypatch.setattr(watch, 'update_config', lambda *a, **kw: (_ for _ in ()).throw(OSError('controlled save error')))
-    monkeypatch.setattr(watch.messagebox, 'askretrycancel', lambda *a, **kw: prompts.append(a) or False)
-    try:
-        watch.SmallToolApp._on_close(app)
-        assert entered.wait(2) and not destroyed
-        assert calls[0] is not threading.current_thread()
-        release.set()
-        assert app._close_attempt.wait(3)
-        scheduled.pop(0)()
-        assert prompts and 'controlled save error' in prompts[0][1]
-        assert destroyed == [True]
-    finally:
-        release.set()
-        if getattr(app, '_close_attempt', None): app._close_attempt.wait(3)
-
-
 def test_browser_retry_retries_stop_and_save_then_retires_writer(tmp_path, monkeypatch):
     app, scheduled, destroyed = app_browser(tmp_path)
     attempts, prompts = [], []
@@ -170,28 +142,3 @@ def test_browser_close_waits_for_cancelled_listing_ownership(tmp_path):
         if getattr(app,'_close_attempt',None):app._close_attempt.wait(3)
         app._queue_writer.close();app._queue_writer.wait_closed(3)
 
-
-def test_watcher_save_retry_writes_the_captured_draft(monkeypatch):
-    scheduled,destroyed,writes=[],[],[]
-    save_entered,save_release=threading.Event(),threading.Event()
-    worker=SimpleNamespace(stop=lambda *a,**kw:None,cancel_active_download=lambda:None,
-                           wait_until_stopped=lambda **kw:True)
-    app=SimpleNamespace(_is_closing=False,_build_gen=0,_worker=worker,_cfg={},
-        _get_selected_targets=lambda:[],after=lambda delay,callback:scheduled.append(callback),
-        destroy=lambda:destroyed.append(True))
-    def save(patch,**kwargs):
-        writes.append(dict(patch))
-        if len(writes)==1:
-            save_entered.set()
-            assert save_release.wait(3)
-            raise OSError('controlled first save failure')
-    monkeypatch.setattr(watch,'update_config',save)
-    monkeypatch.setattr(watch.messagebox,'askretrycancel',lambda *args:True)
-    watch.SmallToolApp._on_close(app)
-    assert save_entered.wait(2)
-    save_release.set()
-    assert app._close_attempt.wait(2) and not destroyed
-    scheduled.pop(0)()
-    assert app._close_attempt.wait(2)
-    scheduled.pop(0)()
-    assert destroyed==[True] and len(writes)==2 and writes[0]==writes[1]

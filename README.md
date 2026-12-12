@@ -100,7 +100,7 @@
 ### 3. 高可靠传输、本机 AI 字幕与无人值守
 - **稳健下载内核**：多线程 HLS / 直连断点续传、磁盘剩余空间自动暂停保护、低速重排、原生拖放文本/列表/视频、后台可中止分批导入、安全退出落盘确认。
 - **本机日语识别与字幕翻译**：内置离线语音识别与多引擎翻译（本地模型 / OpenAI / Anthropic / Gemini / 兼容接口），详见 [AI 字幕文档](docs/ai-subtitles.md)。
-- **Watcher 定时追新 & Docker / CLI**：保留独立的 **Velour Watcher** 定时监控工具与 **Docker / CLI**（含可选 Web 队列），详见 [Docker / CLI 文档](docs/docker-cli.md)。
+- **追踪定时查新、系统托盘与 Docker / CLI**：内置追踪定时自动检查（30 分钟至 24 小时可调）、系统托盘常驻与桌面通知（下载完成 / 追踪发现新作品一键直达），同时保留无头 **Docker / CLI**（含可选 Web 队列），详见 [Docker / CLI 文档](docs/docker-cli.md)。
 
 > 💡 **整理推荐**：建议搭配 [VideoCull](https://videocull.app/) 使用，在下载完成后快速预览与整理本地视频，找出重复或画面相似文件。
 
@@ -112,7 +112,7 @@
 flowchart LR
   subgraph Desktop["Velour · Tauri v2 + SpaceUI 桌面端"]
     UI["React + SpaceUI 前端\n(虚拟队列 · 可定制发现 · 追踪 · 设置)"]
-    Tauri["Tauri v2 Rust 壳\n(原生文件对话 · 拖放 · 安全退出)"]
+    Tauri["Tauri v2 Rust 壳\n(系统托盘 · 桌面通知 · 拖放 · 安全退出)"]
     UI <--> Tauri
   end
 
@@ -129,14 +129,12 @@ flowchart LR
   end
 
   subgraph Companion["配套运行形态"]
-    Watcher["Velour_Watcher.exe\n定时分类追新"]
     Docker["Docker / CLI\n无头批量 & Web 队列"]
   end
 
   Tauri <-->|"stdin / stdout"| RPC
   Queue --> Data["%APPDATA%\\Velour\n(自动平滑承接旧版 UAV Downloader 数据)"]
   Sub --> Data
-  Watcher -.->|"共用核心引擎"| Sites
   Docker -.->|"共用核心引擎"| Queue
 ```
 
@@ -150,7 +148,6 @@ flowchart LR
 | :--- | :--- | :--- |
 | `Velour-1.0.0-win-x64-portable.zip` | 便携免安装版 | 解压后包含 `Velour.exe`、`velour-core.exe` 与 `_internal/`（需保持在同一目录），直接运行即可。 |
 | `Velour-1.0.0-win-x64-setup.exe` | Windows 安装版 | 标准 NSIS 安装向导，支持开始菜单快捷方式与常规升级。 |
-| `Velour_Watcher.exe` / `Velour_Watcher_portable.zip` | 定时追新工具 | 独立运行的定时分类监控下载器，支持间隔或每日定时检查。 |
 | `Velour_SHA256SUMS.txt` | 完整性校验 | 核验同一 Release 下所有 Windows 发布文件的 SHA-256 摘要。 |
 
 ### 🔄 从旧版 `UAV Downloader` / `UAV_Browser.exe` 平滑迁移
@@ -172,16 +169,18 @@ python -m pip install -e ".[dev]"
 # 2. 运行自动化回归测试
 pytest
 
-# 3. 启动 Velour 桌面端开发模式（或运行独立入口）
+# 3. 启动 Velour 桌面端开发模式（或使用无头 CLI）
 cd desktop
 npm ci
 npm run tauri -- dev
-# 也可直接运行 CLI 或 Watcher：
-# velour-browser
-# velour-watcher
+# 无头命令行下载：
+# velour-cli --help
+
+# 4. 一键同步全仓版本号并触发自动发版（可选 --dry-run / --check）
+python scripts/bump_version.py 1.1.0 --commit --tag --push
 ```
 
-如需构建 Windows 发布包（`Velour.exe` + `velour-core.exe` + NSIS 安装程序），可运行 [desktop/build-preview.ps1](desktop/build-preview.ps1)，或直接使用自动化流水线 [Velour CI](.github/workflows/ci.yml) 与 [Velour Release](.github/workflows/release.yml)（推送 `v*` 标签即可自动编译便携版、安装版、Watcher、校验和并发布 GitHub Release；传统构建见 [windows-build](.github/workflows/windows-build.yml)）。Docker / NAS 部署请参阅 [Docker / CLI 文档](docs/docker-cli.md)。
+如需构建 Windows 发布包（`Velour.exe` + `velour-core.exe` + NSIS 安装程序），可运行 [desktop/build-preview.ps1](desktop/build-preview.ps1)，或直接使用自动化流水线 [Velour CI](.github/workflows/ci.yml) 与 [Velour Release](.github/workflows/release.yml)（推送 `velour-v*` / `v*` 标签即可自动编译便携版、安装版、校验和并发布 GitHub Release）。Docker / NAS 部署请参阅 [Docker / CLI 文档](docs/docker-cli.md)。
 
 ---
 
