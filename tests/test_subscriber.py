@@ -72,7 +72,7 @@ def test_watch_artist_is_not_uploader_and_search_link_is_validated():
     assert canonical_watch('https://hanime1.me/watch?v=1&v=2') == ''
 
 
-def test_spaceui_tracks_baseline_confirms_new_works_and_preserves_queue_provenance(workspace):
+def test_spaceui_tracks_baseline_confirms_new_works_and_preserves_queue_provenance(workspace, monkeypatch):
     from uav_downloader.entrypoints.workbench_tracking import Tracking
 
     sub, service, source, settings, dest = workspace
@@ -114,8 +114,47 @@ def test_spaceui_tracks_baseline_confirms_new_works_and_preserves_queue_provenan
         tracking.execute('assign', {'author': author['id'], 'work': {'author': author['id'], 'url': url(4)}})
         assert next(row for row in wait()['updates'] if row['url'] == url(4))['ready']
 
+        checking = Event()
+
+        def slow_check(stop, *args, **kwargs):
+            tracking.events.put({'phase': 'profiles', 'done': 1, 'total': 2})
+            checking.set()
+            stop.wait(6)
+            stop.check()
+            return {'view': sub.view()}
+
+        monkeypatch.setattr(tracking, '_check', slow_check)
+        tracking.execute('check', {})
+        assert checking.wait(2)
         tracking.execute('submit', {'works': [{'author': author['id'], 'url': url(2)}], 'start': False})
-        assert wait()['receipt']['added'] == 1
+        tracking.transfer.result(timeout=3)
+        state = tracking.execute('status', {})
+        assert state['busy'] and state['progress']['done'] == 1
+        assert state['transferOutcome'] == 'complete' and state['receipt']['added'] == 1
+
+        from uav_downloader.core.stop import current_stop_context
+
+        transferring = Event()
+
+        def slow_transfer(*args, **kwargs):
+            stop = current_stop_context()
+            transferring.set()
+            stop.wait(5)
+            stop.check()
+
+        with monkeypatch.context() as patch:
+            patch.setattr(sub, 'handoff', slow_transfer)
+            tracking.execute('submit', {'works': [{'author': author['id'], 'url': url(4)}], 'start': True})
+            assert transferring.wait(2)
+            assert tracking.execute('cancel', {'transfer': True})['accepted']
+            deadline = monotonic() + 2
+            while (state := tracking.execute('status', {}))['transferring'] and monotonic() < deadline:
+                sleep(.01)
+            assert state['busy'] and not state['cancelling']
+            assert state['transferOutcome'] == 'cancelled' and state['transferId'] == 2
+
+        assert tracking.execute('cancel', {})['accepted']
+        assert wait()['outcome'] == 'cancelled'
         queued, = service.manager.snapshot_items()
         assert queued.task_source == 'subscription' and queued.creator_name == 'Studio'
         assert Path(queued.dest) == dest / 'Subscriptions'

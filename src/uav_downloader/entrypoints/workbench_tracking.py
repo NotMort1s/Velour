@@ -23,6 +23,8 @@ class Tracking:
         self.stop = self.transfer_stop = None
         self.operation = self.error = ''
         self.outcome = ''
+        self.transfer_id = 0
+        self.transfer_outcome = self.transfer_error = ''
         self.progress, self.authors_progress, self.work_errors, self.receipt = {}, {}, {}, {}
         self.view = {'authors': [], 'updates': []}
         self.review = []
@@ -68,12 +70,14 @@ class Tracking:
                 stop.check()
                 return work(stop)
 
-        self.error = ''
         if transfer:
             self.transfer_stop = stop
+            self.transfer_id += 1
+            self.transfer_outcome = self.transfer_error = ''
             self.receipt = {}
             self.transfer = self.transfer_worker.submit(run)
         else:
+            self.error = ''
             self.stop = stop
             self.operation = name
             self.outcome = ''
@@ -295,8 +299,10 @@ class Tracking:
             if stop.requested.is_set() and self.outcome == 'complete':
                 self.outcome = 'cancelled'
         if self.transfer and self.transfer.done():
-            transfer, self.transfer, self.transfer_stop = self.transfer, None, None
-            self._finish(transfer, 'transfer')
+            transfer, stop = self.transfer, self.transfer_stop
+            self.transfer = self.transfer_stop = None
+            outcome = self._finish(transfer, 'transfer')
+            self.transfer_outcome = 'cancelled' if stop.requested.is_set() and outcome == 'complete' else outcome
             self.needs_view = True
         self._schedule_view()
         if self.needs_baseline and not (self.active or self.transfer or self.closed):
@@ -309,16 +315,17 @@ class Tracking:
                 self._start('membership', baseline)
 
     def _finish(self, future, category):
+        message = ''
         try:
             result = future.result()
         except (DownloadStopped, CancelledError):
             self.needs_view = True
             outcome = 'cancelled'
         except (ValueError, OSError) as error:
-            self.error = str(error) if isinstance(error, ValueError) else '无法写入或读取追踪数据。'
+            message = str(error) if isinstance(error, ValueError) else '无法写入或读取追踪数据。'
             outcome = 'failed'
         except Exception as error:
-            self.error = f'操作失败，请稍后重试（{type(error).__name__}）。'
+            message = f'操作失败，请稍后重试（{type(error).__name__}）。'
             outcome = 'failed'
         else:
             if category == 'read' and self.read_version != self.view_version:
@@ -326,6 +333,10 @@ class Tracking:
             else:
                 self._accept({'view': result} if category == 'read' else result)
             outcome = 'complete'
+        if category == 'transfer':
+            self.transfer_error = message
+        elif message:
+            self.error = message
         self._changed()
         return outcome
 
@@ -346,6 +357,9 @@ class Tracking:
             code = self.work_errors.get(row['url']) or row.get('error_code')
             updates.append(dict(row, ready=False, error_code=code) if code and row['state'] == 'pending' else row)
         return {'cursor': cursor_now, 'busy': self.active is not None, 'transferring': self.transfer is not None,
+                'transferId': self.transfer_id, 'transferOutcome': self.transfer_outcome,
+                'transferError': self.transfer_error,
+                'transferCancelling': bool(self.transfer_stop and self.transfer_stop.requested.is_set()),
                 'cancelling': bool(self.stop and self.stop.requested.is_set()),
                 'operation': self.operation, 'outcome': self.outcome, 'error': self.error,
                 'progress': self.progress, 'retryWait': self.retry_wait,

@@ -1,6 +1,9 @@
 import type { LocaleCatalog } from "./locale";
 
 export const trackingLabels: LocaleCatalog = {
+  "正在提交订阅下载…": ["正在提交訂閱下載…", "Submitting subscription downloads…", "購読ダウンロードを送信中…", "กำลังส่งงานดาวน์โหลดจากการติดตาม…"],
+  "正在取消下载提交…": ["正在取消下載提交…", "Stopping download submission…", "ダウンロードの送信を中止中…", "กำลังหยุดส่งงานดาวน์โหลด…"],
+  "已停止提交，先前已加入队列的任务仍保留。": ["已停止提交，先前已加入佇列的任務仍保留。", "Submission stopped. Previously queued tasks are kept.", "送信を中止しました。キューに追加済みのタスクは保持されます。", "หยุดส่งงานแล้ว งานที่เพิ่มเข้าคิวก่อนหน้านี้ยังคงอยู่"],
   "读取追踪记录": ["讀取追蹤記錄", "Loading tracking history", "フォロー履歴を読み込み中", "กำลังโหลดประวัติการติดตาม"],
   "检查订阅": ["檢查訂閱", "Checking subscriptions", "購読を確認中", "กำลังตรวจสอบรายการติดตาม"],
   "更新作者名单": ["更新作者名單", "Updating creator lists", "作者リストを更新中", "กำลังอัปเดตรายการผู้สร้าง"],

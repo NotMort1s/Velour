@@ -12,6 +12,7 @@ type Candidate = { candidate: string; artist?: string; artist_source?: string; f
 type Step = { phase?: string; name?: string; done?: number; total?: number; page?: number; complete?: number; failed?: number; partial?: number; deferred?: number; skipped?: number; ignored?: number; error_code?: string; http_status?: number };
 type Settings = { subscription_check_on_startup: boolean; subscription_mode: "confirm" | "silent" | "off"; select_skip_downloaded: boolean; select_skip_blacklist: boolean; block_browse: boolean; block_subscription: boolean; browse_refresh_after_creator_edit: boolean };
 type View = { cursor: string; operation: string; busy: boolean; transferring: boolean; cancelling: boolean; error: string; progress: Step; authorProgress: Record<string, Step>;
+  transferId?: number; transferOutcome?: string; transferError?: string; transferCancelling?: boolean;
   outcome: string;
   retryWait: number;
   authors: Author[]; updates: Work[]; review: Candidate[]; settings: Settings; destination: string; scanDirectory: string;
@@ -136,7 +137,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
     const completed = view.receipt.job_urls;
     setSelection(previous => new Set([...previous].filter(key => !(key.split("|", 2)[1] in completed))));
     void refreshTasks().catch(() => {});
-  }, [handed]);
+  }, [handed, view?.transferId]);
 
   async function command(method: string, params = {}) {
     if (!connected || sending.current) return;
@@ -155,7 +156,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   }
 
   const works = (updates ?? []).filter(row => {
-    if (filter === "pending" && (row.state !== "pending" || already(row) || row.local)) return false;
+    if (filter === "pending" && (!["pending", "intent"].includes(row.state) || already(row) || row.local)) return false;
     if (filter === "ready" && !downloadable(row)) return false;
     if (filter === "queue" && !already(row) && !row.local) return false;
     if (filter === "ignored" && row.state !== "ignored") return false;
@@ -169,6 +170,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   const unresolved = review.filter(row => !canReview(row));
   const reviewPicked = confirmed.filter(row => candidates.has(row.candidate));
   const locked = !connected || pending || !!view?.busy;
+  const submitLocked = !picked.length || !connected || pending || view?.transferring || mode === "off";
   const state = view?.progress ?? {};
 
   function toggle(selection: Set<string>, key: string, checked: boolean) {
@@ -199,6 +201,15 @@ export function Tracking({ language, active, connected, error, reconnect, refres
     </nav>
     {(error || view?.error || message) && <div className="notice danger" role="alert">{error || view?.error || message}
       {error && <Button onClick={() => void reconnect()}>{t("重新连接")}</Button>}
+    </div>}
+    {view?.transferring && <div className="notice" role="status">
+      <span>{t(view.transferCancelling ? "正在取消下载提交…" : "正在提交订阅下载…")}</span>
+      <Button disabled={pending || view.transferCancelling} onClick={() => void command("cancel", { transfer: true })}>
+        {t("取消提交")}</Button>
+    </div>}
+    {view?.transferError && <div className="notice danger" role="alert">{view.transferError}</div>}
+    {view?.transferOutcome === "cancelled" && <div className="notice" role="status">
+      {t("已停止提交，先前已加入队列的任务仍保留。")}
     </div>}
     {(view?.busy || state.phase || view?.outcome === "cancelled") && <div className="notice tracking-progress" role="status">
       <span>{t(view?.cancelling ? "正在取消…" : view?.outcome === "cancelled" ? "操作已取消"
@@ -237,10 +248,9 @@ export function Tracking({ language, active, connected, error, reconnect, refres
         <div className="tracking-tools">
           <Button disabled={!works.some(downloadable)} onClick={() => setSelection(new Set(works.filter(downloadable).map(keyFor)))}>{t("选择筛选中的可下载作品")}</Button>
           <span>{t("已选 {n} 项", { n: picked.length })}</span>
-          <Button disabled={!picked.length || !connected || view?.transferring || mode === "off"} onClick={() => void workAction("submit", picked)}>{t("存入待下载")}</Button>
-          <Button className="primary" disabled={!picked.length || !connected || view?.transferring || mode === "off"}
+          <Button disabled={submitLocked} onClick={() => void workAction("submit", picked)}>{t("存入待下载")}</Button>
+          <Button className="primary" disabled={submitLocked}
             onClick={() => void workAction("submit", picked, { start: true })}><Play size={15} /> {t("开始下载")}</Button>
-          {view?.transferring && <Button onClick={() => void command("cancel", { transfer: true })}>{t("取消提交")}</Button>}
         </div>
         {view?.receipt.requested !== undefined && <div className="notice" role="status">
           {t("已请求 {asked} 项，新增 {added}，已有 {duplicate}，开始 {started}。", {
