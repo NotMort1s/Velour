@@ -4,6 +4,7 @@
 
 <p>
   <a href="https://github.com/1of3ibuprofen/Velour/releases"><img src="https://img.shields.io/badge/Release-v1.0.0-7c3aed?style=for-the-badge&logo=github" alt="Release v1.0.0" /></a>
+  <a href="https://github.com/1of3ibuprofen/Velour/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/1of3ibuprofen/Velour/ci.yml?branch=main&style=for-the-badge&logo=githubactions&label=CI" alt="Velour CI" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20Docker-2563eb?style=for-the-badge&logo=windows11" alt="Windows x64 & Docker" />
   <img src="https://img.shields.io/badge/UI-Tauri%20v2%20%2B%20SpaceUI-0ea5e9?style=for-the-badge&logo=tauri" alt="Tauri v2 + SpaceUI" />
   <img src="https://img.shields.io/badge/Core-Python%203.12-10b981?style=for-the-badge&logo=python" alt="Python 3.12" />
@@ -180,7 +181,7 @@ npm run tauri -- dev
 # velour-watcher
 ```
 
-如需构建 Windows 发布包（`Velour.exe` + `velour-core.exe` + NSIS 安装程序），可运行 [desktop/build-preview.ps1](desktop/build-preview.ps1) 或参考 [Windows 构建工作流](.github/workflows/windows-build.yml)。Docker / NAS 部署请参阅 [Docker / CLI 文档](docs/docker-cli.md)。
+如需构建 Windows 发布包（`Velour.exe` + `velour-core.exe` + NSIS 安装程序），可运行 [desktop/build-preview.ps1](desktop/build-preview.ps1)，或直接使用自动化流水线 [Velour CI](.github/workflows/ci.yml) 与 [Velour Release](.github/workflows/release.yml)（推送 `v*` 标签即可自动编译便携版、安装版、Watcher、校验和并发布 GitHub Release；传统构建见 [windows-build](.github/workflows/windows-build.yml)）。Docker / NAS 部署请参阅 [Docker / CLI 文档](docs/docker-cli.md)。
 
 ---
 

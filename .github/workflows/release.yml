@@ -1,0 +1,220 @@
+name: Velour Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      draft_release:
+        description: "Create a draft GitHub Release (only used when running on a tag)"
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+      - "velour-v*"
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build-desktop:
+    name: Build Velour Desktop (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Verify release version metadata
+        id: meta
+        shell: pwsh
+        run: |
+          $version = (Get-Content desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -notin @("v$version", "velour-v$version")) {
+            throw "Release tag '$env:GITHUB_REF_NAME' must match version '$version' (v$version or velour-v$version)"
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Install Python build and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" pyinstaller==6.13.0
+
+      - name: Run core desktop regression tests
+        run: |
+          python -m pytest -q tests/test_velour_brand_contract.py tests/test_workbench_protocol.py tests/test_workbench_discovery.py tests/test_workbench_migration.py tests/test_workbench_settings.py tests/test_workbench_updates.py
+
+      - name: Build Velour Desktop (PyInstaller + Vite + Tauri NSIS)
+        shell: pwsh
+        env:
+          VELOUR_UPDATE_PUBLIC_KEY: ${{ vars.VELOUR_UPDATE_PUBLIC_KEY }}
+        run: |
+          ./desktop/build-preview.ps1 -Python (Get-Command python).Source
+
+      - name: Stage portable ZIP, NSIS installer, and smoke-test core
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "${{ steps.meta.outputs.version }}"
+          $dist = New-Item -ItemType Directory -Path dist/velour-desktop -Force
+          $portableStage = New-Item -ItemType Directory -Path build/portable-stage -Force
+
+          $exe = "desktop/src-tauri/target/x86_64-pc-windows-msvc/release/Velour.exe"
+          $core = "desktop/src-tauri/binaries/velour-core-x86_64-pc-windows-msvc.exe"
+          $internal = "desktop/src-tauri/binaries/velour-runtime/_internal"
+          $installers = @(Get-ChildItem "desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis" -Filter "*-setup.exe")
+          if ($installers.Count -ne 1) { throw "Expected exactly one NSIS installer, found $($installers.Count)" }
+
+          Copy-Item -LiteralPath $exe -Destination (Join-Path $portableStage "Velour.exe") -Force
+          Copy-Item -LiteralPath $core -Destination (Join-Path $portableStage "velour-core.exe") -Force
+          Copy-Item -LiteralPath $internal -Destination (Join-Path $portableStage "_internal") -Recurse -Force
+
+          # Smoke-test packaged velour-core.exe in an isolated temporary AppData
+          $smoke = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "velour-smoke") -Force
+          $env:APPDATA = Join-Path $smoke "Roaming"
+          $env:LOCALAPPDATA = Join-Path $smoke "Local"
+          $req = '{"id":1,"method":"hello","params":{"protocol":5}}' + "`n" + '{"id":2,"method":"app.shutdown","params":{}}' + "`n"
+          $out = $req | & (Join-Path $portableStage "velour-core.exe") --app-dir $portableStage
+          if ($LASTEXITCODE -ne 0 -or ($out -join "`n") -notmatch '"saved": true') {
+            throw "Packaged velour-core.exe smoke test failed: $out"
+          }
+
+          $portableZip = Join-Path $dist "Velour-$version-win-x64-portable.zip"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::CreateFromDirectory(
+            $portableStage.FullName,
+            $portableZip,
+            [System.IO.Compression.CompressionLevel]::Optimal,
+            $false
+          )
+
+          $versionedSetup = Join-Path $dist "Velour-$version-win-x64-setup.exe"
+          $updaterSetup = Join-Path $dist "Velour_x64_Setup.exe"
+          Copy-Item -LiteralPath $installers[0].FullName -Destination $versionedSetup -Force
+          Copy-Item -LiteralPath $installers[0].FullName -Destination $updaterSetup -Force
+
+      - name: Sign updater installer when signing key is configured
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          VELOUR_UPDATE_PUBLIC_KEY: ${{ vars.VELOUR_UPDATE_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (!$env:VELOUR_UPDATE_PUBLIC_KEY -or !$env:TAURI_SIGNING_PRIVATE_KEY) {
+            Write-Host "Skipping detached update signature (signing secrets not configured)."
+            exit 0
+          }
+          $version = "${{ steps.meta.outputs.version }}"
+          $asset = (Resolve-Path "dist/velour-desktop/Velour_x64_Setup.exe").Path
+          Push-Location desktop
+          try {
+            npm.cmd run tauri -- signer sign --app-version $version $asset
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath "$asset.sig")) {
+              throw "Failed to generate detached installer signature"
+            }
+          } finally { Pop-Location }
+
+      - name: Generate desktop SHA-256 checksums
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -LiteralPath "dist/velour-desktop" -File | Sort-Object Name
+          $lines = foreach ($f in $files) {
+            $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($f.Name)"
+          }
+          Set-Content -LiteralPath "dist/velour-desktop/Velour-desktop-SHA256SUMS.txt" -Value $lines -Encoding ASCII
+
+      - name: Attest desktop build provenance (public repos)
+        if: github.event.repository.private == false
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/velour-desktop/Velour-*-win-x64-portable.zip
+            dist/velour-desktop/Velour-*-win-x64-setup.exe
+            dist/velour-desktop/Velour_x64_Setup.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: velour-desktop-windows-x64
+          path: dist/velour-desktop/
+          if-no-files-found: error
+
+  build-watcher:
+    name: Build Velour Watcher (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" pyinstaller==6.13.0
+      - name: Build Velour Watcher (onefile and portable)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/velour-watcher, build | Out-Null
+          Push-Location packaging/windows
+          python -m PyInstaller --noconfirm --clean --distpath ..\..\dist\velour-watcher --workpath ..\..\build\watch-onefile Velour_Watcher.spec
+          python -m PyInstaller --noconfirm --clean --distpath ..\..\dist\velour-watcher --workpath ..\..\build\watch-portable Velour_Watcher.spec -- --portable
+          Pop-Location
+          Compress-Archive -Path "dist\velour-watcher\Velour_Watcher_portable" -DestinationPath "dist\velour-watcher\Velour_Watcher_portable.zip" -CompressionLevel Optimal
+          Remove-Item -LiteralPath "dist\velour-watcher\Velour_Watcher_portable" -Recurse -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: velour-watcher-windows-x64
+          path: dist/velour-watcher/
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    if: github.ref_type == 'tag'
+    needs: [build-desktop, build-watcher]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: velour-desktop-windows-x64
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: velour-watcher-windows-x64
+          path: release-assets
+      - name: Build unified Velour_SHA256SUMS.txt
+        working-directory: release-assets
+        run: |
+          rm -f Velour-desktop-SHA256SUMS.txt
+          sha256sum * > Velour_SHA256SUMS.txt
+          cat Velour_SHA256SUMS.txt
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: ${{ inputs.draft_release || false }}
+          generate_release_notes: true
+          files: release-assets/*
