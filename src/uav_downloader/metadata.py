@@ -6,7 +6,7 @@ from __future__ import annotations
 PRODUCT_NAME = "UAV Downloader"
 VERSION = "1.0.0"
 COMPANY_NAME = "ALOS (Alos21750)"
-GITHUB_REPOSITORY = "NotMort1s/UAV-Downloader"
+GITHUB_REPOSITORY = "1of3ibuprofen/UAV-Downloader"
 
 APP_DISPLAY_NAMES = {
     "browse": "UAV Browser",

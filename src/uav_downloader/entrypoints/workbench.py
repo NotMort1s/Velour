@@ -21,23 +21,30 @@ MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 
 class Workbench:
-    def __init__(self, root, *, desktop_version=VERSION):
+    def __init__(self, root, *, desktop_version=VERSION, app_dir=None, isolated=True):
         from uav_downloader.core import config
         from uav_downloader.core.subscriptions import Subscriber
         from uav_downloader.core.task_service import TaskService
         from uav_downloader.i18n.locales import LANGUAGES, set_lang
 
         self.root = root
+        self.isolated = isolated
         self.desktop_version = desktop_version
-        profile_marker = root / '.uav-migrated-profile'
         self.imported_history = set()
-        if profile_marker.is_file() and profile_marker.read_text(encoding='ascii').strip() == '2':
-            from uav_downloader.entrypoints.workbench_migration import HISTORY_MAP
+        if isolated:
+            profile_marker = root / '.uav-migrated-profile'
+            if profile_marker.is_file() and profile_marker.read_text(encoding='ascii').strip() == '2':
+                from uav_downloader.entrypoints.workbench_migration import HISTORY_MAP
 
-            self.imported_history = {tuple(item) for item in json.loads(
-                (root / HISTORY_MAP).read_text(encoding='utf-8'))}
+                self.imported_history = {tuple(item) for item in json.loads(
+                    (root / HISTORY_MAP).read_text(encoding='utf-8'))}
         configured = config.get_download_directory()
-        self.destination = configured if configured and Path(configured).is_absolute() else str(root / 'Downloads')
+        if configured and Path(configured).is_absolute():
+            self.destination = configured
+        elif not isolated and app_dir:
+            self.destination = str(Path(app_dir) / 'download')
+        else:
+            self.destination = str(root / 'Downloads')
         self.notify_on_complete = config.get_notify_on_complete()
         self.auto_collect_clipboard = config.get_auto_collect_clipboard()
         self._clipboard_sequence = None
@@ -73,6 +80,7 @@ class Workbench:
                 raise ValueError('界面与下载服务的协议版本不匹配。')
             self._tracking().begin()
             return {'protocol': PROTOCOL_VERSION, 'version': self.desktop_version,
+                    'mode': 'isolated' if self.isolated else 'production',
                     'profile': str(self.root), 'destination': self.destination, 'theme': self.theme,
                     'lang': self.language}
         if method == 'tasks.snapshot':
@@ -609,7 +617,8 @@ def serve(app, source, sink):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--profile', required=True, type=Path)
+    parser.add_argument('--profile', type=Path, default=None)
+    parser.add_argument('--app-dir', type=Path, default=None)
     parser.add_argument('--desktop-version', default=VERSION)
     parser.add_argument('--prepare-legacy-profile', type=Path, metavar='QUEUE_CSV')
     parser.add_argument('--legacy-data', type=Path)
@@ -618,6 +627,8 @@ def main():
     parser.add_argument('--migration-report', action='store_true')
     options = parser.parse_args()
     if options.prepare_legacy_profile:
+        if options.profile is None:
+            parser.error('--prepare-legacy-profile requires --profile')
         from uav_downloader.core.paths import product_data_dir
         from uav_downloader.entrypoints.workbench_migration import prepare_legacy_profile
 
@@ -638,14 +649,23 @@ def main():
         return
     if options.legacy_data or options.include_credentials or options.hold_startup or options.migration_report:
         parser.error('legacy options require --prepare-legacy-profile')
-    root = options.profile.resolve()
-    root.mkdir(parents=True, exist_ok=True)
-    os.environ['APPDATA'] = str(root / 'Roaming')
-    os.environ['LOCALAPPDATA'] = str(root / 'Local')
+    isolated = options.profile is not None
+    if isolated:
+        root = options.profile.resolve()
+        root.mkdir(parents=True, exist_ok=True)
+        os.environ['APPDATA'] = str(root / 'Roaming')
+        os.environ['LOCALAPPDATA'] = str(root / 'Local')
+        lock_file = root / '.profile.lock'
+    else:
+        from uav_downloader.core.paths import product_data_dir
+
+        root = product_data_dir().resolve()
+        root.mkdir(parents=True, exist_ok=True)
+        lock_file = root / '.browser.lock'
     wire = os.fdopen(os.dup(sys.stdout.fileno()), 'wb')
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     sys.stdout = sys.stderr
-    with wire, (root / '.profile.lock').open('a+b') as lock:
+    with wire, lock_file.open('a+b') as lock:
         if os.name == 'nt':
             import msvcrt
 
@@ -655,7 +675,8 @@ def main():
             import fcntl
 
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        app = Workbench(root, desktop_version=options.desktop_version)
+        app_dir = options.app_dir.resolve() if options.app_dir else None
+        app = Workbench(root, desktop_version=options.desktop_version, app_dir=app_dir, isolated=isolated)
         try:
             serve(app, sys.stdin.buffer, wire)
         finally:

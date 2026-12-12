@@ -859,7 +859,7 @@ function App() {
       </>}
     </dialog>
     <aside className="rail" aria-label={t("工作区")}>
-      <div className="brand"><span className="brand-icon"><Download size={19} /></span><span>UAV Browser<small>{t("SpaceUI 预览")}</small></span></div>
+      <div className="brand"><span className="brand-icon"><Download size={19} /></span><span>UAV Browser<small>{t("桌面工作台")}</small></span></div>
       <nav>
         <Button className="nav-button" aria-label={t("发现")} title={t("发现")} aria-current={discovering ? "page" : undefined} onClick={() => navigate("discovery")}><Compass size={17} /> <span className="nav-label">{t("发现")}</span></Button>
         <Button className="nav-button" aria-label={t("下载")} title={t("下载")} aria-current={page === "downloads" ? "page" : undefined} onClick={() => navigate("downloads")}><Download size={17} /> <span className="nav-label">{t("下载")}</span></Button>

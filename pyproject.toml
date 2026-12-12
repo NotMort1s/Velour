@@ -60,8 +60,8 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/NotMort1s/UAV-Downloader"
-Releases = "https://github.com/NotMort1s/UAV-Downloader/releases"
+Homepage = "https://github.com/1of3ibuprofen/UAV-Downloader"
+Releases = "https://github.com/1of3ibuprofen/UAV-Downloader/releases"
 Issues = "https://github.com/Alos21750/UAV-Downloader/issues"
 
 

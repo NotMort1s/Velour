@@ -95,7 +95,7 @@ def test_check_latest_queries_only_the_fork(monkeypatch):
     monkeypatch.setattr(_FakeSession, 'get', get)
     _patch_session(monkeypatch, response)
     assert updater.check_latest() is None
-    assert calls == ['https://api.github.com/repos/NotMort1s/UAV-Downloader/releases/latest']
+    assert calls == ['https://api.github.com/repos/1of3ibuprofen/UAV-Downloader/releases/latest']
 
 
 @pytest.mark.parametrize(('tag', 'version'), [

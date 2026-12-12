@@ -2,6 +2,11 @@
 name = "uav-browser-workbench"
 version = "1.0.0"
 edition = "2021"
+default-run = "UAV_Browser"
+
+[[bin]]
+name = "UAV_Browser"
+path = "src/main.rs"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

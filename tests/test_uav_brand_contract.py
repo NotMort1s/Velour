@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_product_identity_and_release_channels_are_centralized():
     assert metadata.PRODUCT_NAME == "UAV Downloader"
     assert metadata.VERSION == "1.0.0"
-    assert metadata.GITHUB_REPOSITORY == "NotMort1s/UAV-Downloader"
+    assert metadata.GITHUB_REPOSITORY == "1of3ibuprofen/UAV-Downloader"
     assert metadata.APP_DISPLAY_NAMES == {
         "browse": "UAV Browser",
         "watch": "UAV Watcher",

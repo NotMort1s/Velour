@@ -43,17 +43,32 @@ struct Worker {
 }
 
 impl Worker {
-    fn launch(profile: &Path, version: &str) -> Result<Self, String> {
+    fn launch(mode: &migration::LaunchMode<'_>, version: &str) -> Result<Self, String> {
+        let (log_dir, work_dir) = match mode {
+            migration::LaunchMode::Production { data_dir, log_dir, .. } => (*log_dir, *data_dir),
+            migration::LaunchMode::Isolated { profile } => (*profile, *profile),
+        };
+        std::fs::create_dir_all(log_dir).map_err(|err| err.to_string())?;
+        std::fs::create_dir_all(work_dir).map_err(|err| err.to_string())?;
         let errlog = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(profile.join("service.log"))
+            .open(log_dir.join("service.log"))
             .map_err(|err| err.to_string())?;
-        let mut child = Command::new(core_executable()?)
-            .arg("--profile")
-            .arg(profile)
+        let mut command = Command::new(core_executable()?);
+        match mode {
+            migration::LaunchMode::Production { app_dir, .. } => {
+                if let Some(dir) = app_dir {
+                    command.arg("--app-dir").arg(dir);
+                }
+            }
+            migration::LaunchMode::Isolated { profile } => {
+                command.arg("--profile").arg(profile);
+            }
+        }
+        let mut child = command
             .args(["--desktop-version", version])
-            .current_dir(profile)
+            .current_dir(work_dir)
             .env("PYTHONUTF8", "1")
             .creation_flags(0x08000000)
             .stdin(Stdio::piped())
@@ -188,9 +203,8 @@ fn communicate(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Va
             return Err("下载服务尚未连接。".into());
         }
         let profiles = app.state::<migration::Profiles>();
-        let profile = profiles.launch_path()?;
-        std::fs::create_dir_all(profile).map_err(|err| err.to_string())?;
-        *worker = Some(Worker::launch(profile, &app.package_info().version.to_string())?);
+        let mode = profiles.launch_mode()?;
+        *worker = Some(Worker::launch(&mode, &app.package_info().version.to_string())?);
     }
     worker.as_mut().expect("worker is initialized").request(method, params)
 }
@@ -452,7 +466,8 @@ fn main() {
             if let Some(window) = app.get_webview_window("main") {
                 file_review::install(&window)?;
             }
-            app.manage(migration::Profiles::new(app.path().app_local_data_dir()?, profile));
+            let app_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
+            app.manage(migration::Profiles::new(app.path().app_local_data_dir()?, profile, app_dir));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -473,5 +488,5 @@ fn main() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("Unable to run UAV Browser Preview");
+        .expect("Unable to run UAV Browser");
 }

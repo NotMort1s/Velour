@@ -20,7 +20,7 @@ type Feedback = { text: string; error?: boolean };
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
 const groups: [Group, string][] = [
   ["download", "下载"], ["connection", "连接"], ["tracking", "追踪"], ["subtitles", "字幕"],
-  ["appearance", "外观"], ["notifications", "通知"], ["updates", "更新"], ["migration", "数据迁移"],
+  ["appearance", "外观"], ["notifications", "通知"], ["updates", "更新"], ["migration", "数据目录"],
 ];
 const providers: [string, string][] = [
   ["local", "本地翻译"], ["openai", "OpenAI"], ["anthropic", "Anthropic"], ["gemini", "Gemini"], ["openai-compatible", "OpenAI 兼容服务"],
@@ -304,7 +304,7 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
             {group === "appearance" && <>
               {selectField("theme", "主题", [["dark", "深色"], ["light", "浅色"], ["system", "跟随系统"]])}
               {selectField("lang", "界面语言", languages.map(([code, label]) => [code, label]))}
-              <label className="settings-field">{t("预览数据目录")}<code>{profilePath}</code></label>
+              <label className="settings-field">{t("数据目录")}<code>{profilePath}</code></label>
             </>}
             {group === "notifications" && <>
               {toggle("notify_on_complete", "下载完成时通知")}
@@ -414,12 +414,13 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
 }
 
 type MigrationStatus = {
-  current: "original" | "migrated"; next: "original" | "migrated";
-  managed: boolean; ready: boolean; source?: string; report?: MigrationReport;
+  mode?: "production" | "isolated";
+  current: "production" | "original" | "migrated"; next: "production" | "original" | "migrated";
+  managed: boolean; ready: boolean; source?: string; dataDir?: string; subtitleDir?: string; report?: MigrationReport;
 };
 type MigrationReport = { tasks: number; subscriptions: boolean; settings: boolean;
   authors: number; works: number; drafts: number; resumeTasks: number; missingPaths: number };
-const workspaceNames = { original: "原预览配置", migrated: "旧版迁移副本" };
+const workspaceNames = { production: "正式数据目录", original: "原预览配置", migrated: "旧版迁移副本" };
 
 function MigrationPanel({ profilePath, language }: { profilePath?: string; language: Language }) {
   const t = translator(language, { ...trackingLabels, ...settingsLabels });
@@ -450,7 +451,15 @@ function MigrationPanel({ profilePath, language }: { profilePath?: string; langu
     {busy && <p role="status">{busy}</p>}
     {error && <p className="notice danger" role="alert">{error}</p>}
     {!status && !!error && <Button onClick={() => void run(t("正在读取迁移状态…"), load)}>{t("重试")}</Button>}
-    {status && <>
+    {status && status.mode === "production" ? <>
+      <dl className="migration-status">
+        <div><dt>{t("当前模式")}</dt><dd>{t("正式数据目录")}</dd></div>
+        <div><dt>{t("数据兼容性")}</dt><dd>{t("已直接兼容旧版 Browser")}</dd></div>
+      </dl>
+      {(status.dataDir || profilePath) && <p className="settings-note">{t("配置与队列目录")}：<code>{status.dataDir || profilePath}</code></p>}
+      {status.subtitleDir && <p className="settings-note">{t("本地字幕工具目录")}：<code>{status.subtitleDir}</code></p>}
+      <p className="settings-note">{t("当前版本直接读写系统数据目录中的下载队列、设置、站点凭据、订阅数据库与本地字幕模型，历史记录保持可操作状态。")}</p>
+    </> : status && <>
       <dl className="migration-status">
         <div><dt>{t("当前使用")}</dt><dd>{t(workspaceNames[status.current])}</dd></div>
         <div><dt>{t("下次启动")}</dt><dd>{t(workspaceNames[status.next])}</dd></div>

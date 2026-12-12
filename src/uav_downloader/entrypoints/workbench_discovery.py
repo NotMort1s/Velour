@@ -105,10 +105,13 @@ class Discovery:
         self.known = {}
         self.selected = []
         self.draft_path = Path(queue).with_suffix('.browse-draft.csv')
+        legacy_draft = Path(queue).with_name(Path(queue).name + '.selection.csv')
+        initial_draft = (self.draft_path if self.draft_path.is_file()
+                         else (legacy_draft if legacy_draft.is_file() else self.draft_path))
         self.draft_error = False
         self.draft_changed = False
         try:
-            picks = read_draft(self.draft_path)
+            picks = read_draft(initial_draft)
         except (OSError, ValueError, csv.Error):
             self.draft_error, picks = True, []
         self.previous = picks

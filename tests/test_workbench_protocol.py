@@ -316,3 +316,44 @@ def test_workbench_delta_reports_updates_and_recovers_stale_cursors(tmp_path, mo
         assert app.snapshot('previous-process:0')['rows'] == []
     finally:
         assert app.execute('app.shutdown', {})['saved']
+
+
+def test_workbench_production_mode_uses_standard_appdata_and_legacy_draft(tmp_path):
+    roaming = tmp_path / 'Roaming'
+    local = tmp_path / 'Local'
+    app_dir = tmp_path / 'PortableApp'
+    data_dir = roaming / 'UAV Downloader'
+    data_dir.mkdir(parents=True)
+    app_dir.mkdir()
+    url = 'https://hanime1.me/watch?v=409355'
+    draft_url = 'https://supjav.com/789.html'
+    (data_dir / 'download_queue.csv').write_text(
+        f'網址,名稱,狀態,目標\n{url},历史作品,已下載,{app_dir / "download"}\n',
+        encoding='utf-8',
+    )
+    (data_dir / 'download_queue.csv.selection.csv').write_text(
+        f'UAV selection draft v1,Title,Subtitle evidence\n{draft_url},旧版草稿,\n',
+        encoding='utf-8',
+    )
+    source = Path(__file__).resolve().parents[1] / 'src'
+    requests = [
+        {'id': 1, 'method': 'hello', 'params': {'protocol': PROTOCOL_VERSION}},
+        {'id': 2, 'method': 'tasks.snapshot', 'params': {}},
+        {'id': 3, 'method': 'browse.options', 'params': {}},
+        {'id': 4, 'method': 'app.shutdown', 'params': {}},
+    ]
+    result = subprocess.run(
+        [sys.executable, '-m', 'uav_downloader.entrypoints.workbench', '--app-dir', str(app_dir)],
+        input=''.join(json.dumps(message) + '\n' for message in requests).encode('utf-8'),
+        env={**os.environ, 'PYTHONPATH': str(source), 'APPDATA': str(roaming), 'LOCALAPPDATA': str(local)},
+        capture_output=True, timeout=25, check=True,
+    )
+    hello, snap, browse, closed = [json.loads(line) for line in result.stdout.splitlines()]
+    assert hello['result']['mode'] == 'production'
+    assert Path(hello['result']['profile']) == data_dir.resolve()
+    assert Path(hello['result']['destination']) == (app_dir / 'download').resolve()
+    row, = snap['result']['rows']
+    assert row['url'] == url and not row.get('readOnly')
+    assert [item['url'] for item in browse['result']['draft']] == [draft_url]
+    assert closed['result']['saved']
+    assert not (data_dir / 'Roaming').exists()
