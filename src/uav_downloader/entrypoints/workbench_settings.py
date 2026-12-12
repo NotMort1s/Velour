@@ -15,7 +15,7 @@ GROUPS = {
                            'max_workers_per_video', 'slow_requeue_kbps', 'auto_retry_count', 'speed_limit_mbps'}),
     'tracking': frozenset(config.SUBSCRIBER_BOOLEAN_DEFAULTS.keys() | config.SUBSCRIBER_CHOICES.keys()
                           ) - {'disable_auto_update'},
-    'connection': frozenset({'proxy_mode', 'proxy_url', 'browse_default_site'}),
+    'connection': frozenset({'proxy_mode', 'proxy_url', 'browse_default_site', 'browse_site_order'}),
     'subtitles': frozenset({'subtitle_mode', 'recognition_quality'}),
     'appearance': frozenset({'theme', 'lang'}),
     'notifications': frozenset({'notify_on_complete', 'completion_notification_style'}),

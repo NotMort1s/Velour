@@ -416,3 +416,8 @@ h2 { margin: 0; font-weight: 600; }
 
 .tracking-tools button[aria-pressed="true"] { background: var(--selection); }
 .tracking .notice details[open] { max-height: 10rem; overflow: auto; overflow-wrap: anywhere; }
+
+.site-order { display: flex; gap: 8px; align-items: center; padding-block: 5px; border-bottom: 1px solid var(--line); }
+.site-order span { flex: 1; }
+.tracking-list select, .discover-filters input { max-width: 100%; padding: 6px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.tracking-list select { max-width: min(40vw, 260px); }

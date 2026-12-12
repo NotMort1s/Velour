@@ -14,7 +14,7 @@ type Category = { id: string; name: string };
 type Tag = { name: string; slug: string; group: string };
 type FilterChoice = { value: string; label: string };
 type Options = {
-  sites: string[]; site: string; filters: Record<string, string[]>; draft: Video[];
+  sites: string[]; site: string; filters: Record<string, string[]>; draft: Video[]; unavailable?: string[]; current?: Video[];
   skipDownloaded: boolean; skipBlacklist: boolean; draftError: boolean;
   pornhubFilters?: Record<string, FilterChoice[]>; jableTags?: Tag[];
 };
@@ -63,6 +63,11 @@ export function Discovery({ language, active, connected, connectionError, reconn
   { language: Language; active: boolean; connected: boolean; connectionError: string; reconnect: () => Promise<void>;
     onTasks: (ids: string[]) => void; rows: QueueRow[]; downloadChanged: () => Promise<void>; paused: boolean }) {
   const t = translator(language, discoveryLabels);
+  const previousDialog = useRef<HTMLDialogElement>(null);
+  const scanDialog = useRef<HTMLDialogElement>(null);
+  const [scanning, setScanning] = useState("");
+  const stopScan = useRef(false);
+  const [tagSearch, setTagSearch] = useState("");
   const [options, setOptions] = useState<Options>();
   const [scope, setScope] = useState<Scope>();
   const [text, setText] = useState("");
@@ -211,7 +216,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
     void request<Options>("options").then(value => {
       if (serial.current !== startup) return;
       setOptions(value);
-      picks.current = new Map(value.draft.map(video => [video.key, video]));
+      picks.current = new Map((value.current ?? []).map(video => [video.key, video]));
       setSelected(picks.current);
       return load({ site: value.site, page: 1, category: "", query: "", filters: {} });
     }).catch(error => {
@@ -230,7 +235,77 @@ export function Discovery({ language, active, connected, connectionError, reconn
     if (menu && decision.current && !decision.current.open) decision.current.showModal();
   }, [menu]);
 
+  async function restore(action: "restore" | "discard") {
+    if (action === "discard" && !window.confirm(t("丢弃上次选择，包括暂不可用的作品？"))) return;
+    try {
+      await write.current;
+      const value = await request<Options>("previous", { action });
+      setOptions(value);
+      picks.current = new Map((value.current ?? []).map(video => [video.key, video]));
+      setSelected(picks.current);
+      previousDialog.current?.close();
+    } catch (problem) {
+      previousDialog.current?.close();
+      setMessage(String(problem));
+    }
+  }
+
+  async function refreshFilters() {
+    try {
+      let start = true;
+      while (ready.current) {
+        const result = await request<{ filters?: Options["filters"] }>("filters", { start });
+        if (result.filters) {
+          setOptions(old => old && { ...old, filters: result.filters! });
+          return;
+        }
+        start = false;
+        await delay();
+      }
+    } catch (problem) { setMessage(String(problem)); }
+  }
+
+  async function selectResults() {
+    const current = serial.current;
+    if (scanning || !loadRequest.current) return;
+    stopScan.current = false;
+    setScanning(t("正在扫描筛选结果"));
+    scanDialog.current?.showModal();
+    try {
+      const { revision } = await loadRequest.current;
+      const { id } = await request<{ id: number }>("scan", { revision });
+      while (current === serial.current) {
+        const result = await request<{ status: string; page: number; count: number; done?: number; total?: number;
+          videos: Video[]; marks: Record<string, Mark>; reason: string }>("scan-status", { id, cancel: stopScan.current });
+        if (current !== serial.current || result.status === "stale") return;
+        if (result.status === "ready") {
+          const next = new Map(picks.current);
+          let limited = false;
+          for (const video of result.videos) {
+            const mark = result.marks[video.key];
+            if ((options?.skipDownloaded && (history.get(video.key) === "past" || mark?.local))
+              || (options?.skipBlacklist && (mark?.membership === "black" || (mark && !mark.checked)))) continue;
+            if (next.size >= 4000 && !next.has(video.key)) { limited = true; break; }
+            next.set(video.key, video);
+          }
+          const added = next.size - picks.current.size;
+          select(next);
+          const reason = limited ? "已达 4000 项选择上限" : result.reason === "repeat" ? "遇到重复页"
+            : result.reason === "limit" ? "已扫描 50 页" : result.reason === "cancel" ? "已停止扫描"
+            : result.reason ? diagnostics[result.reason] || "部分页面加载失败" : "";
+          setMessage([t("扫描 {n} 项，新增选择 {added} 项", { n: result.videos.length, added }), t(reason)].filter(Boolean).join(" · "));
+          return;
+        }
+        setScanning(stopScan.current ? t("正在取消…") : result.total ? t("正在识别本页创作者…") + " " + result.done + "/" + result.total
+          : t("正在扫描筛选结果") + " · " + result.page + "/50 · " + result.count);
+        await delay();
+      }
+    } catch (problem) { setMessage(String(problem)); }
+    finally { setScanning(""); scanDialog.current?.close(); }
+  }
+
   function select(next: Map<string, Video>) {
+    if (next.size > 4000) { setMessage(t("已达 4000 项选择上限")); return; }
     setAllowUnknown(false);
     setSubmittedKeys([]);
     picks.current = next;
@@ -348,7 +423,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
         {listing.categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
       </select>}
       {(scope?.site === "Hanime1" || scope?.site === "Pornhub") && <Button type="button" aria-expanded={filterOpen} onClick={() => {
-        setDraftFilters(scope.filters); setFilterOpen(!filterOpen);
+        if (!filterOpen && scope.site === "Hanime1") void refreshFilters();
+        setTagSearch(""); setDraftFilters(scope.filters); setFilterOpen(!filterOpen);
       }}><SlidersHorizontal size={16} /> {t(filtersActive ? "筛选已启用" : "筛选")}</Button>}
       {scope?.site === "JableTV" && tags.length > 0 && <Button type="button" aria-label={t("按标签浏览")} disabled={!connected}
         aria-haspopup="dialog" onClick={() => { setTagQuery(""); tagDialog.current?.showModal(); }}>
@@ -365,9 +441,11 @@ export function Discovery({ language, active, connected, connectionError, reconn
           <option value="">{t("不限")}</option>
           {options?.filters[catalog].filter(Boolean).map(value => <option key={value}>{value}</option>)}
         </select></label>)}
+        <label>{t("搜索标签")}<input type="search" value={tagSearch} onChange={event => setTagSearch(event.target.value)} /></label>
         <label>{t("标签")}<select multiple value={(draftFilters.tags as string[] | undefined) ?? []}
           onChange={event => setDraftFilters({ ...draftFilters, tags: Array.from(event.target.selectedOptions, item => item.value) })}>
-          {options?.filters.tags.map(value => <option key={value}>{value}</option>)}
+          {options?.filters.tags.map(value => <option key={value}
+            hidden={!value.toLocaleLowerCase().includes(tagSearch.trim().toLocaleLowerCase()) && !draftFilters.tags?.includes(value)}>{value}</option>)}
         </select></label>
       </> : pornhubFields.map(([key, name]) => <label key={key}>{t(name)}<select
         value={String(draftFilters[key] ?? "")} onChange={event => setDraftFilters({ ...draftFilters, [key]: event.target.value })}>
@@ -383,6 +461,10 @@ export function Discovery({ language, active, connected, connectionError, reconn
       }}>{t("应用筛选")}</Button>
     </section>}
     <div className="discover-actions">
+      {!!(options?.draft.length || options?.unavailable?.length) &&
+        <Button onClick={() => previousDialog.current?.showModal()}>{t("上次选择")} ({(options?.draft.length ?? 0) + (options?.unavailable?.length ?? 0)})</Button>}
+      <Button disabled={!choiceReady || !videos.length} onClick={() => void selectResults()}>{t("全选筛选结果")}</Button>
+      <Button disabled={!selected.size || !connected} onClick={() => select(new Map())}>{t("清除全部选择")}</Button>
       <Button disabled={!choiceReady || !videos.length} onClick={selectPage}>{t("全选本页")}</Button>
       <Button disabled={loading || !!failure || listingCancelled || !videos.some(video => selected.has(video.key))} onClick={() => {
         const next = new Map(picks.current);
@@ -495,6 +577,21 @@ export function Discovery({ language, active, connected, connectionError, reconn
           if (scope) void load({ ...scope, page: 1, query: "", category: "", filters: { tag: tag.slug } });
         }}>{tag.name} <small>{tag.group}</small></Button>
       </li>)}</ul> : <p>{t("没有匹配的标签。")}</p>}
+    </dialog>
+    <dialog className="discover-dialog" ref={previousDialog} aria-label={t("上次选择")}>
+      <h2>{t("上次选择")}</h2>
+      <ul>{options?.draft.map(video => <li key={video.key}>{video.title}</li>)}
+        {options?.unavailable?.map((title, i) => <li key={i}>{title} · {t("暂不可用")}</li>)}</ul>
+      <footer className="actions">
+        <Button onClick={() => previousDialog.current?.close()}>{t("返回")}</Button>
+        <Button onClick={() => void restore("discard")}>{t("丢弃上次选择")}</Button>
+        <Button disabled={!options?.draft.length} onClick={() => void restore("restore")}>{t("恢复可用作品")}</Button>
+      </footer>
+    </dialog>
+    <dialog className="discover-dialog" ref={scanDialog} aria-label={t("全选筛选结果")}
+      onCancel={event => { event.preventDefault(); stopScan.current = true; }}>
+      <p role="status">{scanning}</p><progress />
+      <footer className="actions"><Button onClick={() => { stopScan.current = true; }}>{t("停止扫描")}</Button></footer>
     </dialog>
     <dialog className="discover-dialog" ref={dialog} aria-labelledby="review-title" onCancel={event => {
       if (submitting) event.preventDefault();

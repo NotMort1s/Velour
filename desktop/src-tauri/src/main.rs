@@ -198,6 +198,7 @@ fn communicate(app: &tauri::AppHandle, method: &str, params: Value) -> Result<Va
 async fn core_request(app: tauri::AppHandle, method: String, params: Value) -> Result<Value, String> {
     if !matches!(method.as_str(), "hello" | "tasks.snapshot" | "tasks.add" | "tasks.submit-draft" | "tasks.action"
         | "tasks.confirm-creator" | "tasks.product" | "tasks.undo-remove" | "tasks.save" | "tasks.open-destination"
+        | "browse.previous" | "browse.filters" | "browse.scan" | "browse.scan-status"
         | "browse.options" | "browse.load" | "browse.status" | "browse.credits" | "browse.cancel"
         | "browse.select" | "browse.submit" | "browse.open" | "browse.creator"
         | "tracking.status" | "tracking.refresh" | "tracking.check" | "tracking.cancel"

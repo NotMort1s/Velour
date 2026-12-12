@@ -274,7 +274,23 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
               {value("proxy_mode") === "manual" && textField("proxy_url", "手动代理地址", "password",
                 { placeholder: prefs.proxy_has_credentials ? t("已有凭据，留空保留") : "http://127.0.0.1:7890" })}
               {value("proxy_mode") === "manual" && !!prefs.proxy_endpoint && <p className="settings-note">{t("已配置 {endpoint}", { endpoint: String(prefs.proxy_endpoint) })}</p>}
-              {selectField("browse_default_site", "发现页默认站点", (prefs.browse_site_order as string[]).map(site => [site, site]))}
+              <div className="tracking-policy">
+                <h3>{t("发现站点顺序")}</h3>
+                {(value("browse_site_order") as string[]).map((site, index, sites) =>
+                  <div className="site-order" key={site}><span>{site}</span>
+                    {[-1, 1].map(direction => {
+                      const target = index + direction;
+                      const label = t(direction < 0 ? "上移" : "下移");
+                      return <Button key={direction} type="button" disabled={!sites[target]} aria-label={site + " · " + label}
+                        onClick={() => {
+                          const next = [...sites];
+                          [next[target], next[index]] = [next[index], next[target]];
+                          edit("browse_site_order", next);
+                        }}>{label}</Button>;
+                    })}
+                  </div>)}
+              </div>
+              {selectField("browse_default_site", "发现页默认站点", (value("browse_site_order") as string[]).map(site => [site, site]))}
               <Button type="button" onClick={() => void perform(async () => {
                 const result = await request<{ status: string; endpoint: string }>("settings.system-proxy");
                 setFeedback({ text: result.endpoint ? t("系统代理 {endpoint}", { endpoint: result.endpoint })

@@ -153,6 +153,14 @@ class Workbench:
         browser = self.discovery
         if method == 'browse.options':
             return browser.options()
+        if method == 'browse.previous':
+            return browser.previous_picks(params.get('action'))
+        if method == 'browse.filters':
+            return browser.filters(params.get('start') is True)
+        if method == 'browse.scan':
+            return browser.start_scan(params.get('revision'))
+        if method == 'browse.scan-status':
+            return browser.scan_status(params)
         if method == 'browse.load':
             return browser.load(params)
         if method == 'browse.status':

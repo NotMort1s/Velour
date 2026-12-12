@@ -86,6 +86,13 @@ class Discovery:
         self.destination = destination
         self.fetcher = fetcher
         self.worker = LatestJob()
+        self.scan_worker = LatestJob()
+        self.catalog_worker = LatestJob()
+        self.catalog = Hanime1Browser.filter_catalog()
+        self.catalog_job = None
+        self.scan = None
+        self.scan_stop = StopContext()
+        self.scan_id = 0
         self.credit_worker = LatestJob()
         self.stop = StopContext()
         self.credit_stop = StopContext()
@@ -104,10 +111,11 @@ class Discovery:
             picks = read_draft(self.draft_path)
         except (OSError, ValueError, csv.Error):
             self.draft_error, picks = True, []
+        self.previous = picks
         for pick in picks:
             if available_pick(pick['url']):
                 self.known[work_key(pick['url'])] = pick
-        self.selected = list(self.known)
+
 
     def card(self, video):
         url = video['url']
@@ -119,7 +127,7 @@ class Discovery:
         browse = read_browse_preferences()
         settings = config.get_subscriber_preferences()
         return {'sites': browse['browse_site_order'], 'site': browse['browse_default_site'],
-                'filters': Hanime1Browser.filter_catalog(),
+                'filters': self.catalog,
                 'pornhubFilters': {field: [{'value': value, 'label': label.split(' / ', 1)[0]}
                                            for value, label in choices]
                                    for field, choices in PORNHUB_FILTERS.items()},
@@ -130,8 +138,108 @@ class Discovery:
                 ],
                 'skipDownloaded': settings['select_skip_downloaded'],
                 'skipBlacklist': settings['select_skip_blacklist'],
-                'draft': [self.card(self.known[key]) for key in self.selected],
+                'draft': [self.card(item) for item in self.previous if available_pick(item['url'])],
+                'unavailable': [item.get('title') or item['url'] for item in self.previous if not available_pick(item['url'])],
+                'current': [self.card(self.known[key]) for key in self.selected],
                 'draftError': self.draft_error}
+
+    def previous_picks(self, action):
+        if self.draft_error or action not in ('restore', 'discard'):
+            raise ValueError('无法处理上次选择。')
+        previous, selected = self.previous, self.selected
+        if action == 'restore':
+            additions = {}
+            for item in previous:
+                if available_pick(item['url']):
+                    additions[work_key(item['url'])] = item
+            self.known.update(additions)
+            self.selection([*dict.fromkeys([*selected, *additions])])
+            self.previous = [item for item in previous if not available_pick(item['url'])]
+        else:
+            self.previous = []
+        self.draft_changed = True
+        try:
+            self.persist()
+        except Exception:
+            self.previous, self.selected = previous, selected
+            raise
+        return self.options()
+
+    def filters(self, start):
+        if start and (not self.catalog_job or self.catalog_job.done()):
+            self.catalog_job = self.catalog_worker.submit(Hanime1Browser.fetch_filter_catalog)
+        if self.catalog_job and not self.catalog_job.done():
+            return {'loading': True}
+        if self.catalog_job:
+            live = self.catalog_job.result()
+            self.catalog = {key: list(dict.fromkeys([*live.get(key, ()), *values]))
+                            for key, values in self.catalog.items()}
+            self.catalog_job = None
+        return {'filters': self.catalog}
+
+    def start_scan(self, revision):
+        if revision != self.revision or not self.result or self.result['status'] != 'ready':
+            raise ValueError('请等待列表加载完成。')
+        self.scan_stop.request(StopReason.CANCEL)
+        self.scan_stop = stop = StopContext()
+        self.scan_id += 1
+        self.scan_revision = revision
+        site, base, query, language = self.scope
+        current = self.requested[1]
+        cached = [self.known[key] for key in self.page]
+        settings = config.get_subscriber_preferences()
+        progress = self.scan_progress = {'page': 0, 'count': 0}
+
+        def run():
+            found, seen, reason = {}, set(), ''
+            with stop_scope(stop):
+                for page in range(1, 51):
+                    if stop.requested.is_set():
+                        break
+                    progress['page'] = page
+                    try:
+                        rows = cached if page == current else self.fetcher(
+                            site, base, query, page, language, cancel_check=stop.requested.is_set)['videos']
+                        items = {work_key(row['url']): row for row in rows if available_pick(row.get('url', ''))}
+                        if not items:
+                            break
+                        signature = tuple(items)
+                        if signature in seen:
+                            reason = 'repeat'
+                            break
+                        seen.add(signature)
+                        found.update(items)
+                        progress['count'] = len(found)
+                    except Exception as error:
+                        reason = _failure_details(error).get('reason', 'network')
+                        break
+                else:
+                    reason = 'limit'
+                urls = [row['url'] for row in found.values() if canonical_watch(row['url'])]
+                marks = {}
+                if urls and self.service.subscriber:
+                    source = self.service.subscriber
+                    marks = source.classifications(urls)
+                    if settings['select_skip_blacklist'] and not stop.requested.is_set():
+                        unchecked = [url for url in urls if not marks.get(url, {}).get('checked')]
+                        source.prepare_credits(unchecked, stop.requested.is_set,
+                                               lambda done, total: progress.update(done=done, total=total))
+                        marks = source.classifications(urls)
+                return found, marks, 'cancel' if stop.requested.is_set() else reason
+        self.scan = self.scan_worker.submit(run)
+        return {'id': self.scan_id}
+
+    def scan_status(self, params):
+        if not self.scan or params.get('id') != self.scan_id or self.scan_revision != self.revision:
+            return {'status': 'stale'}
+        if params.get('cancel') is True:
+            self.scan_stop.request(StopReason.CANCEL)
+        if not self.scan.done():
+            return dict(self.scan_progress, status='loading')
+        found, marks, reason = self.scan.result()
+        self.known.update(found)
+        return {'status': 'ready', 'reason': reason, 'videos': [self.card(row) for row in found.values()],
+                'marks': {work_key(url): mark for url, mark in marks.items()}}
 
     def load(self, params):
         site = params.get('site')
@@ -147,7 +255,7 @@ class Discovery:
         base = categories.get(category, '')
         language = T('missav_lang') if site == 'MissAV' else T('supjav_lang') if site == 'SupJav' else ''
         if site == 'Hanime1' and (filters or query.strip()):
-            base, query = hanime_filter_url(dict(filters, query=query.strip())), ''
+            base, query = hanime_filter_url(dict(filters, query=query.strip()), self.catalog), ''
         elif site == 'Pornhub' and filters:
             if query.strip():
                 base = PornhubBrowser.search_url(query.strip())
@@ -165,6 +273,8 @@ class Discovery:
             base = JABLE_TAGS[tag]['url']
         elif filters:
             raise ValueError('当前站点不支持此筛选。')
+        self.scan_stop.request(StopReason.CANCEL)
+        self.scope = site, base, query.strip(), language
         self.stop.request(StopReason.CANCEL)
         self.credit_stop.request(StopReason.CANCEL)
         self.stop = stop = StopContext()
@@ -351,12 +461,16 @@ class Discovery:
 
     def persist(self):
         if self.draft_changed and not self.draft_error:
-            save_draft(self.draft_path, [self.known[key] for key in self.selected])
+            current = [self.known[key] for key in self.selected]
+            save_draft(self.draft_path, [*current, *self.previous])
             self.draft_changed = False
 
     def close(self):
         self.stop.request(StopReason.SHUTDOWN)
         self.credit_stop.request(StopReason.SHUTDOWN)
+        self.scan_stop.request(StopReason.SHUTDOWN)
+        self.scan_worker.close()
+        self.catalog_worker.close()
         self.worker.close()
         self.credit_worker.close()
         self.persist()
