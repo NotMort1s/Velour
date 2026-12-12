@@ -333,16 +333,17 @@ class Discovery:
 
     def edit_creator(self, params):
         key, target = params.get('key'), params.get('target')
-        if key not in self.known or not canonical_watch(self.known[key]['url']) or target not in {'white', 'black'}:
+        if key not in self.known or not canonical_watch(self.known[key]['url']) or target not in {'white', 'black', 'remove_white', 'remove_black', 'remove'}:
             raise ValueError('此作品暂时无法设置创作者名单。')
         url = self.known[key]['url']
         subscriber = self.service.subscriber
         current = subscriber.classifications([url]).get(url, {})
-        if not current.get('artist') or current.get('artist') != params.get('artist'):
+        removing = target.startswith('remove')
+        if (not removing and not current.get('artist')) or current.get('artist', '') != params.get('artist', ''):
             raise ValueError('创作者待确认，名单未修改。')
         subscriber.set_work_creator_list(url, target)
         mark = subscriber.classifications([url])[url]
-        if mark.get('membership') != target:
+        if (mark.get('membership') or '') != ('' if removing else target):
             raise ValueError('缺少可核对的创作者来源，名单未修改。')
         self.credits = None
         return {'refresh': config.get_subscriber_preferences()['browse_refresh_after_creator_edit'],

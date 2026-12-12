@@ -359,6 +359,13 @@ class Subscriber:
         with stop_scope(current_stop_context() or self.stop):
             return [self.lookup(url, force=True)] if canonical_watch(url) else self.source.preview(url)
 
+    def review_memberships(self, records):
+        with self._db() as db:
+            for record in records:
+                _, source = creator_search(record.get('artist_source') or '')
+                owner = self._owner(db, dict(record, artist_source=source))
+                record['membership'] = owner['list'] if owner else ''
+
     def apply(self, decisions):
         """Apply verified scan/preview rows in one transaction."""
         with self._db() as db:
@@ -371,6 +378,10 @@ class Subscriber:
                     raise ValueError('Confirm a creator and a Hanime1 search link first')
                 existing = db.execute('SELECT a.id,a.list FROM sources s JOIN authors a ON a.id=s.author_id WHERE s.url=?',
                                       (source,)).fetchone()
+                if item.get('unlisted_only'):
+                    owner = self._owner(db, dict(item, artist_source=source))
+                    if owner and owner['list']:
+                        raise ValueError('该作者已在名单中。请在追踪页明确移动名单。')
                 if item.get('follow_only') and existing and existing['list'] == 'black':
                     from uav_downloader.i18n.qt_strings import translate as QT
                     raise ValueError(QT('qt_track_blocked_author'))

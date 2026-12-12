@@ -8,6 +8,7 @@ import { discoveryLabels } from "./discovery-locale";
 import { translator, type Language } from "./locale";
 
 type Video = { key: string; url: string; title: string; thumbnail: string; duration: string; version: string };
+type CreatorAction = "white" | "black" | "remove_white" | "remove_black" | "remove";
 type Mark = { artist?: string; membership?: string; checked?: boolean; local?: boolean };
 type Category = { id: string; name: string };
 type Tag = { name: string; slug: string; group: string };
@@ -90,7 +91,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
   const [submitting, setSubmitting] = useState(false);
   const [allowUnknown, setAllowUnknown] = useState(false);
   const [menu, setMenu] = useState<Video>();
-  const [confirmed, setConfirmed] = useState<"white" | "black">();
+  const [confirmed, setConfirmed] = useState<CreatorAction>();
   const dialog = useRef<HTMLDialogElement>(null);
   const decision = useRef<HTMLDialogElement>(null);
   const tagDialog = useRef<HTMLDialogElement>(null);
@@ -302,15 +303,15 @@ export function Discovery({ language, active, connected, connectionError, reconn
     try { await request("open", { key: video.key }); } catch (error) { setMessage(String(error)); }
   }
 
-  async function editCreator(video: Video, target: "white" | "black") {
+  async function editCreator(video: Video, target: CreatorAction) {
     const artist = marks[video.key]?.artist;
-    if (!artist) return;
+    if (!artist && !target.startsWith("remove")) return;
     try {
       const result = await request<{ mark: Mark; refresh: boolean }>("creator", { key: video.key, artist, target });
       setMarks(previous => ({ ...previous, [video.key]: result.mark }));
       decision.current?.close();
       if (scope && result.refresh) await load(scope);
-      setMessage(t(target === "white" ? "{artist}已加入白名单。" : "{artist}已加入黑名单。", { artist }));
+      setMessage(t(target.startsWith("remove") ? "已核对并移出名单" : target === "white" ? "{artist}已加入白名单。" : "{artist}已加入黑名单。", { artist: artist ?? "" }));
     } catch (error) { decision.current?.close(); setMessage(String(error)); }
   }
 
@@ -526,9 +527,15 @@ export function Discovery({ language, active, connected, connectionError, reconn
         <p>{marks[menu.key]?.artist || t("创作者待确认")}</p>
         <footer className="actions">
           {confirmed ? <Button onClick={() => void editCreator(menu, confirmed)}>
-            {t(confirmed === "white" ? "确认加入白名单" : "确认加入黑名单")}</Button> : <>
-            <Button disabled={!marks[menu.key]?.artist} onClick={() => setConfirmed("white")}>{t("加入白名单")}</Button>
-            <Button disabled={!marks[menu.key]?.artist} onClick={() => setConfirmed("black")}>{t("加入黑名单")}</Button>
+            {t(confirmed.startsWith("remove") ? "确认移出名单" : confirmed === "white" ? "确认加入白名单" : "确认加入黑名单")}</Button> : <>
+            {(["white", "black"] as const).map(list => {
+              const remove = marks[menu.key]?.membership === list;
+              return <Button key={list} disabled={!marks[menu.key]?.artist && !remove}
+                onClick={() => setConfirmed(remove ? (list === "white" ? "remove_white" : "remove_black") : list)}>
+                {t(remove ? (list === "white" ? "移出白名单" : "移出黑名单") : (list === "white" ? "加入白名单" : "加入黑名单"))}</Button>;
+            })}
+            {!marks[menu.key]?.artist && !marks[menu.key]?.membership &&
+              <Button onClick={() => setConfirmed("remove")}>{t("核对并移出名单")}</Button>}
           </>}
         </footer></>}
     </dialog>

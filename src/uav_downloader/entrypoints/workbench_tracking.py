@@ -106,6 +106,7 @@ class Tracking:
                 row['files'] = list(files)
                 grouped[key] = row
             rows.append(row)
+        self.source.review_memberships(rows)
         return {'review': rows}
 
     def _membership(self, operation, stop):
@@ -172,14 +173,25 @@ class Tracking:
 
             return self._start('identify', resolve)
         if method == 'apply':
-            target = params.get('target')
-            if target not in {'white', 'black'}:
-                raise ValueError('名单无效。')
-            rows = self._candidates(params.get('candidates'))
-            decisions = [dict(row, list=target) for row in rows if row.get('artist') and row.get('artist_source')
-                         and creator_search(row['artist_source'])[0]]
-            if len(decisions) != len(rows):
-                raise ValueError('请先确认所选作品的创作者。')
+            choices = params.get('choices')
+            if choices is None:
+                rows = self._candidates(params.get('candidates'))
+                choices = {row['candidate']: params.get('target') for row in rows}
+            if not isinstance(choices, dict) or not choices:
+                raise ValueError('请选择作者。')
+            rows = self._candidates(list(choices))
+            decisions = []
+            for row in rows:
+                target = choices[row['candidate']]
+                if (row.get('membership') or not row.get('artist') or not row.get('artist_source')
+                        or not isinstance(target, str)):
+                    raise ValueError('请选择尚未加入名单且创作者已确认的作品。')
+                if target in {'white', 'black'}:
+                    decisions.append(dict(row, list=target, unlisted_only=True))
+                elif target.startswith('alias:') and target[6:]:
+                    decisions.append(dict(row, list='alias', alias_id=target[6:], unlisted_only=True))
+                else:
+                    raise ValueError('名单无效。')
             remaining = [row for row in self.review if row not in rows]
 
             def apply(stop):

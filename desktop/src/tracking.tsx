@@ -8,7 +8,7 @@ import { trackingLabels } from "./tracking-locale";
 
 type Author = { id: string; name: string; list: "white" | "black"; paused: number; baselined: number; scan_page?: number; error_code?: string; http_status?: number };
 type Work = { url: string; author_id: string; author: string; title: string; state: string; ready: boolean; known: boolean; local?: boolean; error_code?: string; job_url: string };
-type Candidate = { candidate: string; artist?: string; artist_source?: string; file?: string; files?: string[]; title?: string; url?: string; reason?: string };
+type Candidate = { membership?: string; candidate: string; artist?: string; artist_source?: string; file?: string; files?: string[]; title?: string; url?: string; reason?: string };
 type Step = { phase?: string; name?: string; done?: number; total?: number; page?: number; complete?: number; failed?: number; partial?: number; deferred?: number; skipped?: number; ignored?: number; error_code?: string; http_status?: number };
 type Settings = { subscription_check_on_startup: boolean; subscription_mode: "confirm" | "silent" | "off"; select_skip_downloaded: boolean; select_skip_blacklist: boolean; block_browse: boolean; block_subscription: boolean; browse_refresh_after_creator_edit: boolean };
 type View = { cursor: string; operation: string; busy: boolean; transferring: boolean; cancelling: boolean; error: string; progress: Step; authorProgress: Record<string, Step>;
@@ -59,6 +59,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
   const [selection, setSelection] = useState(new Set<string>());
+  const [choices, setChoices] = useState<Record<string, string>>({});
   const [candidates, setCandidates] = useState(new Set<string>());
   const [directory, setDirectory] = useState("");
   const directoryEdited = useRef(false);
@@ -189,8 +190,12 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   const visibleConfirmed = confirmed.filter(matchesReview);
   const visibleUnresolved = unresolved.filter(matchesReview);
   const showConfirmed = !!confirmed.length && (reviewFilter === "confirmed" || !unresolved.length);
-  const reviewPicked = visibleConfirmed.filter(row => candidates.has(row.candidate));
+  const eligible = visibleConfirmed.filter(row => !row.membership);
+  const reviewPicked = eligible.filter(row => !choices[row.candidate] && candidates.has(row.candidate));
+  const decisions = Object.fromEntries(eligible.filter(row => choices[row.candidate])
+    .map(row => [row.candidate, choices[row.candidate]]));
   function resetReview() {
+    setChoices({});
     setCandidates(new Set());
     setReviewSearch("");
     setReviewFilter("confirmed");
@@ -386,7 +391,9 @@ export function Tracking({ language, active, connected, error, reconnect, refres
               onChange={event => setReviewSearch(event.target.value)} />
           </div>
           {showConfirmed && <div className="actions">
-            <Button onClick={() => setCandidates(new Set(visibleConfirmed.map(row => row.candidate)))}>{t("全选已识别")}</Button>
+            <Button onClick={() => setCandidates(new Set(eligible.map(row => row.candidate)))}>{t("全选已识别")}</Button>
+            <Button disabled={locked || !Object.keys(decisions).length}
+              onClick={() => void command("apply", { choices: decisions })}>{t("应用逐项设置")} ({Object.keys(decisions).length})</Button>
             <Button disabled={!candidates.size} onClick={() => setCandidates(new Set())}>{t("清除选择")}</Button>
             <Button disabled={locked || !reviewPicked.length} onClick={() => void command("apply", {
               target: "white", candidates: reviewPicked.map(row => row.candidate),
@@ -396,11 +403,23 @@ export function Tracking({ language, active, connected, error, reconnect, refres
             })}>{t("加入黑名单 · {n}", { n: reviewPicked.length })}</Button>
           </div>}
           {showConfirmed ? <ul className="tracking-list">{visibleConfirmed.map(row => <li key={row.candidate}>
-            <input type="checkbox" aria-label={t("选择 {title}", { title: row.artist ?? "" })} checked={candidates.has(row.candidate)}
+            <input type="checkbox" aria-label={t("选择 {title}", { title: row.artist ?? "" })} disabled={!!row.membership || !!choices[row.candidate]} checked={!row.membership && !choices[row.candidate] && candidates.has(row.candidate)}
               onChange={event => setCandidates(toggle(candidates, row.candidate, event.target.checked))}/>
             <div className="tracking-description"><strong>{row.artist}</strong>
               <small title={row.files?.join("\n")}>{row.file || row.title || row.url}{row.files && row.files.length > 1 ? t(" 等 {n} 个文件", { n: row.files.length }) : ""}</small>
             </div>
+            {row.membership ? <span>{t(row.membership === "white" ? "白名单" : "黑名单")}</span> :
+              <select disabled={locked} aria-label={t("逐项设置") + " · " + row.artist}
+                value={choices[row.candidate] ?? ""} onChange={event =>
+                  setChoices({ ...choices, [row.candidate]: event.target.value })}>
+                <option value="">{t("跟随批量选择")}</option>
+                <option value="white">{t("白名单")}</option>
+                <option value="black">{t("黑名单")}</option>
+                <optgroup label={t("关联为已有作者的别名")}>
+                  {view?.authors.map(author => <option key={author.id} value={"alias:" + author.id}>
+                    {author.name} · {t(author.list === "white" ? "白名单" : "黑名单")}</option>)}
+                </optgroup>
+              </select>}
           </li>)}</ul> :
           <ul className="tracking-list">{visibleUnresolved.map(row => <li key={row.candidate}>
             <div className="tracking-description"><strong>{row.file || row.title || row.url || t("未知作品")}</strong>
