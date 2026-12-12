@@ -1039,7 +1039,7 @@ function App() {
         <div className="table-scroll" ref={scroll}>
           {!rows.length ? <div className="empty"><Download size={29} />
             <h2>{connecting ? t("正在连接下载服务") : !hello ? t("下载服务未就绪")
-              : query.trim() || subscriptionOnly ? t("没有匹配的任务")
+              : query.trim() || subscriptionOnly || statusFilter || taskFilter ? t("没有匹配的任务")
               : group === "history" ? t("暂无下载历史") : group === "pending" ? t("没有待处理的任务") : t("下载队列为空")}</h2>
             {hello && !snapshot.rows.length && group !== "history" && !query.trim() && !subscriptionOnly &&
               <Button onClick={() => openAdd()}>{t("添加第一个任务")}</Button>}

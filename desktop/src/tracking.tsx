@@ -178,7 +178,8 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   });
   const authors = (tab === "white" && incompleteOnly ? incomplete : view?.authors ?? []).filter(row => row.list === tab
     && row.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-  const picked = (updates ?? []).filter(row => selection.has(keyFor(row)) && (backfill || row.state !== "baseline") && downloadable(row));
+  const selectable = works.filter(downloadable);
+  const picked = selectable.filter(row => selection.has(keyFor(row)));
   const review = view?.review ?? [];
   const confirmed = review.filter(canReview);
   const unresolved = review.filter(row => !canReview(row));
@@ -229,7 +230,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
     </header>
     <nav className="tracking-tabs" aria-label={t("追踪视图")}>
       {([["works", "新作品"], ["white", "白名单"], ["black", "黑名单"], ["review", "本地识别"]] as const).map(([id, name]) =>
-        <Button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { setTab(id); setQuery(""); setPage(0); }}>{t(name)}
+        <Button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { setTab(id); if (query) setSelection(new Set()); setQuery(""); setPage(0); }}>{t(name)}
           {(id === "white" || id === "black") && view && ` (${view.authors.filter(row => row.list === id).length})`}</Button>)}
       <Button onClick={onSettings}>{t("追踪设置")}</Button>
     </nav>
@@ -261,8 +262,8 @@ export function Tracking({ language, active, connected, error, reconnect, refres
     <div className="tracking-scroll">
       {tab === "works" && <>
         <div className="tracking-tools">
-          <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索订阅作品")} placeholder={t("搜索作品或作者")} value={query} onChange={event => { setPage(0); setQuery(event.target.value); }} />
-          <select aria-label={t("作品状态")} value={filter} onChange={event => { setPage(0); setFilter(event.target.value); }}>
+          <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索订阅作品")} placeholder={t("搜索作品或作者")} value={query} onChange={event => { setPage(0); setSelection(new Set()); setQuery(event.target.value); }} />
+          <select aria-label={t("作品状态")} value={filter} onChange={event => { setPage(0); setSelection(new Set()); setFilter(event.target.value); }}>
             <option value="pending">{t("未处理")}</option><option value="ready">{t("可下载")}</option><option value="queue">{t("已有任务或本地文件")}</option>
             <option value="ignored">{t("已忽略")}</option><option value="all">{t("全部")}</option>
           </select>
@@ -273,7 +274,8 @@ export function Tracking({ language, active, connected, error, reconnect, refres
           <Button disabled={locked} onClick={() => void command("check", { retry: true })}>{t("重试失败检查")}</Button>
         </div>
         <div className="tracking-tools">
-          <Button disabled={!works.some(downloadable)} onClick={() => setSelection(new Set(works.filter(downloadable).map(keyFor)))}>{t("选择筛选中的可下载作品")}</Button>
+          <Button disabled={!selectable.length} onClick={() => setSelection(new Set(selectable.slice(0, 1000).map(keyFor)))}>
+            {t(selectable.length > 1000 ? "选择前 1000 项" : "选择筛选中的可下载作品")}</Button>
           <span>{t("已选 {n} 项", { n: picked.length })}</span>
           {picked.length > 1000 && <span role="alert">{t("每批最多选择 1000 项")}</span>}
           {!!picked.length && <Button onClick={() => setSelection(new Set())}>{t("清除选择")}</Button>}

@@ -28,6 +28,7 @@ export function formatTaskTime(seconds: number, language: Language) {
 // Columns are Traditional Chinese, English, Japanese, and Thai.
 export type LocaleCatalog = Record<string, readonly [string, string, string, string]>;
 const labels: LocaleCatalog = {
+  "选择前 1000 项": ["選擇前 1000 項","Select first 1,000","先頭の 1,000 件を選択","เลือก 1,000 รายการแรก"],
   "选择目录": ["選擇目錄","Choose folder","フォルダーを選択","เลือกโฟลเดอร์"],
   "全部状态": ["全部狀態","All states","すべての状態","ทุกสถานะ"],
   "进行中": ["進行中","Active","実行中","กำลังทำงาน"],
