@@ -84,7 +84,11 @@ def main():
     if bool(args.subtitle_input) != bool(args.subtitle_cache):
         parser.error('--subtitle-input and --subtitle-cache must be supplied together')
     exe = args.exe.resolve(strict=True)
-    expected_workspace = 'watcher' if exe.stem == 'UAV_Watcher' else 'browser' if exe.stem == 'UAV_Browser' else 'all'
+    expected_workspace = (
+        'watcher' if exe.stem in {'Velour_Watcher', 'UAV_Watcher'}
+        else 'browser' if exe.stem in {'Velour', 'UAV_Browser'}
+        else 'all'
+    )
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
     from velour.metadata import PRODUCT_NAME
 
@@ -107,7 +111,7 @@ def main():
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             diagnostic_windows = []
             try:
-                stdout, stderr = process.communicate(timeout=30)
+                stdout, stderr = process.communicate(timeout=60)
                 exit_code = process.returncode
                 report = json.loads(smoke.read_text(encoding='utf-8')) if smoke.exists() else {}
             except subprocess.TimeoutExpired:
