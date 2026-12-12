@@ -592,7 +592,8 @@ def serve(app, source, sink):
                 if method == 'hello':
                     initialized = True
                 response = {'id': identifier, 'result': result}
-                if method in {'tasks.confirm-creator', 'tasks.add', 'tasks.submit-draft', 'tasks.action', 'browse.submit',
+                if method in {'tasks.confirm-creator', 'tasks.add', 'tasks.submit-draft', 'tasks.action',
+                              'tasks.import-files', 'browse.previous', 'browse.submit',
                               'tracking.submit', 'tracking.apply', 'tracking.author',
                               'tracking.clear', 'tracking.settings', 'tracking.assign'}:
                     replies[identifier] = (request, response)

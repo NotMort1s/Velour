@@ -747,9 +747,10 @@ function App() {
       const host = (window as unknown as { chrome?: { webview?: {
         postMessageWithAdditionalObjects?: (message: string, files: File[]) => void;
       } } }).chrome?.webview;
-      if (host?.postMessageWithAdditionalObjects) {
+      try {
+        if (!host?.postMessageWithAdditionalObjects) throw new Error();
         host.postMessageWithAdditionalObjects("uav-file-drop", Array.from(data.files));
-      } else {
+      } catch {
         setNotice(t("请使用添加文件按钮选择文件"));
       }
       return;
@@ -962,7 +963,7 @@ function App() {
       {taskDecision?.action === "remove" && <p>{t("将停止其中 {n} 项活动或排队任务并清理未完成缓存。", {
         n: stoppingCount,
       })}</p>}
-      {taskDecision?.action === "remove" && taskDecision.ids.length > 1 &&
+      {taskDecision?.action === "remove" && (taskDecision.ids.length > 1) &&
         <p>{t("批量移除无法撤销。")}</p>}
       <footer className="actions"><Button onClick={() => taskDialog.current?.close()}>{t("返回")}</Button>
         <Button onClick={() => {
@@ -991,7 +992,11 @@ function App() {
       </>}
     </dialog>
     {page !== "downloads" && closing && !showCloseFailure && <div className="notice workspace-notice" role="status">{t("正在保存下载队列…")}</div>}
-    {page !== "downloads" && notice && !closing && <div className="notice workspace-notice" role="status">
+    {page !== "downloads" && question && !closing && <div role="alert" className="notice workspace-notice">
+      <span>{t("创作者待确认，是否仅本次继续？")}</span>
+      <Button onClick={() => navigate("downloads")}>{t("查看任务")}</Button>
+    </div>}
+    {page !== "downloads" && !question && notice && !closing && <div className="notice workspace-notice" role="status">
       <Info size={16} /><span>{notice}</span><Button aria-label={t("关闭提示")} onClick={() => setNotice("")}><X size={16} /></Button>
     </div>}
     {completion && !closing && <CompletionToast completion={completion} language={language}

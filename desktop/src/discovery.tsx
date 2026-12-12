@@ -65,6 +65,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
   const t = translator(language, discoveryLabels);
   const previousDialog = useRef<HTMLDialogElement>(null);
   const scanDialog = useRef<HTMLDialogElement>(null);
+  const past = useRef(new Set<string>());
   const [scanning, setScanning] = useState("");
   const stopScan = useRef(false);
   const [tagSearch, setTagSearch] = useState("");
@@ -118,6 +119,9 @@ export function Discovery({ language, active, connected, connectionError, reconn
     }
     return map;
   }, [rows]);
+  useEffect(() => {
+    past.current = new Set([...history].filter(([, state]) => state === "past").map(([key]) => key));
+  }, [history]);
   const tagTerm = tagQuery.trim().toLocaleLowerCase();
   const tags = options?.jableTags ?? [];
   const currentTag = tags.find(tag => tag.slug === scope?.filters.tag);
@@ -283,7 +287,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
           let limited = false;
           for (const video of result.videos) {
             const mark = result.marks[video.key];
-            if ((options?.skipDownloaded && (history.get(video.key) === "past" || mark?.local))
+            if ((options?.skipDownloaded && (past.current.has(video.key) || mark?.local))
               || (options?.skipBlacklist && (mark?.membership === "black" || (mark && !mark.checked)))) continue;
             if (next.size >= 4000 && !next.has(video.key)) { limited = true; break; }
             next.set(video.key, video);
@@ -296,7 +300,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
           setMessage([t("扫描 {n} 项，新增选择 {added} 项", { n: result.videos.length, added }), t(reason)].filter(Boolean).join(" · "));
           return;
         }
-        setScanning(stopScan.current ? t("正在取消…") : result.total ? t("正在识别本页创作者…") + " " + result.done + "/" + result.total
+        setScanning(stopScan.current ? t("正在取消…") : result.total ? t("识别创作者") + " " + result.done + "/" + result.total
           : t("正在扫描筛选结果") + " · " + result.page + "/50 · " + result.count);
         await delay();
       }
@@ -335,6 +339,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
         next.set(video.key, video);
       }
     }
+    if (next.size > 4000) { setMessage(t("已达 4000 项选择上限")); return; }
     select(next);
     setMessage(skipped ? t("本页跳过 {n} 项，已保留之前的选择。", { n: skipped }) : "");
   }

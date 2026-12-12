@@ -185,3 +185,158 @@ def test_workbench_preserves_import_origin_and_single_work_selection(preview, mo
     assert len(preview.snapshot()['rows']) == 3
     preview.execute('tasks.action', {'action': 'clear_all', 'confirmed': True})
     assert not preview.snapshot()['rows']
+
+
+def test_previous_picks_are_explicit_and_unavailable_rows_survive(preview):
+    from uav_downloader.core.browse_draft import read_draft, save_draft
+
+    path = Path(preview.queue).with_suffix('.browse-draft.csv')
+    save_draft(path, [{'url': 'https://supjav.com/123.html', 'title': 'valid'},
+                      {'url': 'https://example.invalid/123', 'title': 'missing'}])
+    options = preview.execute('browse.options', {})
+    assert not options['current'] and options['unavailable'] == ['missing']
+    restored = preview.execute('browse.previous', {'action': 'restore'})
+    assert len(restored['current']) == 1 and restored['unavailable'] == ['missing']
+    preview.execute('browse.select', {'keys': []})
+    preview.discovery.persist()
+    assert [row['title'] for row in read_draft(path)] == ['missing']
+    preview.execute('browse.previous', {'action': 'discard'})
+    assert not read_draft(path)
+
+
+def test_review_protects_membership_and_supports_mixed_alias_decisions(preview):
+    tracking = preview._tracking()
+    tracking.settings['subscription_mode'] = 'off'
+    source = tracking.source
+    rows = [dict(artist=name, artist_source=f'https://hanime1.me/search?query={name}')
+            for name in ('Existing', 'Alias', 'Alpha', 'Beta')]
+    source.apply([dict(rows[0], list='black')])
+    owner = source.view()['authors'][0]
+    tracking.review = tracking._review(rows)['review']
+    assert tracking.review[0]['membership'] == 'black'
+    with pytest.raises(ValueError):
+        tracking.execute('apply', {'target': 'white', 'candidates': [tracking.review[0]['candidate']]})
+    with pytest.raises(ValueError):
+        source.apply([dict(rows[0], list='white', unlisted_only=True)])
+    choices = {row['candidate']: action for row, action in zip(tracking.review[1:],
+               ('alias:' + owner['id'], 'white', 'black'))}
+    tracking.execute('apply', {'choices': choices})
+    tracking.active.result(5)
+    authors = {row['name']: row for row in source.view()['authors']}
+    assert authors['Existing']['list'] == 'black' and authors['Existing']['source_count'] == 2
+    assert authors['Alpha']['list'] == 'white' and authors['Beta']['list'] == 'black'
+
+
+def test_creator_confirmation_is_consumed_once(preview, monkeypatch):
+    url = 'https://supjav.com/123.html'
+    preview.execute('tasks.add', {'urls': [url]})
+    preview.execute('tasks.action', {'action': 'pause_all'})
+    row = preview.snapshot()['rows'][0]
+    monkeypatch.setattr(preview.service.subscriber, 'entry_verdict',
+                        lambda url, entry, allow_unknown=False: '' if allow_unknown else 'confirm_creator')
+    for answer in (False, True):
+        preview.execute('tasks.action', {'action': 'start', 'ids': [row['id']]})
+        question = preview.snapshot()['question']
+        assert question['url'] == url
+        params = dict(token=question['token'], accepted=answer)
+        assert preview.execute('tasks.confirm-creator', params)['accepted'] == answer
+        assert preview.snapshot()['question'] is None
+        with pytest.raises(ValueError):
+            preview.execute('tasks.confirm-creator', params)
+    with pytest.raises(ValueError):
+        preview.execute('tasks.action', {'action': 'remove', 'ids': [row['id']]})
+    preview.execute('tasks.action', {'action': 'remove', 'ids': [row['id']], 'confirmed': True})
+    assert not preview.snapshot()['rows']
+
+
+def test_cross_page_scan_reuses_current_page_and_stops_on_repeat(preview):
+    preview.execute('browse.options', {})
+    discovery = preview.discovery
+    pages = []
+
+    def fetch(site, base, query, page, language, cancel_check):
+        pages.append(page)
+        return {'categories': [], 'videos': [{'url': f'https://supjav.com/{min(page, 3)}.html'}]}
+
+    discovery.fetcher = fetch
+    revision = discovery.load({'site': 'SupJav', 'page': 2})['revision']
+    discovery.pending.result(3)
+    discovery.status(revision)
+    scan = discovery.start_scan(revision)
+    discovery.scan.result(3)
+    result = discovery.scan_status(scan)
+    assert pages == [2, 1, 3, 4]
+    assert len(result['videos']) == 3 and result['reason'] == 'repeat'
+    discovery.load({'site': 'SupJav', 'page': 1})
+    assert discovery.scan_status(scan)['status'] == 'stale'
+
+
+def test_background_import_and_site_order(preview, tmp_path):
+    import time
+
+    order = preview.execute('settings.get', {})['browse_site_order'][::-1]
+    preview.execute('settings.save', {'group': 'connection', 'values': {'browse_site_order': order}})
+    assert preview.execute('browse.options', {})['sites'] == order
+    links = tmp_path / 'links.txt'
+    links.write_text('https://supjav.com/111.html', encoding='utf8')
+    result = preview.execute('tasks.import-files', {'paths': [str(links), str(tmp_path)]})
+    assert result == {'lists': 1, 'videos': 0, 'skipped': 1}
+    deadline = time.monotonic() + 5
+    while not preview.snapshot()['rows'] and time.monotonic() < deadline:
+        time.sleep(.01)
+    assert preview.snapshot()['rows'][0]['action'] == 'start'
+
+
+def test_scan_cancel_does_not_replace_current_listing(preview):
+    from threading import Event
+
+    preview.execute('browse.options', {})
+    discovery = preview.discovery
+    blocked, release = Event(), Event()
+
+    def fetch(site, base, query, page, language, cancel_check):
+        if page == 2:
+            blocked.set()
+            release.wait(3)
+            assert cancel_check()
+            return {'videos': [], 'categories': []}
+        return {'videos': [{'url': 'https://supjav.com/123.html'}], 'categories': []}
+
+    discovery.fetcher = fetch
+    revision = discovery.load({'site': 'SupJav'})['revision']
+    discovery.pending.result(3)
+    initial = discovery.status(revision)
+    scan = discovery.start_scan(revision)
+    assert blocked.wait(3)
+    discovery.scan_status(dict(scan, cancel=True))
+    release.set()
+    discovery.scan.result(3)
+    assert discovery.scan_status(scan)['reason'] == 'cancel'
+    assert discovery.status(revision) == initial
+
+
+def test_live_filter_and_card_removal(preview, monkeypatch):
+    from uav_downloader.sites.hanime1 import Hanime1Browser
+
+    preview.execute('browse.options', {})
+    browser = preview.discovery
+    monkeypatch.setattr(Hanime1Browser, 'fetch_filter_catalog', lambda: {'tags': ['test-tag']})
+    browser.filters(True)
+    if browser.catalog_job:
+        browser.catalog_job.result(3)
+    assert 'test-tag' in browser.filters(False)['filters']['tags']
+    browser.fetcher = lambda *args, **kwargs: {'videos': [], 'categories': []}
+    browser.load({'site': 'Hanime1', 'filters': {'tags': ['test-tag']}})
+    url = 'https://hanime1.me/watch?v=123'
+    browser.known['demo'] = {'url': url}
+    source = preview.service.subscriber
+    state = {'artist': 'demo', 'membership': 'white'}
+    monkeypatch.setattr(source, 'classifications', lambda urls: {url: state})
+
+    def change(link, target):
+        assert link == url and target == 'remove_white'
+        state['membership'] = ''
+
+    monkeypatch.setattr(source, 'set_work_creator_list', change)
+    result = browser.edit_creator({'key': 'demo', 'artist': 'demo', 'target': 'remove_white'})
+    assert not result['mark']['membership']

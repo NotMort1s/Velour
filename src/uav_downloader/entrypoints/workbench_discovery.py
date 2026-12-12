@@ -116,7 +116,6 @@ class Discovery:
             if available_pick(pick['url']):
                 self.known[work_key(pick['url'])] = pick
 
-
     def card(self, video):
         url = video['url']
         return {'key': work_key(url), 'url': url, 'title': str(video.get('title') or url),
@@ -178,7 +177,7 @@ class Discovery:
         return {'filters': self.catalog}
 
     def start_scan(self, revision):
-        if revision != self.revision or not self.result or self.result['status'] != 'ready':
+        if not self.pending or revision != self.revision or not self.result or self.result['status'] != 'ready':
             raise ValueError('请等待列表加载完成。')
         self.scan_stop.request(StopReason.CANCEL)
         self.scan_stop = stop = StopContext()
@@ -236,7 +235,10 @@ class Discovery:
             self.scan_stop.request(StopReason.CANCEL)
         if not self.scan.done():
             return dict(self.scan_progress, status='loading')
-        found, marks, reason = self.scan.result()
+        try:
+            found, marks, reason = self.scan.result()
+        except (OSError, ValueError, sqlite3.Error) as error:
+            raise ValueError('无法完成作者检查，已保留原选择。') from error
         self.known.update(found)
         return {'status': 'ready', 'reason': reason, 'videos': [self.card(row) for row in found.values()],
                 'marks': {work_key(url): mark for url, mark in marks.items()}}
