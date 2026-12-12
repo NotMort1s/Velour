@@ -28,6 +28,7 @@ export function formatTaskTime(seconds: number, language: Language) {
 // Columns are Traditional Chinese, English, Japanese, and Thai.
 export type LocaleCatalog = Record<string, readonly [string, string, string, string]>;
 const labels: LocaleCatalog = {
+  "单独审核并下载": ["單獨審核並下載","Review and download this link","このリンクだけ確認してダウンロード","ตรวจสอบและดาวน์โหลดลิงก์นี้"],
   "仅显示关联任务": ["僅顯示關聯任務","Showing linked tasks only","関連するタスクのみ表示","แสดงเฉพาะงานที่เกี่ยวข้อง"],
   "显示全部任务": ["顯示全部任務","Show all tasks","すべてのタスクを表示","แสดงงานทั้งหมด"],
   "查看任务": ["查看任務","View task","タスクを表示","ดูงาน"],

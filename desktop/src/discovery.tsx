@@ -20,7 +20,7 @@ type Options = {
 type Listing = { status: "ready"; page: number; hasNext: boolean; categories: Category[]; videos: Video[]; marks?: Record<string, Mark> };
 type Failure = { status: "error"; message: string; diagnostic?: Record<string, string | number> };
 type Scope = { site: string; query: string; page: number; category: string; filters: Record<string, string | string[]> };
-type QueueRow = { workKey: string; local: boolean; video: string; queued: boolean };
+type QueueRow = { id: string; workKey: string; local: boolean; video: string; queued: boolean };
 type Receipt = { key: string; status: string };
 type Pending = { status: "loading" | "stale" | "cancelled" | "unavailable" };
 
@@ -58,9 +58,9 @@ function Cover({ video }: { video: Video }) {
     : <Film size={27} aria-hidden="true" />;
 }
 
-export function Discovery({ language, active, connected, connectionError, reconnect, rows, downloadChanged, paused }:
+export function Discovery({ language, active, connected, connectionError, reconnect, rows, downloadChanged, paused, onTasks }:
   { language: Language; active: boolean; connected: boolean; connectionError: string; reconnect: () => Promise<void>;
-    rows: QueueRow[]; downloadChanged: () => Promise<void>; paused: boolean }) {
+    onTasks: (ids: string[]) => void; rows: QueueRow[]; downloadChanged: () => Promise<void>; paused: boolean }) {
   const t = translator(language, discoveryLabels);
   const [options, setOptions] = useState<Options>();
   const [scope, setScope] = useState<Scope>();
@@ -96,6 +96,9 @@ export function Discovery({ language, active, connected, connectionError, reconn
   const grid = useRef<HTMLDivElement>(null);
   const ready = useRef(false);
 
+  const taskIds = useMemo(() => new Map(rows.filter(row => !row.local).map(row => [row.workKey, row.id])), [rows]);
+  const [submittedKeys, setSubmittedKeys] = useState<string[]>([]);
+  const batchIds = submittedKeys.flatMap(key => taskIds.get(key) ?? []);
   const history = useMemo(() => {
     const map = new Map<string, string>();
     for (const row of rows) {
@@ -126,6 +129,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
     setFailure(undefined);
     setMarks({});
     setChecking(false);
+    setSubmittedKeys([]);
     setMessage("");
     try {
       const started = request<{ revision: number }>("load", next);
@@ -222,6 +226,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
   }, [menu]);
 
   function select(next: Map<string, Video>) {
+    setAllowUnknown(false);
+    setSubmittedKeys([]);
     picks.current = next;
     setSelected(next);
     const operation = write.current.catch(() => {}).then(async () => {
@@ -255,6 +261,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
 
   async function submit(start: boolean) {
     setSubmitting(true);
+    setSubmittedKeys([]);
     setMessage("");
     try {
       await write.current;
@@ -262,6 +269,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
         keys: [...picks.current.keys()], start, allowUnknown, options: batchPayload(batchOptions),
         destination: batchDestination?.trim() || undefined,
       });
+      setAllowUnknown(false);
+      setSubmittedKeys(result.filter(row => ["accepted", "duplicate"].includes(row.status)).map(row => row.key));
       setReceipts(Object.fromEntries(result.map(row => [row.key, row.status])));
       const next = new Map(picks.current);
       for (const receipt of result) if (receipt.status === "accepted") next.delete(receipt.key);
@@ -380,7 +389,9 @@ export function Discovery({ language, active, connected, connectionError, reconn
     {connectionError && <div className="notice danger" role="alert">{connectionError}
       <Button onClick={() => void reconnect()}>{t("重新连接")}</Button>
     </div>}
-    {message && !review && <div className="notice" role="status">{message}</div>}
+    {message && !review && <div className="notice" role="status">{message}
+      {!!batchIds.length && <Button onClick={() => onTasks(batchIds)}>{t("查看本批任务")}</Button>}
+    </div>}
     {options?.draftError && <div className="notice" role="status">{t("上次选择无法读取。草稿文件已保留。")}</div>}
     <div className="discover-body" ref={grid} aria-busy={loading}>
       {listingCancelled ? <section className="discover-state" role="status">
@@ -431,6 +442,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
             <span className="video-title" title={video.title}>{video.title}</span>
           </button>
           <div className="video-actions">
+            {taskIds.has(video.key) && <Button onClick={() => onTasks([taskIds.get(video.key)!])}>{t("查看任务")}</Button>}
             <Button title={t("在浏览器中打开")} aria-label={t("打开 {title}", { title: video.title })} disabled={!connected} onClick={() => void open(video)}><ExternalLink size={15} /></Button>
             {scope?.site === "Hanime1" && <Button disabled={!connected} onClick={() => { setConfirmed(undefined); setMenu(video); }}>{t("创作者")}</Button>}
           </div>
@@ -484,7 +496,11 @@ export function Discovery({ language, active, connected, connectionError, reconn
       {Object.values(receipts).includes("confirm_creator") && <label>
         <input type="checkbox" checked={allowUnknown} onChange={event => setAllowUnknown(event.target.checked)} /> {t("确认继续下载创作者待确认的作品")}
       </label>}
-      {review && message && <p role="status">{message}</p>}
+      {review && message && <p role="status">{message}
+        {!!batchIds.length && <Button disabled={submitting} onClick={() => {
+          dialog.current?.close(); onTasks(batchIds);
+        }}>{t("查看本批任务")}</Button>}
+      </p>}
       <footer className="actions">
         <Button disabled={!connected || submitting || !selected.size} onClick={() => void submit(false)}>{t("存入待下载")}</Button>
         <Button className="primary" disabled={!connected || submitting || !selected.size} onClick={() => void submit(true)}>

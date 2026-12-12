@@ -627,9 +627,9 @@ function App() {
     setCopiedDiagnostic({ id: row.id, code: row.errorCode, message });
   }
 
-  function reviewLinks() {
+  function reviewLinks(single?: string) {
     setLinkReview({
-      urls: linkInputs(draft),
+      urls: single ? [single] : linkInputs(draft),
       pending: currentSnapshot.current.rows.filter(row => row.action === "start" && !row.readOnly)
         .map(row => ({ id: row.id, title: row.title })),
     });
@@ -639,10 +639,13 @@ function App() {
 
   function add(start: boolean, review?: LinkReview, existingIds: string[] = []) {
     void mutate(async () => {
-      const urls = review?.urls ?? linkInputs(draft);
+      const inputs = linkInputs(draft);
+      const urls = review?.urls ?? inputs;
+      const targets = new Set(urls);
+      const retained = addResult.filter(item => !targets.has(item.input));
       const accepted = new Set<string>();
       const startedIds = new Set<string>();
-      const receipts: AddResult[] = [];
+      const receipts: AddResult[] = [...retained];
       setAddResult([]);
       try {
         for (let index = 0; index < urls.length; index += 100) {
@@ -662,9 +665,9 @@ function App() {
         setSubmittingLinks("");
         setAddResult(receipts);
         setAllowUnknownLink(false);
-        setDraft(urls.filter(url => !accepted.has(url)).join("\n"));
+        setDraft(inputs.filter(url => !accepted.has(url)).join("\n"));
       }
-      if (accepted.size === urls.length) {
+      if (accepted.size === inputs.length) {
         addReturn.current = null;
         setDraftDestination(undefined);
         setLinkOptions({});
@@ -770,7 +773,7 @@ function App() {
     <TaskMessagesDialog dialog={messagesDialog} messages={taskMessages} language={language} onClear={clearTaskMessages} />
     <ShortcutsDialog dialog={shortcutsDialog} language={language} />
     <Discovery language={language} active={discovering} connected={!!hello && !closing} connectionError={error} reconnect={connect}
-      rows={snapshot.rows} downloadChanged={refresh} paused={snapshot.paused} />
+      rows={snapshot.rows} onTasks={showTasks} downloadChanged={refresh} paused={snapshot.paused} />
     <Tracking language={language} active={tracking} connected={!!hello && !closing} error={error} reconnect={connect}
       refreshTasks={refresh} onPending={setPendingWorks} queueRows={snapshot.rows} paused={snapshot.paused} onTasks={showTasks}
       creatorTarget={creatorTarget} onCreatorTargetUsed={() => setCreatorTarget(undefined)} />
@@ -897,13 +900,20 @@ function App() {
           {submittingLinks && <p role="status">{submittingLinks}</p>}
           {!!addResult.length && <ul role="status" className="results">{addResult.map(item =>
             <li key={item.input} data-accepted={addedStatuses.has(item.status)}>
-              {t(addStatus[item.status] ?? "暂未提交")} · {item.input}</li>)}</ul>}
+              <span>{t(addStatus[item.status] ?? "暂未提交")} · {item.input}</span>
+              {item.jobId ? <Button disabled={busy} onClick={() => {
+                addReturn.current = null;
+                setAdding(false);
+                showTasks([item.jobId!]);
+              }}>{t("查看任务")}</Button> : !addedStatuses.has(item.status) && item.status !== "unsupported" &&
+                <Button disabled={busy || !hello} onClick={() => reviewLinks(item.input)}>{t("单独审核并下载")}</Button>}
+            </li>)}</ul>}
           {addResult.some(item => item.status === "confirm_creator") && <label>
             <input type="checkbox" disabled={busy} checked={allowUnknownLink}
               onChange={event => setAllowUnknownLink(event.target.checked)} /> {t("确认本批中创作者待确认的作品")}
           </label>}
           <div className="actions"><Button disabled={!draft.trim() || busy} onClick={() => add(false)}>{t("存入待下载")}</Button>
-            <Button className="primary" disabled={!draft.trim() || busy} onClick={reviewLinks}>
+            <Button className="primary" disabled={!draft.trim() || busy} onClick={() => reviewLinks()}>
               {t("审核并下载")}</Button>
             <Button onClick={closeAdd}>{t("关闭")}</Button></div>
         </section>}
