@@ -200,7 +200,7 @@ def test_main_readme_describes_the_fork_release_and_implemented_features():
     text = (root / 'README.md').read_text(encoding='utf-8')
     assert '\ufffd' not in text
     assert all(token in text for token in (
-        'https://github.com/1of3ibuprofen/Velour/releases',
+        'https://github.com/NotMort1s/Velour/releases',
         'v1.0.0', 'Hanime1 创作者追踪', '连接诊断',
         'Velour.exe', 'Velour_Watcher.exe', 'docs/docker-cli.md',
     ))

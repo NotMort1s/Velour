@@ -3,8 +3,8 @@
 <img src="docs/assets/hero-banner.svg" alt="Velour · Desktop Media Workbench" width="100%" />
 
 <p>
-  <a href="https://github.com/1of3ibuprofen/Velour/releases"><img src="https://img.shields.io/badge/Release-v1.0.0-7c3aed?style=for-the-badge&logo=github" alt="Release v1.0.0" /></a>
-  <a href="https://github.com/1of3ibuprofen/Velour/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/1of3ibuprofen/Velour/ci.yml?branch=main&style=for-the-badge&logo=githubactions&label=CI" alt="Velour CI" /></a>
+  <a href="https://github.com/NotMort1s/Velour/releases"><img src="https://img.shields.io/badge/Release-v1.0.0-7c3aed?style=for-the-badge&logo=github" alt="Release v1.0.0" /></a>
+  <a href="https://github.com/NotMort1s/Velour/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/NotMort1s/Velour/ci.yml?branch=main&style=for-the-badge&logo=githubactions&label=CI" alt="Velour CI" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20Docker-2563eb?style=for-the-badge&logo=windows11" alt="Windows x64 & Docker" />
   <img src="https://img.shields.io/badge/UI-Tauri%20v2%20%2B%20SpaceUI-0ea5e9?style=for-the-badge&logo=tauri" alt="Tauri v2 + SpaceUI" />
   <img src="https://img.shields.io/badge/Core-Python%203.12-10b981?style=for-the-badge&logo=python" alt="Python 3.12" />
@@ -17,7 +17,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/1of3ibuprofen/Velour/releases"><strong>下载 Windows 正式版</strong></a> ·
+  <a href="https://github.com/NotMort1s/Velour/releases"><strong>下载 Windows 正式版</strong></a> ·
   <a href="#-流畅交互演示">交互演示</a> ·
   <a href="#-核心能力一览">核心能力</a> ·
   <a href="#-安装与无痛升级">安装与迁移</a> ·
@@ -144,7 +144,7 @@ flowchart LR
 
 ## 📦 安装与无痛升级
 
-前往 **[GitHub Releases](https://github.com/1of3ibuprofen/Velour/releases)** 获取最新 Windows x64 构建：
+前往 **[GitHub Releases](https://github.com/NotMort1s/Velour/releases)** 获取最新 Windows x64 构建：
 
 | 发布文件 | 形态 | 说明 |
 | :--- | :--- | :--- |

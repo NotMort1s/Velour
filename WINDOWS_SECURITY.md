@@ -4,7 +4,7 @@
 
 ### 官方資產
 
-只從本專案的 [GitHub Releases](https://github.com/1of3ibuprofen/Velour/releases) 下載。每個目前版本只提供以下 canonical、可驗證資產：
+只從本專案的 [GitHub Releases](https://github.com/NotMort1s/Velour/releases) 下載。每個目前版本只提供以下 canonical、可驗證資產：
 
 - `Velour.exe`
 - `Velour_Watcher.exe`
@@ -23,10 +23,10 @@ Get-FileHash .\Velour_Watcher.exe -Algorithm SHA256
 
 ```powershell
 gh attestation verify .\Velour_Watcher.exe `
-  -R 1of3ibuprofen/Velour
+  -R NotMort1s/Velour
 
 gh attestation verify .\Velour_Watcher_portable.zip `
-  -R 1of3ibuprofen/Velour
+  -R NotMort1s/Velour
 ```
 
 若 SSL／Proxy 攔截阻止 App 自動取得，才需要手動下載固定元件並原樣放在 EXE 旁：
@@ -77,7 +77,7 @@ gh attestation verify .\UAV_local_translation_v1.zip `
 
 ### Official assets
 
-Download only from this project's [GitHub Releases](https://github.com/1of3ibuprofen/Velour/releases). Each current release provides only these canonical, verifiable assets:
+Download only from this project's [GitHub Releases](https://github.com/NotMort1s/Velour/releases). Each current release provides only these canonical, verifiable assets:
 
 - `Velour.exe`
 - `Velour_Watcher.exe`
@@ -96,10 +96,10 @@ If GitHub CLI is installed, verify that the release asset was produced by this r
 
 ```powershell
 gh attestation verify .\Velour_Watcher.exe `
-  -R 1of3ibuprofen/Velour
+  -R NotMort1s/Velour
 
 gh attestation verify .\Velour_Watcher_portable.zip `
-  -R 1of3ibuprofen/Velour
+  -R NotMort1s/Velour
 ```
 
 Only when SSL or proxy interception prevents the automatic fetch, download the fixed component and leave the ZIP unchanged beside the EXE:

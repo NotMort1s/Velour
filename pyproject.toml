@@ -60,9 +60,9 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/1of3ibuprofen/Velour"
-Releases = "https://github.com/1of3ibuprofen/Velour/releases"
-Issues = "https://github.com/1of3ibuprofen/Velour/issues"
+Homepage = "https://github.com/NotMort1s/Velour"
+Releases = "https://github.com/NotMort1s/Velour/releases"
+Issues = "https://github.com/NotMort1s/Velour/issues"
 
 
 [project.scripts]

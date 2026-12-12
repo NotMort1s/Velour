@@ -5,8 +5,8 @@ from __future__ import annotations
 
 PRODUCT_NAME = "Velour"
 VERSION = "1.0.0"
-COMPANY_NAME = "Velour (1of3ibuprofen)"
-GITHUB_REPOSITORY = "1of3ibuprofen/Velour"
+COMPANY_NAME = "Velour (NotMort1s)"
+GITHUB_REPOSITORY = "NotMort1s/Velour"
 
 APP_DISPLAY_NAMES = {
     "browse": "Velour",
