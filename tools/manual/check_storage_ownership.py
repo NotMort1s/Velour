@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'src'))
-from uav_downloader.core.download_storage import DownloadStorage, ResourceBusyError, task_identity
+from velour.core.download_storage import DownloadStorage, ResourceBusyError, task_identity
 
 
 def main():
@@ -19,7 +19,7 @@ def main():
     (ROOT/'build').mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='ownership-os-', dir=ROOT/'build') as directory:
         destination = Path(directory)
-        child_code = """from uav_downloader.core.download_storage import DownloadStorage,task_identity
+        child_code = """from velour.core.download_storage import DownloadStorage,task_identity
 import sys
 s=DownloadStorage(sys.argv[1],task_identity('https://jable.tv/videos/a-001/','a-001','720'))
 with s.session():

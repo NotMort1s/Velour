@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from uav_downloader.entrypoints.workbench_updates import (
+from velour.entrypoints.workbench_updates import (
     ASSET_NAME, SIGNATURE_NAME, RELEASES_PAGE, Asset, Release, WorkbenchUpdates, compatible_release,
 )
 

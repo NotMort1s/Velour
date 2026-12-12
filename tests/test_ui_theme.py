@@ -3,11 +3,11 @@ import re
 import types
 from pathlib import Path
 
-from uav_downloader.apps import browse as gui_modern
-from uav_downloader.apps import watch as jable_smalltool
-from uav_downloader.i18n import locales
-from uav_downloader.ui import theme as ui_theme
-from uav_downloader.core import thumbnails
+from velour.apps import browse as gui_modern
+from velour.apps import watch as jable_smalltool
+from velour.i18n import locales
+from velour.ui import theme as ui_theme
+from velour.core import thumbnails
 
 
 def _rgb(hex_color):
@@ -94,12 +94,12 @@ def test_windows_version_resources_match_app_version():
     generator = (packaging / 'gen_version.py').read_text(
         encoding='utf-8')
     assert 'VERSION = (1, 0, 0, 0)' in generator
-    for name in ('UAV_Browser.version', 'UAV_Watcher.version'):
+    for name in ('Velour.version', 'Velour_Watcher.version'):
         resource = (packaging / name).read_text(encoding='utf-8')
         assert 'filevers=(1, 0, 0, 0)' in resource
         assert "StringStruct('FileVersion', '1.0.0.0')" in resource
-        assert "StringStruct('ProductName', 'UAV Downloader')" in resource
-    for name in ('UAV_Browser.spec', 'UAV_Watcher.spec'):
+        assert "StringStruct('ProductName', 'Velour')" in resource
+    for name in ('Velour.spec', 'Velour_Watcher.spec'):
         spec = (packaging / name).read_text(encoding='utf-8')
         assert 'qt_runtime(SPECPATH)' in spec
     runtime = (packaging / 'qt_runtime.py').read_text(encoding='utf-8')
@@ -109,10 +109,10 @@ def test_windows_version_resources_match_app_version():
 def test_windows_distribution_is_hardened_and_verifiable():
     root = Path(__file__).resolve().parents[1]
     browse_spec = (
-        root / 'packaging' / 'windows' / 'UAV_Browser.spec'
+        root / 'packaging' / 'windows' / 'Velour.spec'
     ).read_text(encoding='utf-8')
     watch_spec = (
-        root / 'packaging' / 'windows' / 'UAV_Watcher.spec'
+        root / 'packaging' / 'windows' / 'Velour_Watcher.spec'
     ).read_text(encoding='utf-8')
     workflow = (
         root / '.github' / 'workflows' / 'windows-build.yml'
@@ -124,7 +124,7 @@ def test_windows_distribution_is_hardened_and_verifiable():
 
     # Both native Qt workspaces expose updates and share the pinned runtime.
     runtime = (root / 'packaging' / 'windows' / 'qt_runtime.py').read_text(encoding='utf-8')
-    assert "'uav_downloader.core.updater'" in runtime
+    assert "'velour.core.updater'" in runtime
     for spec in (browse_spec, watch_spec):
         assert 'qt_runtime(SPECPATH)' in spec
         assert "excludes=['tkinter', 'customtkinter']" in spec
@@ -134,9 +134,9 @@ def test_windows_distribution_is_hardened_and_verifiable():
     # fallback that does not self-extract through a _MEI directory.
     assert 'exclude_binaries=True' in watch_spec
     assert 'COLLECT(' in watch_spec
-    assert "name='UAV_Watcher_portable'" in watch_spec
+    assert "name='Velour_Watcher_portable'" in watch_spec
     assert "portable = '--portable' in sys.argv" in watch_spec
-    assert 'UAV_Watcher.spec -- --portable' in workflow
+    assert 'Velour_Watcher.spec -- --portable' in workflow
 
     # The official PyInstaller guidance recommends rebuilding its bootloader
     # from source to reduce false positives tied to widely shared bootloaders.
@@ -150,10 +150,10 @@ def test_windows_distribution_is_hardened_and_verifiable():
 
     # Checksums and provenance help users verify origin.  They do not replace
     # Authenticode and must remain separate from malware-detection claims.
-    assert 'UAV_Watcher_portable.zip' in workflow
-    assert 'UAV_SHA256SUMS.txt' in workflow
-    assert '-Path "dist\\UAV_Watcher_portable"' in workflow
-    assert '-Path "dist\\UAV_Watcher_portable\\*"' not in workflow
+    assert 'Velour_Watcher_portable.zip' in workflow
+    assert 'Velour_SHA256SUMS.txt' in workflow
+    assert '-Path "dist\\Velour_Watcher_portable"' in workflow
+    assert '-Path "dist\\Velour_Watcher_portable\\*"' not in workflow
     assert 'actions/attest@v4' in workflow
     assert 'attestations: write' in workflow
     assert 'Compatibility alias is not byte-identical' not in workflow
@@ -200,9 +200,9 @@ def test_main_readme_describes_the_fork_release_and_implemented_features():
     text = (root / 'README.md').read_text(encoding='utf-8')
     assert '\ufffd' not in text
     assert all(token in text for token in (
-        'https://github.com/1of3ibuprofen/UAV-Downloader/releases',
+        'https://github.com/1of3ibuprofen/Velour/releases',
         'v1.0.0', 'Hanime1 创作者追踪', '连接诊断',
-        'UAV_Browser.exe', 'UAV_Watcher.exe', 'docs/docker-cli.md',
+        'Velour.exe', 'Velour_Watcher.exe', 'docs/docker-cli.md',
     ))
 
 
@@ -216,12 +216,12 @@ def test_windows_security_guidance_does_not_ask_for_defender_bypass():
     security = security_path.read_text(encoding='utf-8')
     combined = '\n'.join((main_readme, english, security))
 
-    assert 'UAV_Watcher_portable.zip' in combined
-    assert 'UAV_SHA256SUMS.txt' in security
+    assert 'Velour_Watcher_portable.zip' in combined
+    assert 'Velour_SHA256SUMS.txt' in security
     assert 'Get-FileHash' in security
     assert 'gh attestation verify' in security
     assert (
-        'gh attestation verify .\\UAV_Watcher_portable.zip'
+        'gh attestation verify .\\Velour_Watcher_portable.zip'
         in security)
     assert 'https://www.microsoft.com/wdsi/filesubmission' in security
     assert 'SmartScreen' in security

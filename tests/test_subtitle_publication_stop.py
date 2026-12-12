@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from uav_downloader.core.stop import StopContext, stop_scope
-from uav_downloader.subtitles import engine
+from velour.core.stop import StopContext, stop_scope
+from velour.subtitles import engine
 
 
 def test_atomic_sidecar_write_rechecks_stop_after_flush(tmp_path,monkeypatch):

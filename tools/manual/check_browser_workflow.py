@@ -34,11 +34,11 @@ def main():
         from PySide6.QtCore import QCoreApplication, QObject, QPointF, QTimer, QUrl, Signal, Qt
         from PySide6.QtGui import QGuiApplication, QDesktopServices, QInputMethodEvent
         from PySide6.QtTest import QTest
-        from uav_downloader.core import config, paths, task_queue
-        from uav_downloader.core.update_service import UpdateService
-        from uav_downloader.ui import preview
-        from uav_downloader.ui.qt import browse_controller, update_controller
-        from uav_downloader.apps.qt_tasks import main as desktop_main
+        from velour.core import config, paths, task_queue
+        from velour.core.update_service import UpdateService
+        from velour.ui import preview
+        from velour.ui.qt import browse_controller, update_controller
+        from velour.apps.qt_tasks import main as desktop_main
         paths.select_portable_state_dir = lambda unused: directory / 'portable'
         class Clipboard(QObject):
             dataChanged = Signal()

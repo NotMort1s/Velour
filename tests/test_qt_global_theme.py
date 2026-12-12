@@ -3,9 +3,9 @@ import pytest
 
 pytest.importorskip('PySide6')
 from PySide6.QtCore import QCoreApplication
-from uav_downloader.core import config
-from uav_downloader.core.task_service import TaskService
-from uav_downloader.ui.qt.settings_controller import SettingsController
+from velour.core import config
+from velour.core.task_service import TaskService
+from velour.ui.qt.settings_controller import SettingsController
 
 
 @pytest.fixture

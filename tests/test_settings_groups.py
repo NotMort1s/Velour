@@ -9,10 +9,10 @@ import requests
 
 pytest.importorskip('PySide6')
 from PySide6.QtCore import QCoreApplication
-from uav_downloader.core import config, preferences
-from uav_downloader.core.task_service import TaskService
-from uav_downloader.sites.base import speed_limiter
-from uav_downloader.ui.qt.settings_controller import SettingsController
+from velour.core import config, preferences
+from velour.core.task_service import TaskService
+from velour.sites.base import speed_limiter
+from velour.ui.qt.settings_controller import SettingsController
 
 
 @pytest.fixture

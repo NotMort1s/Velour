@@ -28,7 +28,7 @@ struct Core {
 
 fn core_executable() -> Result<PathBuf, String> {
     let mut executable = std::env::current_exe().map_err(|err| err.to_string())?;
-    executable.set_file_name("uav-workbench-core.exe");
+    executable.set_file_name("velour-core.exe");
     Ok(executable)
 }
 
@@ -353,7 +353,7 @@ fn show_picker(owner: isize, kind: PickerKind, locale: usize) -> windows::core::
                     COMDLG_FILTERSPEC { pszName: w!("JSON"), pszSpec: w!("*.json") },
                 ])?;
                 picker.SetDefaultExtension(w!("csv"))?;
-                picker.SetFileName(w!("UAV-Browser-tasks"))?;
+                picker.SetFileName(w!("Velour-tasks"))?;
             }
             PickerKind::Mixed => {
                 picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Lists / Videos"),
@@ -488,5 +488,5 @@ fn main() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("Unable to run UAV Browser");
+        .expect("Unable to run Velour");
 }

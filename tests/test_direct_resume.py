@@ -9,15 +9,15 @@ import time
 
 import pytest
 
-from uav_downloader.core.download_storage import DownloadStorage, task_identity
-from uav_downloader.core.stop import StopReason
-from uav_downloader.core.stop import DownloadStopped
-from uav_downloader.core.download_storage import ResourceChangedError
-from uav_downloader.core.download_storage import ResourceBusyError
-from uav_downloader.core.storage import StorageWriteError
-from uav_downloader.sites import supjav as supjav_module
-from uav_downloader.sites.supjav import SiteSupJav
-from uav_downloader.sites.hanime1 import SiteHanime1
+from velour.core.download_storage import DownloadStorage, task_identity
+from velour.core.stop import StopReason
+from velour.core.stop import DownloadStopped
+from velour.core.download_storage import ResourceChangedError
+from velour.core.download_storage import ResourceBusyError
+from velour.core.storage import StorageWriteError
+from velour.sites import supjav as supjav_module
+from velour.sites.supjav import SiteSupJav
+from velour.sites.hanime1 import SiteHanime1
 
 
 def crawler(tmp_path, cls=SiteSupJav):
@@ -308,7 +308,7 @@ def test_unknown_length_requires_clean_eof_and_a_nonempty_body(tmp_path, monkeyp
 
 
 def test_disk_failure_in_one_worker_retires_peers_and_preserves_original_error(tmp_path, monkeypatch):
-    from uav_downloader.core import direct_transfer
+    from velour.core import direct_transfer
     server = ByteServer()
     job = live_crawler(tmp_path, monkeypatch, server, workers=3)
     real_publish = direct_transfer._write_json
@@ -376,9 +376,9 @@ def test_cancel_retains_file_ownership_until_every_range_worker_exits(tmp_path, 
 def test_killed_process_recovers_only_fsynced_blocks(tmp_path, monkeypatch):
     script = r'''
 import sys
-from uav_downloader.core.download_storage import DownloadStorage, task_identity, url_fingerprint
-from uav_downloader.core.direct_transfer import DirectTransfer
-from uav_downloader.core.stop import StopContext
+from velour.core.download_storage import DownloadStorage, task_identity, url_fingerprint
+from velour.core.direct_transfer import DirectTransfer
+from velour.core.stop import StopContext
 import hashlib
 store=DownloadStorage(sys.argv[1],task_identity('https://supjav.com/123.html','123','720'))
 url='https://cdn.example.test/video.mp4?token=process-secret'
@@ -495,8 +495,8 @@ def test_real_http_range_restart_and_full_response_fallback(tmp_path, monkeypatc
 
 
 def _exercise_workbench_resume(tmp_path, monkeypatch, create, second_block, release_block, calls, call_lock, payload):
-    from uav_downloader.core import config, task_queue
-    from uav_downloader.entrypoints.workbench import Workbench
+    from velour.core import config, task_queue
+    from velour.entrypoints.workbench import Workbench
 
     watch_url = 'https://supjav.com/123.html'
     monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
@@ -561,7 +561,7 @@ def _exercise_workbench_resume(tmp_path, monkeypatch, create, second_block, rele
 
 
 def test_failed_unvalidated_output_recheck_keeps_partial_and_original_video(tmp_path, monkeypatch):
-    from uav_downloader.core import direct_transfer
+    from velour.core import direct_transfer
     server = ByteServer()
     server.etag = ''
     original = live_crawler(tmp_path, monkeypatch, server)
@@ -638,7 +638,7 @@ def test_invalid_probe_cannot_authorize_existing_cached_video(tmp_path, monkeypa
 
 @pytest.mark.parametrize('cls', [SiteSupJav, SiteHanime1])
 def test_hls_fallback_resumes_direct_cache_and_reports_unverified_quality(tmp_path, monkeypatch, cls):
-    from uav_downloader.sites.base import M3U8Crawler
+    from velour.sites.base import M3U8Crawler
     server = ByteServer()
     first = live_crawler(tmp_path, monkeypatch, server, cls)
     first._progress_callback = lambda done, *_: first._stop().request(StopReason.PAUSE) if done >= 4 else None
@@ -670,8 +670,8 @@ def test_hls_fallback_resumes_direct_cache_and_reports_unverified_quality(tmp_pa
 
 @pytest.mark.parametrize('operation', ['close', 'pause'])
 def test_service_close_save_reload_and_retry_reuses_real_direct_checkpoints(tmp_path, monkeypatch, operation):
-    from uav_downloader.core import task_queue
-    from uav_downloader.core.task_service import TaskService
+    from velour.core import task_queue
+    from velour.core.task_service import TaskService
     server = ByteServer()
     entered, release, stopped = threading.Event(), threading.Event(), threading.Event()
     first_job = []

@@ -10,9 +10,9 @@ import pytest
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad
 
-from uav_downloader.core import download_storage
-from uav_downloader.core.storage import StorageWriteError
-from uav_downloader.sites import base
+from velour.core import download_storage
+from velour.core.storage import StorageWriteError
+from velour.sites import base
 
 _production_http_get = base._http_get
 
@@ -509,7 +509,7 @@ import json,os,sys
 from pathlib import Path
 from types import SimpleNamespace
 import m3u8
-from uav_downloader.sites import base
+from velour.sites import base
 destination,boundary,payload,resolution=sys.argv[1:]
 data=bytes.fromhex(payload)
 class Site(base.M3U8Crawler):

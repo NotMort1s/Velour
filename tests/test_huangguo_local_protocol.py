@@ -1,8 +1,8 @@
 """The new adapter must preserve local stop, range and ownership contracts."""
 import pytest
 from tests.test_huangguo import Response, make_crawler
-from uav_downloader.core.stop import StopContext, StopReason, DownloadStopped, execution_scope
-from uav_downloader.sites import huangguo as hg
+from velour.core.stop import StopContext, StopReason, DownloadStopped, execution_scope
+from velour.sites import huangguo as hg
 
 
 def test_media_redirect_preserves_range_and_revalidation_but_not_auth(monkeypatch):

@@ -3,13 +3,13 @@ from concurrent.futures import Future
 from types import SimpleNamespace
 import threading
 import time
-from uav_downloader.core.stop import StopTimeoutError
+from velour.core.stop import StopTimeoutError
 
 import pytest
 
-from uav_downloader.apps import browse, watch
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.core.queue_store import QueueSnapshotWriter
+from velour.apps import browse, watch
+from velour.core.task_queue import DownloadManager
+from velour.core.queue_store import QueueSnapshotWriter
 
 
 def app_browser(tmp_path):

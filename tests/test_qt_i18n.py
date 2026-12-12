@@ -2,9 +2,9 @@ import pytest
 
 pytest.importorskip('PySide6')
 from PySide6.QtCore import QObject, QCoreApplication, QPersistentModelIndex, Signal
-from uav_downloader.i18n.locales import get_lang, set_lang
-from uav_downloader.ui.qt.i18n_controller import I18nController
-from uav_downloader.ui.qt.watcher_controller import WatchTargetModel
+from velour.i18n.locales import get_lang, set_lang
+from velour.ui.qt.i18n_controller import I18nController
+from velour.ui.qt.watcher_controller import WatchTargetModel
 
 
 @pytest.mark.parametrize('language,label,done', [
@@ -39,8 +39,8 @@ def test_existing_qml_task_state_changes_language_without_resetting_task_rows():
     from PySide6.QtCore import QUrl
     from PySide6.QtQml import QQmlComponent, QQmlEngine
     import shiboken6
-    from uav_downloader.core.task_queue import DownloadManager
-    from uav_downloader.ui.qt.task_model import DownloadListModel
+    from velour.core.task_queue import DownloadManager
+    from velour.ui.qt.task_model import DownloadListModel
     app = QCoreApplication.instance() or QCoreApplication([])
     previous = get_lang()
     class Settings(QObject):

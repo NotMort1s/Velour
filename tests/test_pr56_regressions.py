@@ -5,12 +5,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.apps import browse
-from uav_downloader.core import config
-from uav_downloader.core.storage import StorageWriteError
-from uav_downloader.i18n import locales
-from uav_downloader.sites import base
-from uav_downloader.sites.missav import SiteMissAV, enrich_missav_title
+from velour.apps import browse
+from velour.core import config
+from velour.core.storage import StorageWriteError
+from velour.i18n import locales
+from velour.sites import base
+from velour.sites.missav import SiteMissAV, enrich_missav_title
 
 
 def test_legacy_resolution_default_is_preserved_for_cli_and_watcher(monkeypatch):

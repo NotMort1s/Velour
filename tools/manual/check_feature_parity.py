@@ -52,7 +52,7 @@ def git(folder, *args):
 
 def inventory(original, upstream):
     records = []
-    for path in sorted((original / "src/uav_downloader").rglob("*.py")):
+    for path in sorted((original / "src/velour").rglob("*.py")):
         relative = path.relative_to(original)
         current, latest = ROOT / relative, upstream / relative
         records.append(dict(
@@ -67,15 +67,15 @@ def inventory(original, upstream):
     comparisons = {}
     for old, new, cls in [("apps/browse.py", "core/task_queue.py", "DownloadManager"),
                           ("apps/watch.py", "core/watcher.py", "SmallToolWorker")]:
-        comparisons[cls] = method_comparison(original / "src/uav_downloader" / old,
-                                             ROOT / "src/uav_downloader" / new, cls)
+        comparisons[cls] = method_comparison(original / "src/velour" / old,
+                                             ROOT / "src/velour" / new, cls)
     original_names = {item["file"] for item in records}
-    added = sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / "src/uav_downloader").rglob("*.py")
+    added = sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / "src/velour").rglob("*.py")
                    if path.relative_to(ROOT).as_posix() not in original_names)
     gui_methods = {}
     for relative, cls in [("apps/browse.py", "ModernApp"), ("apps/watch.py", "SmallToolApp"),
                           ("legacy/gui.py", "MainWindow")]:
-        gui_methods[cls] = sorted(functions(original / "src/uav_downloader" / relative, cls))
+        gui_methods[cls] = sorted(functions(original / "src/velour" / relative, cls))
     return dict(source_files=records, added_source_files=added, original_gui_methods=gui_methods,
                 extracted_classes=comparisons,
                 original_commit=git(original, "rev-parse", "HEAD"),
@@ -89,27 +89,27 @@ def offline_checks(original, directory):
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuickControls2 import QQuickStyle
     import shiboken6
-    from uav_downloader import sites
-    from uav_downloader.apps.watch_categories import SITES, find_target
-    from uav_downloader.core import paths
+    from velour import sites
+    from velour.apps.watch_categories import SITES, find_target
+    from velour.core import paths
     real_selector = paths.select_portable_state_dir
     paths.select_portable_state_dir = lambda unused: directory / "portable"
     try:
-        from uav_downloader.core import config, watcher
+        from velour.core import config, watcher
     finally:
         paths.select_portable_state_dir = real_selector
-    from uav_downloader.core.task_queue import DownloadManager
-    from uav_downloader.core.task_service import TaskService
-    from uav_downloader.core.watcher_service import WatcherService
-    from uav_downloader.core.watcher_store import WatcherStore
-    from uav_downloader.core.update_service import UpdateService
-    from uav_downloader.i18n.locales import T, set_lang
-    from uav_downloader.ui.qt.task_controller import TaskController
-    from uav_downloader.ui.qt.browse_controller import BrowseController, ThumbnailProvider
-    from uav_downloader.ui.qt.settings_controller import SettingsController
-    from uav_downloader.ui.qt.i18n_controller import I18nController
-    from uav_downloader.ui.qt.watcher_controller import WatcherController
-    from uav_downloader.ui.qt.update_controller import UpdateController
+    from velour.core.task_queue import DownloadManager
+    from velour.core.task_service import TaskService
+    from velour.core.watcher_service import WatcherService
+    from velour.core.watcher_store import WatcherStore
+    from velour.core.update_service import UpdateService
+    from velour.i18n.locales import T, set_lang
+    from velour.ui.qt.task_controller import TaskController
+    from velour.ui.qt.browse_controller import BrowseController, ThumbnailProvider
+    from velour.ui.qt.settings_controller import SettingsController
+    from velour.ui.qt.i18n_controller import I18nController
+    from velour.ui.qt.watcher_controller import WatcherController
+    from velour.ui.qt.update_controller import UpdateController
 
     config._save_prefs(dict(lang="zh-Hans", theme="dark"))
     set_lang("zh-Hans")
@@ -154,7 +154,7 @@ def offline_checks(original, directory):
     while time.monotonic() < until:
         app.processEvents()
         time.sleep(0.01)
-    old_init = functions(original / "src/uav_downloader/apps/watch.py", "SmallToolApp")["__init__"]
+    old_init = functions(original / "src/velour/apps/watch.py", "SmallToolApp")["__init__"]
     baseline_has_callback = any(isinstance(n, ast.Attribute) and n.attr == "_auto_start_worker"
                                 for n in ast.walk(old_init))
     assert baseline_has_callback and cfg["selected_targets"] and cfg["output_folder"]
@@ -183,7 +183,7 @@ def offline_checks(original, directory):
     for key, value in objects.items():
         engine.rootContext().setContextProperty(key, value)
     engine.addImageProvider("thumbnails", ThumbnailProvider())
-    engine.load(QUrl.fromLocalFile(str(ROOT / "src/uav_downloader/ui/qt/Tasks.qml")))
+    engine.load(QUrl.fromLocalFile(str(ROOT / "src/velour/ui/qt/Tasks.qml")))
     assert engine.rootObjects(), "Production QML failed to load"
     window = engine.rootObjects()[0]
     wait(lambda: controller.ready and settings.cloudflare and not settings.busy)
@@ -205,7 +205,7 @@ def offline_checks(original, directory):
     window.findChild(QObject, "workspaceTabs").setProperty("currentIndex", window.property("tasksTabIndex"))
     typed_url = "https://jable.tv/videos/test-001/"
     window.findChild(QObject, "urlInput").setProperty("text", typed_url)
-    old_download_all = functions(original / "src/uav_downloader/apps/browse.py", "ModernApp")["_download_all"]
+    old_download_all = functions(original / "src/velour/apps/browse.py", "ModernApp")["_download_all"]
     old_namespace = dict(M3U8Sites=sites, T=T, threading=__import__("threading"))
     exec(compile(ast.fix_missing_locations(ast.Module(body=[old_download_all], type_ignores=[])),
                  "original-download-all", "exec"), old_namespace)
@@ -228,7 +228,7 @@ def offline_checks(original, directory):
            "Production theme button persisted system mode; window.dark=" + str(window.property("dark")) + ".")
 
     unsupported = "https://example.test/unsupported"
-    old_method = functions(original / "src/uav_downloader/apps/browse.py", "ModernApp")["_download_url"]
+    old_method = functions(original / "src/velour/apps/browse.py", "ModernApp")["_download_url"]
     exec(compile(ast.fix_missing_locations(ast.Module(body=[old_method], type_ignores=[])),
                  "original-download-url", "exec"), old_namespace)
     original_items = []
@@ -246,7 +246,7 @@ def offline_checks(original, directory):
     record("FP-004-unsupported-input", 0, len(manager.get_items()) - before_unsupported,
            "Original and current Qt reject unsupported URLs before creating a queue row.")
 
-    from uav_downloader.core.video_identity import normalize_version_preference
+    from velour.core.video_identity import normalize_version_preference
     record("NEW-all-version-mode", "all", normalize_version_preference("all"),
            "Runtime normalization; upstream 3.2.1 accepts all while the snapshot changes it to the default.")
     record("NEW-local-video-subtitles", True, hasattr(manager, "enqueue_local_subtitles"),
@@ -301,11 +301,11 @@ def reference_checks(upstream, output_directory, scratch_root):
                        PYTHONPATH=str(ROOT / "src"), PYTHONIOENCODING="utf-8")
             log, junit = output_directory / ("reference-" + suite + ".txt"), profile / "result.xml"
             guard = (
-                "import os,pathlib,sys,pytest; import uav_downloader; "
-                "from uav_downloader.core import paths; "
+                "import os,pathlib,sys,pytest; import velour; "
+                "from velour.core import paths; "
                 "paths.select_portable_state_dir=lambda unused: pathlib.Path(os.environ['APPDATA'])/'portable'; "
-                "print('TARGET:',uav_downloader.__file__,flush=True); "
-                "assert pathlib.Path(uav_downloader.__file__).resolve().is_relative_to(pathlib.Path(sys.argv[1]).resolve()); "
+                "print('TARGET:',velour.__file__,flush=True); "
+                "assert pathlib.Path(velour.__file__).resolve().is_relative_to(pathlib.Path(sys.argv[1]).resolve()); "
                 "raise SystemExit(pytest.main(sys.argv[2:]))"
             )
             command = [sys.executable, "-c", guard, str(ROOT / "src"), "-c", str(ROOT / "pyproject.toml"),

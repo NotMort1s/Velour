@@ -4,11 +4,11 @@ import json
 
 import pytest
 
-from uav_downloader.core import download_storage
-from uav_downloader.core.direct_transfer import DirectTransfer
-from uav_downloader.core.download_storage import DownloadStorage, task_identity
-from uav_downloader.core.stop import DownloadStopped, StopContext
-from uav_downloader.core.storage import StorageWriteError
+from velour.core import download_storage
+from velour.core.direct_transfer import DirectTransfer
+from velour.core.download_storage import DownloadStorage, task_identity
+from velour.core.stop import DownloadStopped, StopContext
+from velour.core.storage import StorageWriteError
 
 
 IDENTITY = task_identity('https://supjav.com/123.html', '123', '720')

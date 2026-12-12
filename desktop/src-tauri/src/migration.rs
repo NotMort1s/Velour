@@ -21,12 +21,12 @@ pub(crate) struct Profiles {
 
 impl Profiles {
     pub(crate) fn new(original: PathBuf, explicit: Option<PathBuf>, app_dir: Option<PathBuf>) -> Self {
-        let migrated = original.with_extension("uav-browser-migrated");
+        let migrated = original.with_extension("velour-migrated");
         if let Some(profile) = explicit {
             return Self { original, current: profile, migrated, app_dir, production: false, explicit: true };
         }
         let data_dir = std::env::var_os("APPDATA")
-            .map(|root| PathBuf::from(root).join("UAV Downloader"))
+            .map(|root| PathBuf::from(root).join("Velour"))
             .unwrap_or_else(|| original.clone());
         Self { original, current: data_dir, migrated, app_dir, production: true, explicit: false }
     }
@@ -56,7 +56,7 @@ impl Profiles {
     fn status(&self) -> Value {
         let subtitle_dir = std::env::var_os("LOCALAPPDATA")
             .or_else(|| std::env::var_os("APPDATA"))
-            .map(|root| PathBuf::from(root).join("UAV Downloader").join("subtitle_tools"));
+            .map(|root| PathBuf::from(root).join("Velour").join("subtitle_tools"));
         if self.production {
             return json!({
                 "mode": "production",

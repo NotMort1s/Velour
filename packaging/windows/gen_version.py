@@ -30,7 +30,7 @@ VSVersionInfo(
         StringStruct('FileVersion', '{dotted}'),
         StringStruct('InternalName', '{internal_name}'),
         StringStruct('OriginalFilename', '{original_filename}'),
-        StringStruct('ProductName', 'UAV Downloader'),
+        StringStruct('ProductName', 'Velour'),
         StringStruct('ProductVersion', '{dotted}')
       ])
     ]),
@@ -41,12 +41,12 @@ VSVersionInfo(
 
 
 FILES = (
-    ('UAV_Browser.version', 'UAV_Browser',
-     'UAV Browser - Interactive AV Video Downloader',
-     'UAV_Browser.exe'),
-    ('UAV_Watcher.version', 'UAV_Watcher',
-     'UAV Watcher - Unattended New Release Downloader',
-     'UAV_Watcher.exe'),
+    ('Velour.version', 'Velour',
+     'Velour - Modern Media Downloader & Creator Tracker',
+     'Velour.exe'),
+    ('Velour_Watcher.version', 'Velour_Watcher',
+     'Velour Watcher - Unattended New Release Downloader',
+     'Velour_Watcher.exe'),
 )
 
 for path_name, internal_name, description, original_filename in FILES:

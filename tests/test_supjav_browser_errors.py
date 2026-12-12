@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.core import config
-from uav_downloader.sites import base, supjav
+from velour.core import config
+from velour.sites import base, supjav
 
 
 LISTING = b'<div class="post"><a href="https://supjav.com/123.html" title="Fixture">Fixture</a></div>'
@@ -93,7 +93,7 @@ def test_parser_exception_is_not_reported_as_empty_search(browser_env, monkeypat
 
 
 def test_browser_helper_receives_visible_error(browser_env):
-    from uav_downloader.apps.browse import fetch_page_data
+    from velour.apps.browse import fetch_page_data
 
     browser_env((200, b'<html><body>Gateway response</body></html>'))
     result = fetch_page_data(supjav.SupJavBrowser, 'https://supjav.com/?s=appt')

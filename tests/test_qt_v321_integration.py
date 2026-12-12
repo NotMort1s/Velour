@@ -10,17 +10,17 @@ import time
 import pytest
 pytest.importorskip('PySide6')
 from PySide6.QtCore import QCoreApplication, QUrl
-from uav_downloader.core import config, task_queue, watcher
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.core.task_service import TaskService
-from uav_downloader.core.watcher_service import WatcherService
-from uav_downloader.core.watcher_store import WatcherStore
-from uav_downloader.core.storage import StorageWriteError
-from uav_downloader.subtitles.engine import SubtitleResult
-from uav_downloader.ui.qt.task_controller import TaskController
-from uav_downloader.ui.qt.settings_controller import SettingsController
-from uav_downloader.ui.qt.task_model import DownloadListModel
-from uav_downloader.ui.qt.watcher_controller import WatcherController
+from velour.core import config, task_queue, watcher
+from velour.core.task_queue import DownloadManager
+from velour.core.task_service import TaskService
+from velour.core.watcher_service import WatcherService
+from velour.core.watcher_store import WatcherStore
+from velour.core.storage import StorageWriteError
+from velour.subtitles.engine import SubtitleResult
+from velour.ui.qt.task_controller import TaskController
+from velour.ui.qt.settings_controller import SettingsController
+from velour.ui.qt.task_model import DownloadListModel
+from velour.ui.qt.watcher_controller import WatcherController
 
 VIDEO = 'https://jable.tv/videos/integration-001/'
 

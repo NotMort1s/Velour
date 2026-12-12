@@ -3,9 +3,9 @@ from concurrent.futures import Future
 
 import pytest
 
-from uav_downloader.core.browse_service import listing_site
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.core.task_service import TaskService
+from velour.core.browse_service import listing_site
+from velour.core.task_queue import DownloadManager
+from velour.core.task_service import TaskService
 
 
 @pytest.mark.parametrize('url,site', [

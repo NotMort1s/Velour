@@ -2,9 +2,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.core import config, preferences
-from uav_downloader.core.task_service import TaskService
-from uav_downloader.sites import base
+from velour.core import config, preferences
+from velour.core.task_service import TaskService
+from velour.sites import base
 
 
 @pytest.fixture

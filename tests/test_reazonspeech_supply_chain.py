@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from scripts import build_reazonspeech_asr_pack as builder
-from uav_downloader.subtitles import engine
+from velour.subtitles import engine
 
 
 ROOT = Path(__file__).resolve().parents[1]

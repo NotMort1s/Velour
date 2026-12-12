@@ -3,9 +3,9 @@ import errno
 import types
 import pytest
 
-from uav_downloader.core.storage import StorageWriteError, storage_open
-from uav_downloader.sites import base, supjav
-from uav_downloader.cli import headless
+from velour.core.storage import StorageWriteError, storage_open
+from velour.sites import base, supjav
+from velour.cli import headless
 
 
 def test_storage_open_classifies_open_failure(monkeypatch, tmp_path):
@@ -153,7 +153,7 @@ def test_direct_serial_storage_failure_is_not_retried(monkeypatch, tmp_path):
 
 
 def test_browser_storage_failure_stops_remaining_queue(monkeypatch, tmp_path):
-    from uav_downloader.core import task_queue as browse
+    from velour.core import task_queue as browse
     manager = browse.DownloadManager(max_concurrent=1)
     started = []
     monkeypatch.setattr(manager, '_start_download_thread', started.append)
@@ -228,12 +228,12 @@ def test_failed_segment_write_never_publishes_truncated_chunk(monkeypatch, tmp_p
 
 
 def test_subtitle_reserve_error_is_fatal_storage_error():
-    from uav_downloader.subtitles.engine import SubtitleStorageError
+    from velour.subtitles.engine import SubtitleStorageError
     assert isinstance(SubtitleStorageError('Not enough free disk space'), StorageWriteError)
 
 
 def test_subtitle_atomic_write_classifies_device_failure(monkeypatch, tmp_path):
-    from uav_downloader.subtitles import engine
+    from velour.subtitles import engine
     def broken(*args, **kwargs):
         raise OSError(errno.EIO, 'device offline')
     monkeypatch.setattr(engine.tempfile, 'mkstemp', broken)

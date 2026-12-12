@@ -16,7 +16,7 @@ def test_existing_watcher_receives_exact_category_without_second_owner(tmp_path)
 import sys
 from pathlib import Path
 from PySide6.QtCore import QCoreApplication, QTimer
-from uav_downloader.ui.qt.watch_handoff import WatcherRecipient
+from velour.ui.qt.watch_handoff import WatcherRecipient
 
 app = QCoreApplication([])
 receiver = WatcherRecipient(sys.argv[1])
@@ -35,7 +35,7 @@ finally:
     client = """
 import sys
 from PySide6.QtCore import QCoreApplication
-from uav_downloader.ui.qt.watch_handoff import WatcherRecipient
+from velour.ui.qt.watch_handoff import WatcherRecipient
 
 app = QCoreApplication([])
 recipient = WatcherRecipient(sys.argv[1])

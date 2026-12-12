@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from uav_downloader.core.stop import execution_scope
-from uav_downloader.sites import base, supjav
+from velour.core.stop import execution_scope
+from velour.sites import base, supjav
 
 
 def bare_job(kind=base.M3U8Crawler):
@@ -262,7 +262,7 @@ def test_failed_kill_and_wait_keep_workdir_and_ownership_until_child_exits(tmp_p
     job._temp_folder = str(tmp_path / 'segments')
     (tmp_path/'segments').mkdir()
     import hashlib
-    from uav_downloader.core.download_storage import url_fingerprint
+    from velour.core.download_storage import url_fingerprint
     payload = b'\x47\x40\x00\x10' + bytes(184)
     (tmp_path/'segments'/'000000.mp4').write_bytes(payload)
     job._legacy_segment_records = {0: dict(bytes=len(payload), sha256=hashlib.sha256(payload).hexdigest(),
@@ -314,9 +314,9 @@ def test_failed_kill_and_wait_keep_workdir_and_ownership_until_child_exits(tmp_p
 
 
 def test_task_service_keeps_slot_until_an_unreaped_child_really_exits(tmp_path, monkeypatch):
-    from uav_downloader.core import task_queue
-    from uav_downloader.core.task_queue import DownloadManager
-    from uav_downloader.core.task_service import TaskService
+    from velour.core import task_queue
+    from velour.core.task_queue import DownloadManager
+    from velour.core.task_service import TaskService
     waiting, release = threading.Event(), threading.Event()
     jobs = []
     class Process:

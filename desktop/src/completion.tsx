@@ -19,7 +19,7 @@ export function CompletionToast({ completion, language, onOpen, onDismiss, deskt
   }, [completion, desktop]);
   return <section ref={toast} className="completion-toast" data-style={completion.style}>
     {completion.ids.length === 0 ? <strong>{t("预览完成通知")}</strong>
-      : completion.style !== "strip" && <strong>UAV Browser</strong>}
+      : completion.style !== "strip" && <strong>Velour</strong>}
     <span role="status">{t("已完成 {n} 项下载。", { n: completion.ids.length || 3 })}</span>
     {completion.style === "tasks" && <Button disabled={!completion.ids.length} onClick={onOpen}>{t("查看完成的任务")}</Button>}
     <Button className="completion-dismiss" aria-label={t("关闭提示")} onClick={onDismiss}><X size={16} /></Button>

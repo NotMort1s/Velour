@@ -3,8 +3,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from uav_downloader.core import watcher as watch
-from uav_downloader.apps.watch_categories import find_target
+from velour.core import watcher as watch
+from velour.apps.watch_categories import find_target
 
 
 @pytest.fixture

@@ -22,12 +22,12 @@ def main():
     with tempfile.TemporaryDirectory(prefix='v321-close-', dir=root / 'build') as directory:
         directory = Path(directory)
         os.environ['APPDATA'] = str(directory / 'profile')
-        from uav_downloader.core import paths, config, task_service
+        from velour.core import paths, config, task_service
         paths.select_portable_state_dir = lambda unused: directory / 'portable'
         config._save_prefs(dict(lang='en'))
         from PySide6 import QtQml
         from PySide6.QtCore import QTimer
-        from uav_downloader.apps.qt_tasks import main as desktop_main
+        from velour.apps.qt_tasks import main as desktop_main
         entered, release = threading.Event(), threading.Event()
         real_service = task_service.TaskService
         class LoadingService(real_service):

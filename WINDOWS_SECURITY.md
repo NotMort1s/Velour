@@ -4,29 +4,29 @@
 
 ### 官方資產
 
-只從本專案的 [GitHub Releases](https://github.com/1of3ibuprofen/UAV-Downloader/releases) 下載。每個目前版本只提供以下 canonical、可驗證資產：
+只從本專案的 [GitHub Releases](https://github.com/1of3ibuprofen/Velour/releases) 下載。每個目前版本只提供以下 canonical、可驗證資產：
 
-- `UAV_Browser.exe`
-- `UAV_Watcher.exe`
-- `UAV_Watcher_portable.zip`：不使用 one-file 臨時自解壓流程的 UAV Watcher 備用版本
-- `UAV_SHA256SUMS.txt`
+- `Velour.exe`
+- `Velour_Watcher.exe`
+- `Velour_Watcher_portable.zip`：不使用 one-file 臨時自解壓流程的 UAV Watcher 備用版本
+- `Velour_SHA256SUMS.txt`
 
 AI 元件不會在每個版本重複發布。App 會在第一次實際使用對應功能時，自動從固定且已驗證的 v3.1.0 元件版本取得；正常使用者不必手動下載或解壓模型包。Release 也不再附帶 ALOS／Jable 舊檔名別名。
 
-先用 `UAV_SHA256SUMS.txt` 核對檔案雜湊：
+先用 `Velour_SHA256SUMS.txt` 核對檔案雜湊：
 
 ```powershell
-Get-FileHash .\UAV_Watcher.exe -Algorithm SHA256
+Get-FileHash .\Velour_Watcher.exe -Algorithm SHA256
 ```
 
 若已安裝 GitHub CLI，也可驗證該 Release 資產是否由本專案的 GitHub Actions 產生：
 
 ```powershell
-gh attestation verify .\UAV_Watcher.exe `
-  -R 1of3ibuprofen/UAV-Downloader
+gh attestation verify .\Velour_Watcher.exe `
+  -R 1of3ibuprofen/Velour
 
-gh attestation verify .\UAV_Watcher_portable.zip `
-  -R 1of3ibuprofen/UAV-Downloader
+gh attestation verify .\Velour_Watcher_portable.zip `
+  -R 1of3ibuprofen/Velour
 ```
 
 若 SSL／Proxy 攔截阻止 App 自動取得，才需要手動下載固定元件並原樣放在 EXE 旁：
@@ -61,7 +61,7 @@ gh attestation verify .\UAV_local_translation_v1.zip `
 1. 更新 Windows Security 的 security intelligence。
 2. 在 Protection History 記下完整 threat name、偵測時間與處置。
 3. 記下 Windows 版本、Defender platform／security intelligence version，以及被偵測檔案的 SHA-256。
-4. 確認下載網址屬於本專案 Release，且 SHA-256 與該版 `UAV_SHA256SUMS.txt` 相同。
+4. 確認下載網址屬於本專案 Release，且 SHA-256 與該版 `Velour_SHA256SUMS.txt` 相同。
 5. 將上述資料附在 GitHub issue；維護者才能比對正確的檔案與偵測規則。
 6. 不要為了上傳而自行還原隔離檔。可使用 Windows Security 內建回報；維護者則應從官方 Release 取得位元完全相同的資產，以 software developer 身分提交至 [Microsoft Security Intelligence](https://www.microsoft.com/wdsi/filesubmission)，選擇 incorrectly detected 並保留 Submission ID。
 
@@ -77,29 +77,29 @@ gh attestation verify .\UAV_local_translation_v1.zip `
 
 ### Official assets
 
-Download only from this project's [GitHub Releases](https://github.com/1of3ibuprofen/UAV-Downloader/releases). Each current release provides only these canonical, verifiable assets:
+Download only from this project's [GitHub Releases](https://github.com/1of3ibuprofen/Velour/releases). Each current release provides only these canonical, verifiable assets:
 
-- `UAV_Browser.exe`
-- `UAV_Watcher.exe`
-- `UAV_Watcher_portable.zip`, an onedir fallback without one-file temporary extraction
-- `UAV_SHA256SUMS.txt`
+- `Velour.exe`
+- `Velour_Watcher.exe`
+- `Velour_Watcher_portable.zip`, an onedir fallback without one-file temporary extraction
+- `Velour_SHA256SUMS.txt`
 
 AI components are not duplicated in each release. The app automatically fetches them from the fixed, verified v3.1.0 component release when the corresponding feature is first used; normal users do not manually download or extract a model pack. Legacy ALOS and Jable filename aliases are no longer included.
 
-Compare the downloaded file with `UAV_SHA256SUMS.txt`:
+Compare the downloaded file with `Velour_SHA256SUMS.txt`:
 
 ```powershell
-Get-FileHash .\UAV_Watcher.exe -Algorithm SHA256
+Get-FileHash .\Velour_Watcher.exe -Algorithm SHA256
 ```
 
 If GitHub CLI is installed, verify that the release asset was produced by this repository's GitHub Actions workflow:
 
 ```powershell
-gh attestation verify .\UAV_Watcher.exe `
-  -R 1of3ibuprofen/UAV-Downloader
+gh attestation verify .\Velour_Watcher.exe `
+  -R 1of3ibuprofen/Velour
 
-gh attestation verify .\UAV_Watcher_portable.zip `
-  -R 1of3ibuprofen/UAV-Downloader
+gh attestation verify .\Velour_Watcher_portable.zip `
+  -R 1of3ibuprofen/Velour
 ```
 
 Only when SSL or proxy interception prevents the automatic fetch, download the fixed component and leave the ZIP unchanged beside the EXE:
@@ -134,7 +134,7 @@ Do not weaken system-wide protection or create a broad exclusion just to run thi
 1. Update Windows Security intelligence.
 2. Record the complete threat name, detection time, and action from Protection History.
 3. Record the Windows version, Defender platform and security intelligence versions, and the file's SHA-256.
-4. Confirm that the URL is an official project release and that the SHA-256 matches that release's `UAV_SHA256SUMS.txt`.
+4. Confirm that the URL is an official project release and that the SHA-256 matches that release's `Velour_SHA256SUMS.txt`.
 5. Add those exact details to the GitHub issue so the maintainer can identify the affected sample and rule.
 6. Do not restore a quarantined file merely to upload it. Use Windows Security's built-in reporting path when available. The maintainer should obtain the byte-identical asset from the official release, submit it as a software developer through [Microsoft Security Intelligence](https://www.microsoft.com/wdsi/filesubmission), choose the incorrectly detected category, and retain the Submission ID.
 

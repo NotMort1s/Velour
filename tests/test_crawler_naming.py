@@ -19,8 +19,8 @@ _stub('cloudscraper')
 _stub('customtkinter')
 
 from Crypto.Cipher import AES
-from uav_downloader.sites.base import M3U8Crawler
-from uav_downloader.core.download_storage import url_fingerprint
+from velour.sites.base import M3U8Crawler
+from velour.core.download_storage import url_fingerprint
 
 
 def test_seg_savename_unique_by_index():
@@ -115,7 +115,7 @@ def test_remux_workspace_uses_the_download_destination_volume(
         return True
 
     monkeypatch.setattr(
-        'uav_downloader.sites.base.tempfile.mkdtemp', fake_mkdtemp)
+        'velour.sites.base.tempfile.mkdtemp', fake_mkdtemp)
     crawler._remux_to_mp4 = fake_remux
 
     crawler._mergeMp4Chunks()

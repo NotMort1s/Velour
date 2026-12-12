@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.apps import browse, watch
+from velour.apps import browse, watch
 
 
 class Widget:
@@ -196,7 +196,7 @@ def test_hidden_download_tab_does_not_build_or_update_rows():
 
 
 def test_thumbnail_resize_preserves_aspect_ratio():
-    from uav_downloader.ui.rendering import fit_image_size
+    from velour.ui.rendering import fit_image_size
     assert fit_image_size((300, 100), (200, 169)) == (200, 67)
     assert fit_image_size((100, 169), (200, 169)) == (100, 169)
 

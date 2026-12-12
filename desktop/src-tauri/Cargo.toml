@@ -2,10 +2,10 @@
 name = "uav-browser-workbench"
 version = "1.0.0"
 edition = "2021"
-default-run = "UAV_Browser"
+default-run = "Velour"
 
 [[bin]]
-name = "UAV_Browser"
+name = "Velour"
 path = "src/main.rs"
 
 [features]

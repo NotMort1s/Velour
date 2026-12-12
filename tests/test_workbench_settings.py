@@ -3,11 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from uav_downloader.apps import downloads
-from uav_downloader.core import config
-from uav_downloader.entrypoints.workbench import Workbench
-from uav_downloader.entrypoints.workbench_settings import WorkbenchSettings
-from uav_downloader.entrypoints.workbench_updates import Asset, Release
+from velour.apps import downloads
+from velour.core import config
+from velour.entrypoints.workbench import Workbench
+from velour.entrypoints.workbench_settings import WorkbenchSettings
+from velour.entrypoints.workbench_updates import Asset, Release
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def test_download_preferences_apply_to_new_tasks_and_keep_old_destinations(previ
 
 
 def test_clipboard_collection_is_opted_in_per_snapshot_and_uses_pending_queue(preview, monkeypatch):
-    from uav_downloader.entrypoints import workbench_clipboard
+    from velour.entrypoints import workbench_clipboard
 
     calls = []
     url = 'https://supjav.com/888010.html'
@@ -188,7 +188,7 @@ def test_workbench_preserves_import_origin_and_single_work_selection(preview, mo
 
 
 def test_previous_picks_are_explicit_and_unavailable_rows_survive(preview):
-    from uav_downloader.core.browse_draft import read_draft, save_draft
+    from velour.core.browse_draft import read_draft, save_draft
 
     path = Path(preview.queue).with_suffix('.browse-draft.csv')
     save_draft(path, [{'url': 'https://supjav.com/123.html', 'title': 'valid'},
@@ -316,7 +316,7 @@ def test_scan_cancel_does_not_replace_current_listing(preview):
 
 
 def test_live_filter_and_card_removal(preview, monkeypatch):
-    from uav_downloader.sites.hanime1 import Hanime1Browser
+    from velour.sites.hanime1 import Hanime1Browser
 
     preview.execute('browse.options', {})
     browser = preview.discovery

@@ -8,8 +8,8 @@ from contextlib import contextmanager
 
 import pytest
 
-from uav_downloader.core import config
-from uav_downloader.subtitles import engine as subtitles
+from velour.core import config
+from velour.subtitles import engine as subtitles
 
 
 def _write_pcm16_wav(path, seconds=2.0):

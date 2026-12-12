@@ -19,9 +19,9 @@ def _m3u8_stub():
 
 _stub_runtime_dependency('m3u8', _m3u8_stub)
 
-from uav_downloader.core import config
-from uav_downloader.sites import base
-from uav_downloader.sites.base import fetch_with_mirrors
+from velour.core import config
+from velour.sites import base
+from velour.sites.base import fetch_with_mirrors
 
 
 def _reset_cf():

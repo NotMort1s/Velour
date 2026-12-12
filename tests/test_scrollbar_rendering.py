@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import customtkinter as ctk
 
-from uav_downloader.ui.scrolling import ScrollableFrame
+from velour.ui.scrolling import ScrollableFrame
 
 
 def test_scroll_region_changes_paint_without_reentering_layout(monkeypatch):

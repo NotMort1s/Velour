@@ -4,10 +4,10 @@ import threading
 
 import pytest
 
-from uav_downloader.core.stop import StopContext,StopReason
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.core.task_service import TaskService
-from uav_downloader.core import task_queue
+from velour.core.stop import StopContext,StopReason
+from velour.core.task_queue import DownloadManager
+from velour.core.task_service import TaskService
+from velour.core import task_queue
 
 
 def running_service(tmp_path,monkeypatch):

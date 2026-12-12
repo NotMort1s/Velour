@@ -24,10 +24,10 @@ def main():
         from PySide6 import QtQml
         from PySide6.QtCore import QObject, QTimer
         from PySide6.QtGui import QGuiApplication
-        from uav_downloader.ui.qt import browse_controller, update_controller
-        from uav_downloader.core.update_service import UpdateService
-        from uav_downloader.core import config
-        from uav_downloader.apps.qt_tasks import main as desktop_main
+        from velour.ui.qt import browse_controller, update_controller
+        from velour.core.update_service import UpdateService
+        from velour.core import config
+        from velour.apps.qt_tasks import main as desktop_main
         config._save_prefs({'theme': args.theme})
         real_browse = browse_controller.BrowseController
         def offline_browser(controller):

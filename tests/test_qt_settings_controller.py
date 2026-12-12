@@ -5,7 +5,7 @@ import pytest
 
 pytest.importorskip('PySide6')
 from PySide6.QtCore import QCoreApplication
-from uav_downloader.ui.qt.settings_controller import SettingsController
+from velour.ui.qt.settings_controller import SettingsController
 
 
 def test_pending_save_never_blocks_gui_or_reports_success_early():
@@ -46,7 +46,7 @@ def test_pending_save_never_blocks_gui_or_reports_success_early():
 
 
 def test_failed_save_during_close_requires_a_decision():
-    from uav_downloader.ui.qt.task_controller import TaskController
+    from velour.ui.qt.task_controller import TaskController
     import queue
     app = QCoreApplication.instance() or QCoreApplication([])
     pending = Future()
@@ -81,11 +81,11 @@ def test_failed_save_during_close_requires_a_decision():
 
 
 def test_retry_after_simultaneous_settings_and_monitor_write_failure_persists_both(tmp_path, monkeypatch):
-    from uav_downloader.core import config
-    from uav_downloader.core.task_service import TaskService
-    from uav_downloader.core.watcher_service import WatcherService
-    from uav_downloader.ui.qt.task_controller import TaskController
-    from uav_downloader.ui.qt.watcher_controller import WatcherController
+    from velour.core import config
+    from velour.core.task_service import TaskService
+    from velour.core.watcher_service import WatcherService
+    from velour.ui.qt.task_controller import TaskController
+    from velour.ui.qt.watcher_controller import WatcherController
     app = QCoreApplication.instance() or QCoreApplication([])
     monkeypatch.setattr(config, '_ui_prefs_path', lambda: str(tmp_path / 'preferences.json'))
     service = TaskService(str(tmp_path / 'queue.csv'))

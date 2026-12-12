@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from uav_downloader.subtitles import engine
+from velour.subtitles import engine
 from test_http_stop_lifecycle import trickle_server, loopback_tls_material
 
 
@@ -93,7 +93,7 @@ def test_real_subtitle_helper_is_reaped_before_cancel_returns(tmp_path,monkeypat
 
 @pytest.mark.parametrize('cancel', [True, False])
 def test_external_translation_trickle_obeys_stop_and_whole_request_budget(trickle_server,cancel):
-    from uav_downloader.subtitles import llm
+    from velour.subtitles import llm
     cancelled=threading.Event();errors=[]
     settings=llm.LlmTranslationSettings(enabled=True,provider='openai-compatible',model='controlled',
         base_url=trickle_server.url+'/v1',timeout_seconds=1,connect_timeout_seconds=.5,max_retries=0)

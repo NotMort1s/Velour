@@ -7,14 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from uav_downloader.core.task_queue import DownloadManager
+from velour.core.task_queue import DownloadManager
 
 
 def test_queue_import_does_not_load_a_gui_toolkit(tmp_path):
     environment = dict(os.environ, APPDATA=str(tmp_path))
     environment['PYTHONPATH'] = str(Path(__file__).resolve().parents[1] / 'src')
     result = subprocess.run([sys.executable, '-c',
-        'import sys; from uav_downloader.core.task_queue import DownloadManager; '
+        'import sys; from velour.core.task_queue import DownloadManager; '
         'DownloadManager(); '
         'assert not any(n.startswith(("tkinter", "customtkinter", "PySide6")) for n in sys.modules)'],
         env=environment, capture_output=True, text=True, timeout=20)

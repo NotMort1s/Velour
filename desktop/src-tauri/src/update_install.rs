@@ -15,9 +15,9 @@ use std::{
 };
 use tauri::{Emitter, Manager};
 
-const INSTALLER_NAME: &str = "UAV_Browser_SpaceUI_x64_Setup.exe";
-const SIGNATURE_NAME: &str = "UAV_Browser_SpaceUI_x64_Setup.exe.sig";
-const UPDATE_KEY: Option<&str> = option_env!("UAV_SPACEUI_UPDATE_PUBLIC_KEY");
+const INSTALLER_NAME: &str = "Velour_x64_Setup.exe";
+const SIGNATURE_NAME: &str = "Velour_x64_Setup.exe.sig";
+const UPDATE_KEY: Option<&str> = option_env!("VELOUR_UPDATE_PUBLIC_KEY");
 
 fn decode_envelope(value: &str) -> Result<String, ()> {
     let bytes = STANDARD.decode(value.trim()).map_err(|_| ())?;

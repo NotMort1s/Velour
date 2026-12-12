@@ -3,10 +3,10 @@ import threading
 
 import pytest
 
-from uav_downloader.core import watcher
-from uav_downloader.core.stop import StopReason, StopTimeoutError, current_stop_context
-from uav_downloader.core.watcher_service import WatcherService
-from uav_downloader.core.watcher_store import WatcherStore
+from velour.core import watcher
+from velour.core.stop import StopReason, StopTimeoutError, current_stop_context
+from velour.core.watcher_service import WatcherService
+from velour.core.watcher_store import WatcherStore
 
 
 def worker_for(tmp_path):

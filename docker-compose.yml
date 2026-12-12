@@ -23,7 +23,7 @@ services:
     profiles: [web]
     image: ghcr.io/alos21750/uav-downloader:latest
     container_name: uav-downloader-web
-    entrypoint: ["python", "-u", "-m", "uav_downloader.web"]
+    entrypoint: ["python", "-u", "-m", "velour.web"]
     ports:
       # Keep loopback-only; use an authenticated TLS reverse proxy or VPN.
       - "127.0.0.1:8765:8765"

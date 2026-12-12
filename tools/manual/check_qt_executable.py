@@ -86,7 +86,7 @@ def main():
     exe = args.exe.resolve(strict=True)
     expected_workspace = 'watcher' if exe.stem == 'UAV_Watcher' else 'browser' if exe.stem == 'UAV_Browser' else 'all'
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
-    from uav_downloader.metadata import PRODUCT_NAME
+    from velour.metadata import PRODUCT_NAME
 
     cases = []
     subtitle_case = None

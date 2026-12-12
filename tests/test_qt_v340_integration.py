@@ -1,8 +1,8 @@
 """Formal Qt services route Huangguo episodes through existing task ownership."""
 import pytest
 
-from uav_downloader.core.browse_service import BROWSERS, listing_url, listing_site, fetch_listing_page
-from uav_downloader.sites.huangguo import HuangguoBrowser
+from velour.core.browse_service import BROWSERS, listing_url, listing_site, fetch_listing_page
+from velour.sites.huangguo import HuangguoBrowser
 
 
 def test_huangguo_qt_search_categories_and_list_import_use_same_adapter(monkeypatch):
@@ -21,8 +21,8 @@ def test_huangguo_qt_search_categories_and_list_import_use_same_adapter(monkeypa
 
 def test_huangguo_qt_watcher_registry_has_independent_settings(tmp_path):
     pytest.importorskip('PySide6')
-    from uav_downloader.ui.qt.watcher_controller import WatchTargetModel
-    from uav_downloader.core.watcher import _resolve_site_settings
+    from velour.ui.qt.watcher_controller import WatchTargetModel
+    from velour.core.watcher import _resolve_site_settings
     model = WatchTargetModel()
     assert any(row['site'] == 'Huangguo' for row in model.rows)
     cfg = dict(output_folder=str(tmp_path), baseline_date='2026-01-01',

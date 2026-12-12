@@ -5,9 +5,9 @@ import threading
 
 import pytest
 
-from uav_downloader.apps.downloads import filter_items
-from uav_downloader.core import task_queue
-from uav_downloader.core.task_queue import DownloadManager
+from velour.apps.downloads import filter_items
+from velour.core import task_queue
+from velour.core.task_queue import DownloadManager
 
 
 @contextmanager
@@ -158,7 +158,7 @@ def test_worker_exit_does_not_finish_display_before_overlapping_cleanup(tmp_path
 
 
 def test_late_storage_error_does_not_overwrite_an_explicit_new_attempt(tmp_path, monkeypatch):
-    from uav_downloader.core.storage import StorageWriteError
+    from velour.core.storage import StorageWriteError
     failure = StorageWriteError(tmp_path, OSError('controlled device failure'))
     with blocked_transfer(tmp_path, monkeypatch, failure=failure) as (manager, item, task, release, jobs):
         reached, proceed = threading.Event(), threading.Event()

@@ -1,4 +1,4 @@
-# UAV Downloader CLI + opt-in authenticated NAS Web queue.
+# Velour CLI + opt-in authenticated NAS Web queue.
 # Pass URL(s); videos are downloaded to /downloads without a GUI.
 FROM python:3.12-slim
 
@@ -23,4 +23,4 @@ VOLUME ["/downloads"]
 EXPOSE 8765
 
 # URL(s) are passed as CMD args (or via URLS / URLS_FILE env)
-ENTRYPOINT ["python", "-u", "-m", "uav_downloader.cli.headless"]
+ENTRYPOINT ["python", "-u", "-m", "velour.cli.headless"]

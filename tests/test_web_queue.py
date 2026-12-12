@@ -8,8 +8,8 @@ from urllib.error import HTTPError
 
 import pytest
 
-from uav_downloader.web.queue import QueueManager, run_download, validate_job
-from uav_downloader.web.server import make_server, validate_token
+from velour.web.queue import QueueManager, run_download, validate_job
+from velour.web.server import make_server, validate_token
 
 
 TOKEN = 'test-only-Z9k2W5m8P3r6D1v4J7x0N2c5'
@@ -116,7 +116,7 @@ def test_worker_progress_cancel_retry_and_only_one_active(tmp_path):
 
 
 def test_storage_failure_halts_pending_and_requires_explicit_resume(tmp_path):
-    from uav_downloader.core.storage import StorageWriteError
+    from velour.core.storage import StorageWriteError
     calls = []
 
     def runner(job, *args):
@@ -151,7 +151,7 @@ def test_state_write_failure_halts_without_accepting_unpersisted_jobs(tmp_path, 
     q = QueueManager(tmp_path / 'downloads', tmp_path / 'state', autostart=False)
     def disk_failure(*args):
         raise OSError('disk is full')
-    monkeypatch.setattr('uav_downloader.web.queue.os.replace', disk_failure)
+    monkeypatch.setattr('velour.web.queue.os.replace', disk_failure)
     with pytest.raises(OSError):
         q.add([{'url': URL}])
     assert q.snapshot()['halted']
@@ -331,7 +331,7 @@ def test_failed_history_write_preserves_retryable_metadata(web, monkeypatch):
         raise OSError('disk unavailable')
 
     with monkeypatch.context() as patch:
-        patch.setattr('uav_downloader.web.queue.os.replace', fail)
+        patch.setattr('velour.web.queue.os.replace', fail)
         assert request(base, '/api/clear', {'targets': [
             {'id': job['id'], 'status': 'cancelled'}]}, **auth)[0] == 503
     assert queue.snapshot()['jobs'] == before
@@ -364,10 +364,10 @@ def test_oversized_body_rejected_before_read(web):
 
 def test_adapter_storage_error_not_hidden_and_cap_reset(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from uav_downloader.core.storage import StorageWriteError
-    from uav_downloader.sites import base
+    from velour.core.storage import StorageWriteError
+    from velour.sites import base
     error = StorageWriteError(tmp_path, OSError('failed storage'))
-    monkeypatch.setattr('uav_downloader.web.queue.sites.CreateSite',
+    monkeypatch.setattr('velour.web.queue.sites.CreateSite',
         lambda *args, **kwargs: SimpleNamespace(_last_error=error, is_url_vaildate=lambda: False))
     with pytest.raises(StorageWriteError):
         run_download(validate_job({'url': URL, 'speed_limit_mib': 1}),
@@ -376,10 +376,10 @@ def test_adapter_storage_error_not_hidden_and_cap_reset(tmp_path, monkeypatch):
 
 
 def test_constructor_exception_resets_cap(tmp_path, monkeypatch):
-    from uav_downloader.sites import base
+    from velour.sites import base
     def fail(*args, **kwargs):
         raise ValueError('bad provider')
-    monkeypatch.setattr('uav_downloader.web.queue.sites.CreateSite', fail)
+    monkeypatch.setattr('velour.web.queue.sites.CreateSite', fail)
     with pytest.raises(ValueError):
         run_download(validate_job({'url': URL, 'speed_limit_mib': 1}),
                      tmp_path, threading.Event(), lambda *args: None)
@@ -390,14 +390,14 @@ def test_adapter_output_path_must_stay_under_root(tmp_path, monkeypatch):
     from types import SimpleNamespace
     fake = SimpleNamespace(is_url_vaildate=lambda: True, _dest_folder=tmp_path,
                            _temp_folder=tmp_path.parent / 'escape')
-    monkeypatch.setattr('uav_downloader.web.queue.sites.CreateSite', lambda *args, **kwargs: fake)
+    monkeypatch.setattr('velour.web.queue.sites.CreateSite', lambda *args, **kwargs: fake)
     with pytest.raises(ValueError, match='escaped'):
         run_download(validate_job({'url': URL}), tmp_path,
                      threading.Event(), lambda *args: None)
 
 
 def test_entrypoint_binds_before_starting_downloads(tmp_path, monkeypatch):
-    from uav_downloader.web import __main__ as entry
+    from velour.web import __main__ as entry
     created = []
     def queue_factory(*args, **kwargs):
         queue = QueueManager(*args, **kwargs)

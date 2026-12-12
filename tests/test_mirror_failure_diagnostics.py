@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.core import config
-from uav_downloader.sites import base, supjav
+from velour.core import config
+from velour.sites import base, supjav
 
 
 @pytest.fixture(autouse=True)
@@ -143,7 +143,7 @@ def test_supjav_really_routes_https_through_selected_proxy(monkeypatch, mode):
 
 
 def test_browser_error_replaces_previous_cf_placeholder():
-    from uav_downloader.apps.browse import ModernApp
+    from velour.apps.browse import ModernApp
     refreshes = []
     app = SimpleNamespace(
         _is_closing=False, _page_req=2, _build_gen=1,
@@ -160,7 +160,7 @@ def test_browser_error_replaces_previous_cf_placeholder():
 
 
 def test_browser_navigation_error_preserves_loaded_results():
-    from uav_downloader.apps.browse import ModernApp
+    from velour.apps.browse import ModernApp
     videos = [{'url': 'https://supjav.com/1.html'}]
     app = SimpleNamespace(
         _is_closing=False, _page_req=2, _build_gen=1,

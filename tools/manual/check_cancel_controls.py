@@ -26,10 +26,10 @@ def main():
         from PySide6.QtCore import QObject, QTimer, Signal, QPointF, Qt
         from PySide6.QtGui import QGuiApplication, QFontDatabase
         from PySide6.QtTest import QTest
-        from uav_downloader.core import config, paths
-        from uav_downloader.core.update_service import UpdateService
-        from uav_downloader.ui.qt import browse_controller, update_controller
-        from uav_downloader.apps.qt_tasks import main as desktop_main
+        from velour.core import config, paths
+        from velour.core.update_service import UpdateService
+        from velour.ui.qt import browse_controller, update_controller
+        from velour.apps.qt_tasks import main as desktop_main
 
         paths.select_portable_state_dir = lambda unused: directory/'portable'
         config._read_windows_proxy_settings = lambda: None

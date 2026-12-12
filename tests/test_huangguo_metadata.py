@@ -9,7 +9,7 @@ from email.utils import format_datetime
 import pytest
 from bs4 import BeautifulSoup
 
-from uav_downloader.sites import huangguo as hg
+from velour.sites import huangguo as hg
 
 
 URL = 'https://huangguoai.com/video/42/'

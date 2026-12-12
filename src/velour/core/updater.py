@@ -1,0 +1,200 @@
+#!/usr/bin/env python
+# coding: utf-8
+"""Updater logic for the frozen Windows GUI app."""
+
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+import requests
+from velour.core import config
+from velour import metadata
+
+
+API_LATEST = metadata.github_api_latest_url()
+
+
+def _session():
+    """requests session that reuses the ONE shared SSLContext (ssl_util) so the
+    updater's background HTTPS can't race a fresh SSLContext construction with the
+    site scrapers — that race is the concurrent-SSLContext native crash (issue #25)."""
+    s = requests.Session()
+    try:
+        from velour.core import ssl as ssl_util
+        s.mount('https://', ssl_util.SharedSSLAdapter())
+    except Exception:
+        pass
+    return s
+
+
+def parse_version(s):
+    text = str(s or '').strip()
+    if text.lower().startswith('v'):
+        text = text[1:]
+    parts = re.split(r'[.\-_\s+]+', text)
+    nums = []
+    for part in parts:
+        if not part:
+            continue
+        m = re.match(r'\d+', part)
+        nums.append(int(m.group(0)) if m else 0)
+        if len(nums) >= 3:
+            break
+    while len(nums) < 3:
+        nums.append(0)
+    return tuple(nums[:3])
+
+
+def is_newer(latest, current):
+    return parse_version(latest) > parse_version(current)
+
+
+def check_latest(timeout=10):
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "UAV-Downloader-Updater",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    try:
+        with _session() as s:
+            response = s.get(
+                API_LATEST,
+                headers=headers,
+                timeout=timeout,
+                **config.proxy_request_kwargs(),
+            )
+        if response.status_code != 200:
+            return None
+        data = response.json()
+        tag = str(data.get('tag_name') or '').strip()
+        release_version = re.fullmatch(r'(?:fork-)?v([0-9]+\.[0-9]+\.[0-9]+)', tag)
+        if not release_version:
+            return None
+        version = release_version.group(1)
+        assets = {}
+        for asset in data.get('assets') or []:
+            name = asset.get('name')
+            url = asset.get('browser_download_url')
+            if name and url:
+                assets[str(name)] = str(url)
+        return {
+            "tag": tag,
+            "version": version,
+            "html_url": data.get('html_url') or '',
+            "notes": str(data.get('body') or '')[:4000],
+            "assets": assets,
+        }
+    except Exception:
+        return None
+
+
+def current_exe_name():
+    if is_frozen():
+        return os.path.basename(sys.executable)
+    return metadata.release_asset_candidates('browse')[0]
+
+
+def find_asset_url(release_info, channel='browse'):
+    """Find a canonical or v2-compatible asset for a logical application."""
+    assets = (release_info or {}).get('assets') or {}
+    for name in metadata.release_asset_candidates(channel):
+        url = assets.get(name)
+        if url:
+            return str(url)
+    return ''
+
+
+def is_frozen():
+    return bool(getattr(sys, 'frozen', False))
+
+
+def _remove_quiet(path):
+    try:
+        if path and os.path.exists(path):
+            os.remove(path)
+    except Exception:
+        pass
+
+
+def download_asset(url, dest_path, progress_cb=None, timeout=60, cancel_check=None, expected_size=None):
+    part_path = dest_path + '.part'
+    _remove_quiet(part_path)
+    try:
+        with _session() as s, s.get(
+                url, stream=True, timeout=timeout,
+                **config.proxy_request_kwargs()) as r:
+            if r.status_code != 200:
+                return False
+            total = int(r.headers.get('content-length') or 0)
+            downloaded = 0
+            with open(part_path, 'wb') as f:
+                for chunk in r.iter_content(chunk_size=1024 * 256):
+                    if cancel_check and cancel_check():
+                        raise InterruptedError('Update cancelled')
+                    if not chunk:
+                        continue
+                    downloaded += len(chunk)
+                    if expected_size is not None and downloaded > expected_size:
+                        raise ValueError('Update exceeds its published size')
+                    f.write(chunk)
+                    if progress_cb:
+                        try:
+                            progress_cb(downloaded, total)
+                        except Exception:
+                            pass
+
+        if downloaded <= 3_000_000 or (expected_size is not None and downloaded != expected_size):
+            _remove_quiet(part_path)
+            return False
+        with open(part_path, 'rb') as f:
+            if f.read(2) != b'MZ':
+                _remove_quiet(part_path)
+                return False
+        os.replace(part_path, dest_path)
+        return True
+    except Exception:
+        _remove_quiet(part_path)
+        return False
+
+
+def _bat_quote(path):
+    return '"' + str(path).replace('"', '""').replace('%', '%%') + '"'
+
+
+def apply_update_and_restart(new_exe_path):
+    if not is_frozen():
+        return False
+    try:
+        cur = sys.executable
+        pid = os.getpid()
+        bat = os.path.join(tempfile.gettempdir(), f'uav_update_{pid}.bat')
+        body = f"""@echo off
+setlocal
+set /a n=0
+:retry
+move /Y {_bat_quote(new_exe_path)} {_bat_quote(cur)} >nul 2>&1
+if not errorlevel 1 goto done
+set /a n+=1
+if %n% GEQ 120 goto giveup
+ping -n 2 127.0.0.1 >nul
+goto retry
+:giveup
+del {_bat_quote(new_exe_path)} >nul 2>&1
+:done
+start "" {_bat_quote(cur)}
+del "%~f0" >nul 2>&1
+"""
+        encoding = 'mbcs' if os.name == 'nt' else 'utf-8'
+        with open(bat, 'w', encoding=encoding, errors='replace') as f:
+            f.write(body)
+        flags = (
+            getattr(subprocess, 'CREATE_NO_WINDOW', 0) |
+            getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+        )
+        subprocess.Popen(['cmd', '/c', bat], creationflags=flags,
+                         close_fds=True)
+        return True
+    except Exception:
+        return False

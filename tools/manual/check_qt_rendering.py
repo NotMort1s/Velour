@@ -19,8 +19,8 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow  # Register the QML root's Python wrapper.
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.ui.qt.task_model import DownloadListModel
+from velour.core.task_queue import DownloadManager
+from velour.ui.qt.task_model import DownloadListModel
 
 
 class Tasks(DownloadListModel):

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.apps.downloads import export_items
+from velour.apps.downloads import export_items
 
 
 @pytest.mark.parametrize('name', ['=1+1', '+SUM(1,1)', '-2+1', '@SUM(1,1)', '\t=1+1'])

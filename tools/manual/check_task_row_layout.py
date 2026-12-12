@@ -29,13 +29,13 @@ def main():
         from PySide6.QtGui import QGuiApplication, QFontDatabase
         from PySide6.QtTest import QTest
         from concurrent.futures import Future
-        from uav_downloader import metadata
-        from uav_downloader.core.stop import StopTimeoutError
-        from uav_downloader.core import config, paths
-        from uav_downloader.core.transfer_info import TransferInfo
-        from uav_downloader.core.update_service import UpdateService
-        from uav_downloader.ui.qt import browse_controller, update_controller
-        from uav_downloader.apps.qt_tasks import main as desktop_main
+        from velour import metadata
+        from velour.core.stop import StopTimeoutError
+        from velour.core import config, paths
+        from velour.core.transfer_info import TransferInfo
+        from velour.core.update_service import UpdateService
+        from velour.ui.qt import browse_controller, update_controller
+        from velour.apps.qt_tasks import main as desktop_main
         paths.select_portable_state_dir = lambda unused: directory / 'portable'
         config._read_windows_proxy_settings = lambda: None
         config._save_prefs(dict(lang=args.language, theme='dark'))

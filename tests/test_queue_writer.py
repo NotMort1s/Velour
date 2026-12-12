@@ -3,7 +3,7 @@ import threading
 
 import pytest
 
-from uav_downloader.apps.browse import DownloadManager
+from velour.apps.browse import DownloadManager
 
 
 def test_queue_snapshot_does_not_follow_later_item_mutations(tmp_path):
@@ -19,7 +19,7 @@ def test_queue_snapshot_does_not_follow_later_item_mutations(tmp_path):
 
 
 def test_slow_save_never_publishes_over_a_newer_clear(monkeypatch, tmp_path):
-    from uav_downloader.core import queue_store
+    from velour.core import queue_store
     path = tmp_path / 'queue.csv'
     path.write_text('original\n', encoding='utf-8')
     entered, release = threading.Event(), threading.Event()
@@ -56,7 +56,7 @@ def test_slow_save_never_publishes_over_a_newer_clear(monkeypatch, tmp_path):
 
 
 def test_save_failure_is_observable_and_retry_succeeds(monkeypatch, tmp_path):
-    from uav_downloader.core import queue_store
+    from velour.core import queue_store
     path = tmp_path / 'queue.csv'
     path.write_text('original\n', encoding='utf-8')
     real_replace = queue_store.os.replace
@@ -76,7 +76,7 @@ def test_save_failure_is_observable_and_retry_succeeds(monkeypatch, tmp_path):
 
 
 def test_close_flushes_last_snapshot_and_rejects_new_work(tmp_path):
-    from uav_downloader.core.queue_store import QueueSnapshotWriter
+    from velour.core.queue_store import QueueSnapshotWriter
     path = tmp_path / 'queue.csv'
     writer = QueueSnapshotWriter(str(path))
     final = writer.submit((('last state',),))
@@ -89,7 +89,7 @@ def test_close_flushes_last_snapshot_and_rejects_new_work(tmp_path):
 
 
 def test_slow_replace_does_not_block_ui_submission(monkeypatch, tmp_path):
-    from uav_downloader.core import queue_store
+    from velour.core import queue_store
     entered, release, submitted = threading.Event(), threading.Event(), threading.Event()
     real_replace = queue_store.os.replace
     calls = []
@@ -129,7 +129,7 @@ def test_slow_replace_does_not_block_ui_submission(monkeypatch, tmp_path):
 def test_close_polls_final_result_without_blocking_and_surfaces_failure(monkeypatch):
     from concurrent.futures import Future
     from types import SimpleNamespace
-    from uav_downloader.apps import browse
+    from velour.apps import browse
     future = Future()
     scheduled, closed, destroyed, prompts = [], [], [], []
     app = SimpleNamespace(
@@ -152,7 +152,7 @@ def test_close_polls_final_result_without_blocking_and_surfaces_failure(monkeypa
 def test_close_only_destroys_window_after_final_publication():
     from concurrent.futures import Future
     from types import SimpleNamespace
-    from uav_downloader.apps import browse
+    from velour.apps import browse
     future = Future()
     scheduled, actions = [], []
     app = SimpleNamespace(

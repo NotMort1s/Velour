@@ -1,8 +1,8 @@
 {
-  "productName": "UAV Browser",
-  "mainBinaryName": "UAV_Browser",
+  "productName": "Velour",
+  "mainBinaryName": "Velour",
   "version": "1.0.0",
-  "identifier": "io.github.uav-downloader.browser",
+  "identifier": "io.github.velour.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:1437",
@@ -10,7 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "label": "main", "dragDropEnabled": false, "title": "UAV Browser", "width": 1240, "height": 780, "minWidth": 640, "minHeight": 460 }],
+    "windows": [{ "label": "main", "dragDropEnabled": false, "title": "Velour", "width": 1240, "height": 780, "minWidth": 640, "minHeight": 460 }],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:",
       "capabilities": ["workbench"]
@@ -20,7 +20,7 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
-    "externalBin": ["binaries/uav-workbench-core"],
-    "resources": { "binaries/workbench-runtime/_internal/": "_internal/" }
+    "externalBin": ["binaries/velour-core"],
+    "resources": { "binaries/velour-runtime/_internal/": "_internal/" }
   }
 }

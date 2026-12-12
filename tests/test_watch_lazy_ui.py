@@ -3,8 +3,8 @@ from types import MethodType, SimpleNamespace
 
 import pytest
 
-from uav_downloader.apps import watch
-from uav_downloader.apps.watch_categories import SITES, iter_targets, selection_key
+from velour.apps import watch
+from velour.apps.watch_categories import SITES, iter_targets, selection_key
 
 
 class Var:

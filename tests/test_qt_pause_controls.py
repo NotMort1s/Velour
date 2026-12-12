@@ -4,10 +4,10 @@ import pytest
 pytest.importorskip('PySide6')
 from PySide6.QtCore import QCoreApplication
 
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.core.task_service import TaskService
-from uav_downloader.ui.qt.task_controller import TaskController
-from uav_downloader.i18n.locales import get_lang, set_lang, T
+from velour.core.task_queue import DownloadManager
+from velour.core.task_service import TaskService
+from velour.ui.qt.task_controller import TaskController
+from velour.i18n.locales import get_lang, set_lang, T
 
 
 def test_controller_pause_resume_commands_and_deferred_state_reach_model(tmp_path):

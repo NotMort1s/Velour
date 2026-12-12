@@ -8,14 +8,14 @@ from uuid import uuid4
 
 import pytest
 
-from uav_downloader.core.subscriptions import SCHEMA, Subscriber
-from uav_downloader.core.browse_draft import save_draft
-from uav_downloader.core.direct_transfer import DirectTransfer
-from uav_downloader.core.download_storage import DownloadStorage, PublishedOutput, task_identity
-from uav_downloader.core.stop import StopContext
-from uav_downloader.entrypoints.workbench import Workbench
-from uav_downloader.entrypoints.workbench_migration import prepare_legacy_profile
-from uav_downloader.metadata import PRODUCT_NAME
+from velour.core.subscriptions import SCHEMA, Subscriber
+from velour.core.browse_draft import save_draft
+from velour.core.direct_transfer import DirectTransfer
+from velour.core.download_storage import DownloadStorage, PublishedOutput, task_identity
+from velour.core.stop import StopContext
+from velour.entrypoints.workbench import Workbench
+from velour.entrypoints.workbench_migration import prepare_legacy_profile
+from velour.metadata import PRODUCT_NAME
 
 
 def test_migration_copies_the_selected_queue_and_committed_subscription_wal(tmp_path):

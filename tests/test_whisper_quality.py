@@ -3,10 +3,10 @@ import json
 import os
 import wave
 
-from uav_downloader.core import config
+from velour.core import config
 import pytest
 
-from uav_downloader.subtitles import engine as subtitles
+from velour.subtitles import engine as subtitles
 
 
 def _write_pcm16_wav(path, seconds=1.0):

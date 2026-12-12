@@ -5,9 +5,9 @@ import pytest
 
 pytest.importorskip('PySide6')
 from PySide6.QtCore import QCoreApplication
-from uav_downloader.core import updater
-from uav_downloader.core.update_service import UpdateService
-from uav_downloader.ui.qt.update_controller import UpdateController
+from velour.core import updater
+from velour.core.update_service import UpdateService
+from velour.ui.qt.update_controller import UpdateController
 
 
 def test_slow_update_check_and_download_handoff_never_apply_an_update_on_the_gui_thread(monkeypatch, tmp_path):
@@ -15,7 +15,7 @@ def test_slow_update_check_and_download_handoff_never_apply_an_update_on_the_gui
     entered, release = threading.Event(), threading.Event()
     monkeypatch.setattr(updater, 'is_frozen', lambda: True)
     monkeypatch.setattr(updater, 'current_exe_name', lambda: 'UAV_Browser.exe')
-    monkeypatch.setattr('uav_downloader.core.update_service.tempfile.mkdtemp', lambda **kwargs: str(tmp_path))
+    monkeypatch.setattr('velour.core.update_service.tempfile.mkdtemp', lambda **kwargs: str(tmp_path))
     info = dict(version='9.0.0', html_url='https://example.test/release',
                 assets={'UAV_Browser.exe': 'https://example.test/browser.exe'})
     def check():
@@ -88,7 +88,7 @@ def test_cancelled_update_closes_file_before_removing_partial_download(monkeypat
 def test_disabling_automatic_updates_keeps_manual_check_and_suppresses_inflight_prompt(monkeypatch):
     app = QCoreApplication.instance() or QCoreApplication([])
     disabled = True
-    monkeypatch.setattr('uav_downloader.ui.qt.update_controller.get_subscriber_preferences',
+    monkeypatch.setattr('velour.ui.qt.update_controller.get_subscriber_preferences',
                         lambda: {'disable_auto_update': disabled})
     calls = []
     def check():

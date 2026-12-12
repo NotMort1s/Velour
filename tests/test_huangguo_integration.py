@@ -2,14 +2,14 @@
 
 import pytest
 
-from uav_downloader import sites
-from uav_downloader.apps import downloads
-from uav_downloader.cli.args import get_parser
-from uav_downloader.core.video_identity import (
+from velour import sites
+from velour.apps import downloads
+from velour.cli.args import get_parser
+from velour.core.video_identity import (
     dedupe_video_candidates, site_from_url, trusted_chinese_subtitle_evidence,
     video_code, video_versions,
 )
-from uav_downloader.web.queue import QueueManager, validate_job
+from velour.web.queue import QueueManager, validate_job
 
 
 @pytest.mark.parametrize('url,expected', [

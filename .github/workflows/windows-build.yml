@@ -82,31 +82,31 @@ jobs:
       - name: Run tests
         run: python -m pytest tests/ -q --timeout=20
 
-      - name: Build UAV Browser and UAV Watcher
+      - name: Build Velour and Velour Watcher
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist, build | Out-Null
           Push-Location packaging\windows
-          python -m PyInstaller --noconfirm --clean --distpath ..\..\dist --workpath ..\..\build UAV_Browser.spec
-          python -m PyInstaller --noconfirm --clean --distpath ..\..\dist --workpath ..\..\build\watch-onefile UAV_Watcher.spec
-          python -m PyInstaller --noconfirm --clean --distpath ..\..\dist --workpath ..\..\build\watch-portable UAV_Watcher.spec -- --portable
+          python -m PyInstaller --noconfirm --clean --distpath ..\..\dist --workpath ..\..\build Velour.spec
+          python -m PyInstaller --noconfirm --clean --distpath ..\..\dist --workpath ..\..\build\watch-onefile Velour_Watcher.spec
+          python -m PyInstaller --noconfirm --clean --distpath ..\..\dist --workpath ..\..\build\watch-portable Velour_Watcher.spec -- --portable
           Pop-Location
           Compress-Archive `
-            -Path "dist\UAV_Watcher_portable" `
-            -DestinationPath "dist\UAV_Watcher_portable.zip" `
+            -Path "dist\Velour_Watcher_portable" `
+            -DestinationPath "dist\Velour_Watcher_portable.zip" `
             -CompressionLevel Optimal
 
           $assetNames = @(
-            "UAV_Browser.exe",
-            "UAV_Watcher.exe",
-            "UAV_Watcher_portable.zip"
+            "Velour.exe",
+            "Velour_Watcher.exe",
+            "Velour_Watcher_portable.zip"
           )
           $checksums = foreach ($name in $assetNames) {
             $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath "dist\$name").Hash
             "$($hash.ToLowerInvariant())  $name"
           }
           [System.IO.File]::WriteAllLines(
-            (Join-Path (Resolve-Path "dist") "UAV_SHA256SUMS.txt"),
+            (Join-Path (Resolve-Path "dist") "Velour_SHA256SUMS.txt"),
             $checksums,
             [System.Text.UTF8Encoding]::new($false)
           )
@@ -116,9 +116,9 @@ jobs:
         run: |
           $expected = "1.0.0.0"
           $files = @(
-            "dist\UAV_Browser.exe",
-            "dist\UAV_Watcher.exe",
-            "dist\UAV_Watcher_portable\UAV_Watcher.exe"
+            "dist\Velour.exe",
+            "dist\Velour_Watcher.exe",
+            "dist\Velour_Watcher_portable\Velour_Watcher.exe"
           )
           foreach ($file in $files) {
             if (!(Test-Path -LiteralPath $file)) { throw "Missing $file" }
@@ -127,8 +127,8 @@ jobs:
             Write-Host "$file $version $((Get-Item -LiteralPath $file).Length) bytes"
           }
           foreach ($file in @(
-            "dist\UAV_Watcher_portable.zip",
-            "dist\UAV_SHA256SUMS.txt"
+            "dist\Velour_Watcher_portable.zip",
+            "dist\Velour_SHA256SUMS.txt"
           )) {
             if (!(Test-Path -LiteralPath $file)) { throw "Missing $file" }
           }
@@ -138,9 +138,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          python tools/manual/check_qt_executable.py --exe dist/UAV_Browser.exe --output build/browser-qt-startup.json
-          python tools/manual/check_qt_executable.py --exe dist/UAV_Watcher.exe --output build/watcher-qt-startup.json
-          python tools/manual/check_qt_executable.py --exe dist/UAV_Watcher_portable/UAV_Watcher.exe --output build/watcher-portable-qt-startup.json
+          python tools/manual/check_qt_executable.py --exe dist/Velour.exe --output build/browser-qt-startup.json
+          python tools/manual/check_qt_executable.py --exe dist/Velour_Watcher.exe --output build/watcher-qt-startup.json
+          python tools/manual/check_qt_executable.py --exe dist/Velour_Watcher_portable/Velour_Watcher.exe --output build/watcher-portable-qt-startup.json
 
       - name: Upload startup failure diagnostics
         if: ${{ failure() }}
@@ -156,20 +156,20 @@ jobs:
         uses: actions/attest@v4
         with:
           subject-path: |
-            dist/UAV_Browser.exe
-            dist/UAV_Watcher.exe
-            dist/UAV_Watcher_portable.zip
-            dist/UAV_SHA256SUMS.txt
+            dist/Velour.exe
+            dist/Velour_Watcher.exe
+            dist/Velour_Watcher_portable.zip
+            dist/Velour_SHA256SUMS.txt
 
       - name: Upload Windows executables
         uses: actions/upload-artifact@v4
         with:
           name: uav-windows-${{ github.sha }}
           path: |
-            dist/UAV_Browser.exe
-            dist/UAV_Watcher.exe
-            dist/UAV_Watcher_portable.zip
-            dist/UAV_SHA256SUMS.txt
+            dist/Velour.exe
+            dist/Velour_Watcher.exe
+            dist/Velour_Watcher_portable.zip
+            dist/Velour_SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

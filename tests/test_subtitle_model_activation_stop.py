@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.subtitles import engine
+from velour.subtitles import engine
 
 
 @pytest.fixture(params=['translation', 'reazon'])

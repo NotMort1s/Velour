@@ -4,11 +4,11 @@ import threading
 
 import pytest
 
-from uav_downloader.core import task_queue
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.core.download_storage import DownloadStorage, task_identity
-from uav_downloader.core.stop import StopReason
-from uav_downloader.subtitles.engine import SubtitleResult, SubtitleCancelled
+from velour.core import task_queue
+from velour.core.task_queue import DownloadManager
+from velour.core.download_storage import DownloadStorage, task_identity
+from velour.core.stop import StopReason
+from velour.subtitles.engine import SubtitleResult, SubtitleCancelled
 
 URL = 'https://jable.tv/videos/pause-stage-001/'
 PAYLOAD = b'controlled published video retained during subtitle pause'

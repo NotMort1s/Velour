@@ -7,10 +7,10 @@ import time
 
 import pytest
 
-from uav_downloader.core import task_service
-from uav_downloader.core import task_queue
-from uav_downloader.entrypoints.workbench import PROTOCOL_VERSION, Workbench
-from uav_downloader.subtitles.engine import SubtitleResult
+from velour.core import task_service
+from velour.core import task_queue
+from velour.entrypoints.workbench import PROTOCOL_VERSION, Workbench
+from velour.subtitles.engine import SubtitleResult
 
 
 def test_workbench_isolated_round_trip(tmp_path):
@@ -24,7 +24,7 @@ def test_workbench_isolated_round_trip(tmp_path):
 
     def exchange(*requests):
         result = subprocess.run(
-            [sys.executable, '-m', 'uav_downloader.entrypoints.workbench', '--profile', str(profile)],
+            [sys.executable, '-m', 'velour.entrypoints.workbench', '--profile', str(profile)],
             input=''.join(json.dumps(message) + '\n' for message in requests).encode('utf-8'),
             env={**os.environ, 'PYTHONPATH': str(source), 'APPDATA': str(normal)},
             capture_output=True, timeout=25, check=True,
@@ -168,7 +168,7 @@ def test_workbench_batch_destination_and_queue_export(tmp_path, monkeypatch):
 
 
 def test_snapshot_supplies_creator_link_only_for_downloaded_hanime1_works(tmp_path, monkeypatch):
-    from uav_downloader.core.task_outcome import TaskOutcome
+    from velour.core.task_outcome import TaskOutcome
 
     monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
@@ -213,7 +213,7 @@ def test_read_link_files_previews_unique_supported_urls_without_queuing(tmp_path
 
 
 def test_batch_overrides_are_shared_by_link_drafts_and_discovery(tmp_path, monkeypatch):
-    from uav_downloader.core import config
+    from velour.core import config
 
     monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
@@ -318,42 +318,66 @@ def test_workbench_delta_reports_updates_and_recovers_stale_cursors(tmp_path, mo
         assert app.execute('app.shutdown', {})['saved']
 
 
-def test_workbench_production_mode_uses_standard_appdata_and_legacy_draft(tmp_path):
+def test_workbench_production_mode_migrates_legacy_uav_data_and_subscriptions(tmp_path):
+    from contextlib import closing
+    import hashlib
+    import sqlite3
+    from velour.core.subscriptions import SCHEMA
+
     roaming = tmp_path / 'Roaming'
     local = tmp_path / 'Local'
     app_dir = tmp_path / 'PortableApp'
-    data_dir = roaming / 'UAV Downloader'
-    data_dir.mkdir(parents=True)
+    legacy_dir = roaming / 'UAV Downloader'
+    legacy_dir.mkdir(parents=True)
     app_dir.mkdir()
     url = 'https://hanime1.me/watch?v=409355'
     draft_url = 'https://supjav.com/789.html'
-    (data_dir / 'download_queue.csv').write_text(
+    legacy_queue = legacy_dir / 'download_queue.csv'
+    legacy_queue.write_text(
         f'網址,名稱,狀態,目標\n{url},历史作品,已下載,{app_dir / "download"}\n',
         encoding='utf-8',
     )
-    (data_dir / 'download_queue.csv.selection.csv').write_text(
+    (legacy_dir / 'download_queue.csv.selection.csv').write_text(
         f'UAV selection draft v1,Title,Subtitle evidence\n{draft_url},旧版草稿,\n',
         encoding='utf-8',
     )
+    legacy_scope = hashlib.sha256(os.path.normcase(str(legacy_queue.resolve())).encode()).hexdigest()[:24]
+    legacy_db = legacy_dir / 'subscriptions' / legacy_scope / 'subscriber.sqlite3'
+    legacy_db.parent.mkdir(parents=True)
+    with closing(sqlite3.connect(legacy_db)) as conn:
+        conn.executescript(SCHEMA + 'PRAGMA user_version=1;')
+        conn.execute(
+            "INSERT INTO authors(id,name,identity,list,paused,generation,checked,error) VALUES('a1','Studio Polaris','[\"studiopolaris\",[]]','white',0,1,1,'')"
+        )
+        conn.commit()
+
     source = Path(__file__).resolve().parents[1] / 'src'
     requests = [
         {'id': 1, 'method': 'hello', 'params': {'protocol': PROTOCOL_VERSION}},
         {'id': 2, 'method': 'tasks.snapshot', 'params': {}},
         {'id': 3, 'method': 'browse.options', 'params': {}},
-        {'id': 4, 'method': 'app.shutdown', 'params': {}},
+        {'id': 4, 'method': 'tracking.refresh', 'params': {}},
+        {'id': 5, 'method': 'app.shutdown', 'params': {}},
     ]
     result = subprocess.run(
-        [sys.executable, '-m', 'uav_downloader.entrypoints.workbench', '--app-dir', str(app_dir)],
+        [sys.executable, '-m', 'velour.entrypoints.workbench', '--app-dir', str(app_dir)],
         input=''.join(json.dumps(message) + '\n' for message in requests).encode('utf-8'),
         env={**os.environ, 'PYTHONPATH': str(source), 'APPDATA': str(roaming), 'LOCALAPPDATA': str(local)},
         capture_output=True, timeout=25, check=True,
     )
-    hello, snap, browse, closed = [json.loads(line) for line in result.stdout.splitlines()]
+    hello, snap, browse, _track, closed = [json.loads(line) for line in result.stdout.splitlines()]
+    velour_dir = (roaming / 'Velour').resolve()
     assert hello['result']['mode'] == 'production'
-    assert Path(hello['result']['profile']) == data_dir.resolve()
+    assert Path(hello['result']['profile']) == velour_dir
     assert Path(hello['result']['destination']) == (app_dir / 'download').resolve()
     row, = snap['result']['rows']
     assert row['url'] == url and not row.get('readOnly')
     assert [item['url'] for item in browse['result']['draft']] == [draft_url]
     assert closed['result']['saved']
-    assert not (data_dir / 'Roaming').exists()
+    # Verify legacy subscription DB migrated to Velour's new scope hash!
+    velour_scope = hashlib.sha256(os.path.normcase(str((velour_dir / 'download_queue.csv').resolve())).encode()).hexdigest()[:24]
+    velour_db = velour_dir / 'subscriptions' / velour_scope / 'subscriber.sqlite3'
+    assert velour_db.is_file()
+    with closing(sqlite3.connect(velour_db)) as conn:
+        assert conn.execute('SELECT name FROM authors').fetchall() == [('Studio Polaris',)]
+    assert legacy_queue.is_file() and legacy_db.is_file()

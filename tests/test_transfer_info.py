@@ -3,9 +3,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.core.task_queue import DownloadManager, _DownloadTask
-from uav_downloader.core.transfer_info import TransferInfo, transfer_summary
-from uav_downloader.i18n import locales
+from velour.core.task_queue import DownloadManager, _DownloadTask
+from velour.core.transfer_info import TransferInfo, transfer_summary
+from velour.i18n import locales
 
 
 @pytest.mark.parametrize('language', ['en', 'zh', 'zh-Hans', 'ja', 'th'])
@@ -77,8 +77,8 @@ def test_saved_probe_notice_does_not_restore_a_fake_running_check(tmp_path):
 
 @pytest.mark.parametrize('failure', ['exception', 'false_result'])
 def test_watcher_keeps_direct_resume_data_after_temporary_download_failure(tmp_path, monkeypatch, failure):
-    from uav_downloader.core import watcher
-    from uav_downloader.core.watcher_store import WatcherStore
+    from velour.core import watcher
+    from velour.core.watcher_store import WatcherStore
     partial = tmp_path / 'controlled.part'
     partial.write_bytes(b'verified saved bytes')
     class Job:

@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip('PySide6')
 from PySide6.QtCore import QCoreApplication
-from uav_downloader.ui.qt.watcher_controller import WatcherController
+from velour.ui.qt.watcher_controller import WatcherController
 
 
 def test_filtered_selection_maps_to_site_and_preserves_other_site_selection():

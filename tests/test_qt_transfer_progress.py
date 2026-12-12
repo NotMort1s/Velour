@@ -39,7 +39,7 @@ item.setProperty('row', dict(row, size_kind='segments', segments_done=0, segment
 app.processEvents()
 assert not bar.property('indeterminate')
 '''
-    qml = Path(__file__).resolve().parents[1]/'src/uav_downloader/ui/qt/TaskTransfer.qml'
+    qml = Path(__file__).resolve().parents[1]/'src/velour/ui/qt/TaskTransfer.qml'
     result = subprocess.run([sys.executable, '-c', code, str(qml)], capture_output=True,
         text=True, timeout=15, env=dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software'))
     assert result.returncode == 0, result.stdout + result.stderr

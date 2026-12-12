@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from uav_downloader.sites import base
+from velour.sites import base
 
 
 def test_huangguo_template_uses_episode_identity_not_drama_title():

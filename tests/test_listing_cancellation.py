@@ -6,9 +6,9 @@ import time
 
 import pytest
 
-from uav_downloader.apps import browse
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.core.task_service import TaskService
+from velour.apps import browse
+from velour.core.task_queue import DownloadManager
+from velour.core.task_service import TaskService
 
 
 def app_fixture(monkeypatch):

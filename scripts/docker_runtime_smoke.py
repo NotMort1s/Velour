@@ -62,7 +62,7 @@ def stop_web(process, token):
 
 def start_web(environment, base):
     process = subprocess.Popen(
-        [sys.executable, '-u', '-m', 'uav_downloader.web'],
+        [sys.executable, '-u', '-m', 'velour.web'],
         env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     until = time.monotonic() + READY_TIMEOUT
     try:
@@ -83,7 +83,7 @@ def start_web(environment, base):
 def main():
     checks = []
     cli = subprocess.run(
-        [sys.executable, '-m', 'uav_downloader.cli.headless', '--help'],
+        [sys.executable, '-m', 'velour.cli.headless', '--help'],
         capture_output=True, timeout=30, check=True)
     assert b'--resolution' in cli.stdout and b'--max-workers-per-video' in cli.stdout
     checks.append('actual-cli-help')

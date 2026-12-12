@@ -9,8 +9,8 @@ import subprocess
 import threading
 from urllib.parse import urlsplit
 
-from uav_downloader.sites.base import locate_ffmpeg, _no_window_kwargs
-from uav_downloader.sites.supjav import SiteSupJav
+from velour.sites.base import locate_ffmpeg, _no_window_kwargs
+from velour.sites.supjav import SiteSupJav
 
 
 class MediaFixture:

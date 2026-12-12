@@ -2,7 +2,7 @@
 import pytest
 import threading
 
-from uav_downloader.core.task_queue import DownloadManager
+from velour.core.task_queue import DownloadManager
 
 
 def manager_with_dispatch_log():
@@ -167,7 +167,7 @@ def test_global_gate_round_trip_including_empty_queue(tmp_path, with_item):
 
 
 def test_paused_metadata_does_not_reduce_recovery_limit(tmp_path, monkeypatch):
-    from uav_downloader.core import task_queue
+    from velour.core import task_queue
     monkeypatch.setattr(task_queue, 'LEGACY_RECOVERY_ROWS', 3)
     manager, _ = manager_with_dispatch_log()
     for number in range(3):
@@ -181,7 +181,7 @@ def test_paused_metadata_does_not_reduce_recovery_limit(tmp_path, monkeypatch):
 
 
 def test_paused_snapshot_does_not_follow_later_resume(tmp_path):
-    from uav_downloader.core.queue_store import write_csv_snapshot
+    from velour.core.queue_store import write_csv_snapshot
     manager, _ = manager_with_dispatch_log()
     manager.pause_all()
     rows = manager.snapshot_csv()
@@ -281,7 +281,7 @@ def test_global_resume_does_not_start_records_that_were_only_added_to_queue():
 
 @pytest.mark.parametrize('invalid', ['legacy_mode', 'missing_local'])
 def test_one_unrecoverable_paused_record_does_not_block_other_resumes(tmp_path, invalid):
-    from uav_downloader.core.task_outcome import TaskOutcome
+    from velour.core.task_outcome import TaskOutcome
     manager, started = manager_with_dispatch_log()
     if invalid == 'legacy_mode':
         broken = manager.add_item('https://supjav.com/111.html', state='已暫停')
@@ -312,7 +312,7 @@ def test_resume_retains_recorded_progress_until_real_cache_validation(kind):
         assert manager.resume(item.url)
         assert item.progress == 60 and item.downloaded_bytes == 600 and item.size_recorded
         task = started[0]
-        from uav_downloader.core.transfer_info import TransferInfo
+        from velour.core.transfer_info import TransferInfo
         task.job = SimpleNamespace(_progress_unit=kind, _tsList=range(10), _bytes_downloaded=0, _cached_bytes=400,
             _progress_initializing=kind == 'segments', transfer_info=TransferInfo('direct', False, 'checking') if kind == 'bytes' else TransferInfo())
         manager._on_context_progress(task, 0, 0 if kind == 'bytes' else 10, 0)
@@ -363,7 +363,7 @@ def test_restart_keeps_paused_progress_request_and_gate_until_explicit_continue(
 
 
 def test_removing_local_record_during_resume_validation_cannot_revive_replacement(tmp_path, monkeypatch):
-    from uav_downloader.core import task_queue
+    from velour.core import task_queue
     video = tmp_path / 'video.mp4'
     video.write_bytes(b'controlled local file')
     manager, started = manager_with_dispatch_log()

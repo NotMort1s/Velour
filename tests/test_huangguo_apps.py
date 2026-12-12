@@ -4,8 +4,8 @@ from concurrent.futures import CancelledError
 
 import pytest
 
-from uav_downloader.apps import browse, watch_categories
-from uav_downloader.core import watcher as watch
+from velour.apps import browse, watch_categories
+from velour.core import watcher as watch
 
 
 def test_huangguo_registered_with_stable_public_category_targets():
@@ -60,7 +60,7 @@ def test_huangguo_listing_crawl_queues_each_numbered_episode(monkeypatch):
 
     monkeypatch.setattr(browser, 'fetch_page', fetch)
     monkeypatch.setattr(browse.time, 'sleep', lambda _seconds: None)
-    from uav_downloader.core.task_queue import DownloadManager
+    from velour.core.task_queue import DownloadManager
     import threading
     manager = DownloadManager(subtitle_mode_getter=lambda: 'none')
     manager._start_download_thread = enqueued.append

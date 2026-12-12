@@ -1,8 +1,8 @@
 import pytest
 
-from uav_downloader.i18n import locales
-from uav_downloader.ui import translation_settings as ui
-from uav_downloader.subtitles.settings import (
+from velour.i18n import locales
+from velour.ui import translation_settings as ui
+from velour.subtitles.settings import (
     ANTHROPIC,
     GEMINI,
     LOCAL,

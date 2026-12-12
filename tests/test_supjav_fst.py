@@ -12,7 +12,7 @@ class SimpleNamespace(_Namespace):
 
 import pytest
 
-from uav_downloader.sites import supjav
+from velour.sites import supjav
 
 
 def _player(links, order=('hls4', 'hls3', 'hls2'), media_type='hls', packed=True):

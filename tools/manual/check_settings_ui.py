@@ -27,15 +27,15 @@ def main():
     with tempfile.TemporaryDirectory(prefix='settings-', dir=ROOT / 'build') as name:
         directory = args.reload_profile or Path(name)
         os.environ['APPDATA'] = str(directory / 'profile')
-        from uav_downloader.core import config, paths
+        from velour.core import config, paths
         paths.select_portable_state_dir = lambda unused: directory / 'portable'
         from PySide6 import QtQml
         from PySide6.QtCore import QObject, QPointF, QTimer, Qt, Signal, QCoreApplication
         from PySide6.QtGui import QGuiApplication, QInputMethodEvent
         from PySide6.QtTest import QTest
-        from uav_downloader.core.update_service import UpdateService
-        from uav_downloader.ui.qt import browse_controller, update_controller
-        from uav_downloader.apps.qt_tasks import main as desktop_main
+        from velour.core.update_service import UpdateService
+        from velour.ui.qt import browse_controller, update_controller
+        from velour.apps.qt_tasks import main as desktop_main
         class Clipboard(QObject):
             dataChanged = Signal()
             def text(self): return ''

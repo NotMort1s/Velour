@@ -1,6 +1,6 @@
 name: docker-publish
 
-# Builds UAV Downloader CLI and publishes the canonical image plus transition
+# Builds Velour CLI and publishes the canonical image plus transition
 # aliases so existing NAS deployments keep receiving updates.
 on:
   push:

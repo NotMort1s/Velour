@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from uav_downloader.web.ui import JS
+from velour.web.ui import JS
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='Node.js is required for the offline JS DOM harness')

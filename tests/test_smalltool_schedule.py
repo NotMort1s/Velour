@@ -2,8 +2,8 @@ from datetime import datetime, timedelta, timezone
 import threading
 import time
 
-from uav_downloader.core import watcher as jable_smalltool
-from uav_downloader.apps import watch as watch_app
+from velour.core import watcher as jable_smalltool
+from velour.apps import watch as watch_app
 
 
 def _interval_config(hours=24, last_check_iso=None):

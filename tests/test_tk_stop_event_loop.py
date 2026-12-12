@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.apps import browse, watch
-from uav_downloader.core.queue_store import QueueSnapshotWriter
-from uav_downloader.core.task_queue import DownloadManager
+from velour.apps import browse, watch
+from velour.core.queue_store import QueueSnapshotWriter
+from velour.core.task_queue import DownloadManager
 
 
 @pytest.mark.parametrize('kind', ['browser', 'watcher'])

@@ -4,7 +4,7 @@ import threading
 from concurrent.futures import Future
 from types import SimpleNamespace
 import pytest
-from uav_downloader.apps import browse
+from velour.apps import browse
 
 
 def test_worker_dispatch_uses_queue_without_tk_calls():

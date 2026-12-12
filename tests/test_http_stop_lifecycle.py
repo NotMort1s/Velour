@@ -16,9 +16,9 @@ import time
 import pytest
 import requests
 
-from uav_downloader.core.stop import StopContext, DownloadStopped, stop_scope
-from uav_downloader.sites import base, supjav
-from uav_downloader.core.http import controlled_get, RequestDeadlineExceeded
+from velour.core.stop import StopContext, DownloadStopped, stop_scope
+from velour.sites import base, supjav
+from velour.core.http import controlled_get, RequestDeadlineExceeded
 
 
 @pytest.fixture(scope='session')
@@ -168,7 +168,7 @@ def trickle_server(monkeypatch, request):
         for handler in handlers:
             handler.join(2)
         assert not thread.is_alive() and not any(handler.is_alive() for handler in handlers)
-        from uav_downloader.core.http import _observer
+        from velour.core.http import _observer
         assert not _observer.scopes
         assert not any(t.name == 'http-stop-observer' and t.is_alive() for t in threading.enumerate())
 
@@ -365,7 +365,7 @@ def test_direct_transfer_cancels_real_streaming_readers_and_closes_responses(tri
 
 
 def test_one_failed_range_interrupts_other_connected_ranges(trickle_server, tmp_path, monkeypatch):
-    from uav_downloader.core.download_storage import ResourceChangedError
+    from velour.core.download_storage import ResourceChangedError
     monkeypatch.setattr(supjav, '_get_session', lambda: trickle_server.session)
     trickle_server.options.fail_first_range = True
     errors = []
@@ -394,10 +394,10 @@ def test_one_failed_range_interrupts_other_connected_ranges(trickle_server, tmp_
 
 
 def test_native_resolution_without_a_socket_never_fakes_worker_exit(trickle_server, tmp_path, monkeypatch):
-    from uav_downloader.core import task_queue
-    from uav_downloader.core.task_queue import DownloadManager
-    from uav_downloader.core.task_service import TaskService
-    from uav_downloader.core.stop import StopTimeoutError
+    from velour.core import task_queue
+    from velour.core.task_queue import DownloadManager
+    from velour.core.task_service import TaskService
+    from velour.core.stop import StopTimeoutError
     entered, release = threading.Event(), threading.Event()
     original_resolve = socket.getaddrinfo
     def resolve(host, *args, **kwargs):
@@ -518,7 +518,7 @@ def test_stop_during_image_write_never_publishes_a_partial_or_deletes_unknown_fi
 
 def test_listing_pool_stop_reaches_its_connected_fetch(trickle_server, tmp_path):
     from concurrent.futures import Future
-    from uav_downloader.core.listing_pool import ListingPool
+    from velour.core.listing_pool import ListingPool
     failures, publications = [], []
     def fetch(*args):
         base._http_get(trickle_server.url + '/body', timeout=5)
@@ -543,8 +543,8 @@ def test_listing_pool_stop_reaches_its_connected_fetch(trickle_server, tmp_path)
 
 
 def test_compat_listing_stop_reaches_its_connected_fetch(trickle_server, tmp_path, monkeypatch):
-    from uav_downloader.apps import browse
-    from uav_downloader.core.task_queue import DownloadManager
+    from velour.apps import browse
+    from velour.core.task_queue import DownloadManager
     manager = DownloadManager()
     app = SimpleNamespace(_is_closing=False, _build_gen=1, _dlmgr=manager,
                           _listing_lock=threading.Lock(), _listing_requests=set(),

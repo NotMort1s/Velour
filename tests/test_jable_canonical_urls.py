@@ -1,8 +1,8 @@
 """A Jable video identifier becomes a directory name, never a path (#47 review)."""
 import pytest
 
-from uav_downloader import sites
-from uav_downloader.sites.jabletv import SiteJableTV, SiteJableTV_Backup
+from velour import sites
+from velour.sites.jabletv import SiteJableTV, SiteJableTV_Backup
 
 
 @pytest.mark.parametrize(('adapter', 'host'), [

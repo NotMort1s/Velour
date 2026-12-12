@@ -3,9 +3,9 @@ requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "uav-downloader"
+name = "velour"
 version = "1.0.0"
-description = "JableTV, MissAV, SupJav, Hanime1, Huangguo and Pornhub downloader with unattended automation and local AI subtitles"
+description = "Velour — modern multi-site media downloader, creator tracker, and local AI subtitle workbench"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
@@ -60,19 +60,22 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/1of3ibuprofen/UAV-Downloader"
-Releases = "https://github.com/1of3ibuprofen/UAV-Downloader/releases"
-Issues = "https://github.com/Alos21750/UAV-Downloader/issues"
+Homepage = "https://github.com/1of3ibuprofen/Velour"
+Releases = "https://github.com/1of3ibuprofen/Velour/releases"
+Issues = "https://github.com/1of3ibuprofen/Velour/issues"
 
 
 [project.scripts]
-uav = "uav_downloader.cli.main:main"
-uav-downloader = "uav_downloader.cli.main:main"
-uav-downloader-cli = "uav_downloader.cli.headless:main"
+velour = "velour.cli.main:main"
+velour-cli = "velour.cli.headless:main"
+uav = "velour.cli.main:main"
+uav-downloader-cli = "velour.cli.headless:main"
 
 [project.gui-scripts]
-uav-browser = "uav_downloader.entrypoints.browse:main"
-uav-watcher = "uav_downloader.entrypoints.watch:main"
+velour-browser = "velour.entrypoints.browse:main"
+velour-watcher = "velour.entrypoints.watch:main"
+uav-browser = "velour.entrypoints.browse:main"
+uav-watcher = "velour.entrypoints.watch:main"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
@@ -81,7 +84,7 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-"uav_downloader.ui.qt" = ["*.qml", "icons/*.svg"]
+"velour.ui.qt" = ["*.qml", "icons/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

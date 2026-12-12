@@ -5,7 +5,7 @@ import pytest
 
 pytest.importorskip('PySide6')
 from PySide6.QtCore import QCoreApplication
-from uav_downloader.ui.qt.browse_controller import BrowseController, VideoModel
+from velour.ui.qt.browse_controller import BrowseController, VideoModel
 
 
 def test_new_listing_replaces_pending_request_and_ignores_old_result():
@@ -88,7 +88,7 @@ def test_site_switch_clears_categories_and_failure_ends_loading():
 
 def test_advanced_filter_retains_hidden_tags_and_search_does_not_drop_filters():
     from urllib.parse import parse_qs, urlsplit
-    from uav_downloader.sites.hanime1 import Hanime1Browser
+    from velour.sites.hanime1 import Hanime1Browser
     app = QCoreApplication.instance() or QCoreApplication([])
     requests = []
     def fetch(site, base, query, page, language):
@@ -127,7 +127,7 @@ def test_advanced_filter_retains_hidden_tags_and_search_does_not_drop_filters():
 
 
 def test_live_catalog_refresh_preserves_selection_and_does_not_block_gui():
-    from uav_downloader.sites.hanime1 import Hanime1Browser
+    from velour.sites.hanime1 import Hanime1Browser
     app = QCoreApplication.instance() or QCoreApplication([])
     entered, release = threading.Event(), threading.Event()
     def catalog():
@@ -161,7 +161,7 @@ def test_live_catalog_refresh_preserves_selection_and_does_not_block_gui():
 @pytest.mark.parametrize('action', ['replace', 'close', 'scan'])
 def test_huangguo_qt_operations_cancel_metadata_before_publication(monkeypatch, action):
     from concurrent.futures import CancelledError
-    from uav_downloader.sites.huangguo import HuangguoBrowser
+    from velour.sites.huangguo import HuangguoBrowser
     app = QCoreApplication.instance() or QCoreApplication([])
     entered, cancelled = threading.Event(), threading.Event()
     calls = []

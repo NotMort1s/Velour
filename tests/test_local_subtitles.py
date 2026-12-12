@@ -43,10 +43,10 @@ _stub_runtime_dependency('cloudscraper', _cloudscraper_stub)
 _stub_runtime_dependency('m3u8', _m3u8_stub)
 _stub_runtime_dependency('customtkinter', _customtkinter_stub)
 
-from uav_downloader.core import task_queue as gui_modern
-from uav_downloader.apps.browse import DownloadManager, ModernApp
-from uav_downloader.i18n.locales import T
-from uav_downloader.subtitles.engine import SubtitleResult
+from velour.core import task_queue as gui_modern
+from velour.apps.browse import DownloadManager, ModernApp
+from velour.i18n.locales import T
+from velour.subtitles.engine import SubtitleResult
 
 
 def _wait_until(predicate, timeout=2):

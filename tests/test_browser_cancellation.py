@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.apps import browse
+from velour.apps import browse
 
 
 def test_huangguo_page_helper_forwards_cancel_and_does_not_swallow_it(monkeypatch):

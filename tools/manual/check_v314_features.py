@@ -29,7 +29,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='v314-', dir=ROOT / 'build') as name:
         directory = Path(name)
         os.environ['APPDATA'] = str(directory / 'profile')
-        from uav_downloader.core import paths
+        from velour.core import paths
         paths.select_portable_state_dir = lambda unused: directory / 'portable'
         from PySide6 import QtQml
         from PySide6.QtCore import QObject, QTimer, QUrl, QPointF
@@ -40,12 +40,12 @@ def main():
             def text(self): return ''
         fixture_clipboard = FixtureClipboard()
         QGuiApplication.clipboard = lambda self: fixture_clipboard
-        from uav_downloader.core import config, watcher, task_service, watcher_service
-        from uav_downloader.core.task_queue import DownloadManager
-        from uav_downloader.core.watcher_store import WatcherStore
-        from uav_downloader.core.update_service import UpdateService
-        from uav_downloader.ui.qt import browse_controller, update_controller
-        from uav_downloader.apps.qt_tasks import main as desktop_main
+        from velour.core import config, watcher, task_service, watcher_service
+        from velour.core.task_queue import DownloadManager
+        from velour.core.watcher_store import WatcherStore
+        from velour.core.update_service import UpdateService
+        from velour.ui.qt import browse_controller, update_controller
+        from velour.apps.qt_tasks import main as desktop_main
 
         video = 'https://jable.tv/videos/test-001/'
         other = 'https://jable.tv/videos/test-002/'
@@ -55,8 +55,8 @@ def main():
         local_video = directory / '中文 old video.mp4'
         local_calls = []
         if args.include_v321:
-            from uav_downloader.core import task_queue
-            from uav_downloader.subtitles.engine import SubtitleResult
+            from velour.core import task_queue
+            from velour.subtitles.engine import SubtitleResult
             local_video.write_bytes(b'unchanged local video fixture')
             def local_subtitles(path, mode, **kwargs):
                 local_calls.append((path, mode))
@@ -223,7 +223,7 @@ def main():
                             assert self.object('downloadMessages').property('text') == ''
                             self.ok('FP-011 visible message panel and clear')
                             # Use a harmless recorder instead of launching Explorer during the check.
-                            from uav_downloader.ui.qt import task_controller
+                            from velour.ui.qt import task_controller
                             opened = []
                             task_controller.QDesktopServices.openUrl = lambda url: opened.append(url.toLocalFile()) or True
                             self.opened = opened

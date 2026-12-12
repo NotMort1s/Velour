@@ -6,11 +6,11 @@ import types
 
 import pytest
 
-from uav_downloader.core import task_queue as browse
-from uav_downloader.core.task_queue import DownloadManager, _DownloadTask
-from uav_downloader.core import config
-from uav_downloader.i18n.locales import T
-from uav_downloader.sites import base
+from velour.core import task_queue as browse
+from velour.core.task_queue import DownloadManager, _DownloadTask
+from velour.core import config
+from velour.i18n.locales import T
+from velour.sites import base
 
 URL = 'https://supjav.com/slow-requeue.html'
 DEST = 'download'

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.apps.downloads import (
+from velour.apps.downloads import (
     QueueAddSummary,
     classify_download_problem,
     export_items,
@@ -16,9 +16,9 @@ from uav_downloader.apps.downloads import (
     storage_preflight,
     video_code,
 )
-from uav_downloader.apps import browse
-from uav_downloader.apps.browse import DownloadManager, _DownloadTask
-from uav_downloader.core import config
+from velour.apps import browse
+from velour.apps.browse import DownloadManager, _DownloadTask
+from velour.core import config
 
 
 def test_extract_urls_deduplicates_and_strips_message_punctuation():

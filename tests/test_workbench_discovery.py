@@ -4,13 +4,13 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from uav_downloader.entrypoints.workbench import Workbench
-from uav_downloader.entrypoints.workbench_discovery import Discovery
-from uav_downloader.sites.hanime1 import Hanime1BrowseError
+from velour.entrypoints.workbench import Workbench
+from velour.entrypoints.workbench_discovery import Discovery
+from velour.sites.hanime1 import Hanime1BrowseError
 
 
 def test_site_filters_route_only_known_tags_and_keep_the_selected_category(tmp_path, monkeypatch):
-    from uav_downloader.core.browse_service import listing_url
+    from velour.core.browse_service import listing_url
 
     monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
@@ -166,8 +166,8 @@ def test_discovery_diagnostic_excludes_request_details(tmp_path, monkeypatch):
 
 
 def test_mirror_diagnostic_preserves_response_statuses_without_exception_text(tmp_path, monkeypatch):
-    from uav_downloader.core import config
-    from uav_downloader.sites.base import MirrorRequestError
+    from velour.core import config
+    from velour.sites.base import MirrorRequestError
 
     monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))

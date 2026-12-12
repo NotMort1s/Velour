@@ -3,10 +3,10 @@ import pytest
 
 pytest.importorskip('PySide6')
 from PySide6.QtCore import QCoreApplication
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.core.task_service import TaskService
-from uav_downloader.ui.qt.task_controller import TaskController
-from uav_downloader.i18n.locales import T, get_lang, set_lang
+from velour.core.task_queue import DownloadManager
+from velour.core.task_service import TaskService
+from velour.ui.qt.task_controller import TaskController
+from velour.i18n.locales import T, get_lang, set_lang
 
 
 def test_selected_stop_uses_frozen_targets_and_updates_eligibility(tmp_path):

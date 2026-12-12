@@ -14,8 +14,8 @@ def _stub(name, factory=None):
 _stub('cloudscraper')
 _stub('customtkinter')
 
-from uav_downloader.sites import jabletv as jable_mod
-from uav_downloader.sites.jabletv import JableTVBrowser, SiteJableTV
+from velour.sites import jabletv as jable_mod
+from velour.sites.jabletv import JableTVBrowser, SiteJableTV
 
 
 def test_parse_page_precise_on_minified_html():

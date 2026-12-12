@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from uav_downloader.apps.browse import DownloadManager, ModernApp
+from velour.apps.browse import DownloadManager, ModernApp
 
 
 class _Destination:

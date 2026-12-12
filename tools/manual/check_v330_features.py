@@ -22,20 +22,20 @@ def main():
     with tempfile.TemporaryDirectory(prefix='uav-v330-qt-') as temporary:
         directory = Path(temporary)
         os.environ['APPDATA'] = str(directory / 'profile')
-        from uav_downloader.core import config, paths
+        from velour.core import config, paths
         paths.select_portable_state_dir = lambda _app: directory / 'watch-state'
         config.set_ui_lang(args.language)
         config.set_notify_on_complete(False)
-        from uav_downloader.core import task_queue, task_service
-        from uav_downloader.core.task_queue import DownloadManager
-        from uav_downloader.subtitles.engine import SubtitleResult
-        from uav_downloader.core.update_service import UpdateService
-        from uav_downloader.ui.qt import browse_controller, update_controller
+        from velour.core import task_queue, task_service
+        from velour.core.task_queue import DownloadManager
+        from velour.subtitles.engine import SubtitleResult
+        from velour.core.update_service import UpdateService
+        from velour.ui.qt import browse_controller, update_controller
         from PySide6 import QtQml
         from PySide6.QtCore import QCoreApplication, QPointF, QObject, Qt, QTimer, QUrl, Signal
         from PySide6.QtGui import QDesktopServices, QGuiApplication, QInputMethodEvent
         from PySide6.QtTest import QTest
-        from uav_downloader.apps.qt_tasks import main as desktop_main
+        from velour.apps.qt_tasks import main as desktop_main
         update_controller.UpdateService = lambda channel=None: UpdateService(
             channel, checker=lambda: dict(version='0.0.0', html_url='', notes='', assets=[]))
 
@@ -55,8 +55,8 @@ def main():
             videos = [dict(url='https://huangguoai.com/video/123/' + (f'ep-{episode}/' if episode > 1 else ''),
                            title=f'Public drama - EP {episode}') for episode in (1, 3)]
         if args.site == 'Hanime1':
-            from uav_downloader.core.browse_service import BROWSERS
-            from uav_downloader.core.subscriptions import Subscriber
+            from velour.core.browse_service import BROWSERS
+            from velour.core.subscriptions import Subscriber
 
             config._save_prefs(dict(config._load_prefs(), browse_default_site='Hanime1',
                                     browse_site_order=list(BROWSERS)))
@@ -422,7 +422,7 @@ def main():
                         assert override == dict(output_folder=str(directory/'drama'), baseline_date='2026-10-01')
                         assert len(watcher.config['selected_targets']) == 2
                         assert {target['site'] for target in watcher.config['selected_targets']} == {'Huangguo'}
-                        from uav_downloader.core.watcher import _plan_next_scan, _resolve_site_settings
+                        from velour.core.watcher import _plan_next_scan, _resolve_site_settings
                         persisted = watcher.service.store.load_config()
                         assert persisted['scan_schedule']['mode'] == 'daily'
                         assert persisted['scan_schedule']['daily_time'] == '18:00'
@@ -641,7 +641,7 @@ def main():
                         self.click('saveDiscoverySettings')
                         phase[0] = 45
                     elif phase[0] == 45:
-                        from uav_downloader.core.preferences import read_browse_preferences
+                        from velour.core.preferences import read_browse_preferences
                         assert read_browse_preferences() == dict(browse_default_site='JableTV', browse_site_order=self.new_order)
                         tabs.setProperty('currentIndex', window.property('browseTabIndex'))
                         assert browser.site == 'Hanime1'
@@ -664,7 +664,7 @@ def main():
                         self.mouse_click('browseCard-' + videos[0]['url'], Qt.RightButton)
                         phase[0] += 1
                     elif phase[0] in (52, 54, 56):
-                        from uav_downloader.i18n.qt_strings import localized_text
+                        from velour.i18n.qt_strings import localized_text
                         menu = self.item('browseCreatorMenu')
                         assert menu.property('opened')
                         action, label = {

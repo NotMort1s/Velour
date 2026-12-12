@@ -1,17 +1,17 @@
 import builtins
 from pathlib import Path
 
-from uav_downloader.core import config
+from velour.core import config
 
 
 def test_browser_nogui_never_imports_a_gui_framework(monkeypatch):
-    from uav_downloader.entrypoints import browse
-    from uav_downloader import sites
+    from velour.entrypoints import browse
+    from velour import sites
     calls = []
     monkeypatch.setattr(sites, 'consoles_main', lambda *args: calls.append(args))
     original = builtins.__import__
     def guarded(name, *args, **kwargs):
-        assert not name.startswith(('PySide6', 'tkinter', 'customtkinter', 'uav_downloader.apps'))
+        assert not name.startswith(('PySide6', 'tkinter', 'customtkinter', 'velour.apps'))
         return original(name, *args, **kwargs)
     monkeypatch.setattr(builtins, '__import__', guarded)
     assert browse.main(['--nogui', '--url', 'https://example.test/video', '-o', 'output', '--max-workers-per-video', '3']) == 0
@@ -19,8 +19,8 @@ def test_browser_nogui_never_imports_a_gui_framework(monkeypatch):
 
 
 def test_formal_entrypoints_keep_browser_and_watcher_queues_separate(monkeypatch, tmp_path):
-    from uav_downloader.entrypoints import browse, watch
-    from uav_downloader.apps import qt_tasks
+    from velour.entrypoints import browse, watch
+    from velour.apps import qt_tasks
     calls = []
     monkeypatch.setattr(qt_tasks, 'main', lambda options: calls.append(options) or 0)
     monkeypatch.setattr(config, 'queue_csv_path', lambda: str(tmp_path / 'browser.csv'))

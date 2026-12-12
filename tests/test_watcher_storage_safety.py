@@ -1,9 +1,9 @@
 import errno
 from datetime import datetime, timezone
 
-from uav_downloader.core import watcher as watch
-from uav_downloader.apps.watch_categories import find_target
-from uav_downloader.core.storage import StorageWriteError
+from velour.core import watcher as watch
+from velour.apps.watch_categories import find_target
+from velour.core.storage import StorageWriteError
 
 
 def test_destination_io_failure_halts_watcher_and_preserves_chunks(monkeypatch, tmp_path):

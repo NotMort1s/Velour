@@ -37,7 +37,7 @@ jobs:
       - name: Build the SpaceUI desktop
         shell: pwsh
         env:
-          UAV_SPACEUI_UPDATE_PUBLIC_KEY: ${{ vars.UAV_SPACEUI_UPDATE_PUBLIC_KEY }}
+          VELOUR_UPDATE_PUBLIC_KEY: ${{ vars.VELOUR_UPDATE_PUBLIC_KEY }}
         run: |
           rustup target add x86_64-pc-windows-msvc
           ./desktop/build-preview.ps1 -Python (Get-Command python).Source
@@ -47,23 +47,23 @@ jobs:
           $installers = @(Get-ChildItem 'desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis' -Filter '*-setup.exe')
           if ($installers.Count -ne 1) { throw 'Expected exactly one SpaceUI NSIS installer' }
           $folder = New-Item -ItemType Directory -Path dist/spaceui -Force
-          $asset = Join-Path $folder.FullName 'UAV_Browser_SpaceUI_x64_Setup.exe'
+          $asset = Join-Path $folder.FullName 'Velour_x64_Setup.exe'
           Copy-Item -LiteralPath $installers[0].FullName -Destination $asset
           $hash = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  UAV_Browser_SpaceUI_x64_Setup.exe" | Set-Content (Join-Path $folder.FullName 'SHA256SUMS.txt')
+          "$hash  Velour_x64_Setup.exe" | Set-Content (Join-Path $folder.FullName 'SHA256SUMS.txt')
       - name: Sign tagged SpaceUI installer
         if: github.ref_type == 'tag'
         shell: pwsh
         env:
-          UAV_SPACEUI_UPDATE_PUBLIC_KEY: ${{ vars.UAV_SPACEUI_UPDATE_PUBLIC_KEY }}
+          VELOUR_UPDATE_PUBLIC_KEY: ${{ vars.VELOUR_UPDATE_PUBLIC_KEY }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          if (!$env:UAV_SPACEUI_UPDATE_PUBLIC_KEY -or !$env:TAURI_SIGNING_PRIVATE_KEY) {
+          if (!$env:VELOUR_UPDATE_PUBLIC_KEY -or !$env:TAURI_SIGNING_PRIVATE_KEY) {
             throw 'Tagged SpaceUI builds require a release public key and signing secret'
           }
           $version = (Get-Content desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-          $asset = (Resolve-Path dist/spaceui/UAV_Browser_SpaceUI_x64_Setup.exe).Path
+          $asset = (Resolve-Path dist/spaceui/Velour_x64_Setup.exe).Path
           Push-Location desktop
           try {
             npm.cmd run tauri -- signer sign --app-version $version $asset

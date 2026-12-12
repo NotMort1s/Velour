@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.sites import base, supjav
+from velour.sites import base, supjav
 
 
 MIB = 1024 ** 2

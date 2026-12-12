@@ -1,8 +1,8 @@
 import json
 import shutil
 
-from uav_downloader.core import config
-from uav_downloader.subtitles import engine as subtitles
+from velour.core import config
+from velour.subtitles import engine as subtitles
 
 
 def _srt(text):

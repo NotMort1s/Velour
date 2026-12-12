@@ -6,16 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from uav_downloader.core.task_outcome import (
+from velour.core.task_outcome import (
     TaskOutcome, SUBTITLE_STATES, is_completed_successfully, restore_outcome,
     persistent_problem,
 )
-from uav_downloader.core.task_queue import DownloadManager, _select_persist
-from uav_downloader.core import task_queue
-from uav_downloader.core.download_storage import (
+from velour.core.task_queue import DownloadManager, _select_persist
+from velour.core import task_queue
+from velour.core.download_storage import (
     DownloadStorage, PublishedOutput, ResourceBusyError, task_identity,
 )
-from uav_downloader.subtitles.engine import SubtitleResult
+from velour.subtitles.engine import SubtitleResult
 
 
 URL = 'https://jable.tv/videos/stage-001/'
@@ -407,7 +407,7 @@ def test_missing_legacy_request_mode_never_silently_discards_subtitle_failure():
 def test_pending_subtitle_retry_preserves_video_result_across_restart(monkeypatch, tmp_path):
     manager = failed_published_task(monkeypatch, tmp_path)
     # Occupy the only video slot so retry remains pending during a snapshot.
-    from uav_downloader.core.task_queue import _DownloadTask
+    from velour.core.task_queue import _DownloadTask
     manager._max_concurrent = 1
     other = manager.add_item('https://jable.tv/videos/other/', state='下載中')
     task = _DownloadTask(other.url, str(tmp_path), 0, job_id=other.job_id)
@@ -428,7 +428,7 @@ def test_pending_subtitle_retry_preserves_video_result_across_restart(monkeypatc
 
 
 def test_pause_while_verifying_subtitle_source_retires_before_unlock(monkeypatch, tmp_path):
-    from uav_downloader.core import download_storage
+    from velour.core import download_storage
     manager = failed_published_task(monkeypatch, tmp_path)
     entered, release = threading.Event(), threading.Event()
     real_digest = download_storage.file_digest
@@ -458,7 +458,7 @@ def test_pause_while_verifying_subtitle_source_retires_before_unlock(monkeypatch
 
 
 def test_csv_snapshot_freezes_phase_diagnosis_and_publication_receipt(monkeypatch, tmp_path):
-    from uav_downloader.core.queue_store import write_csv_snapshot
+    from velour.core.queue_store import write_csv_snapshot
     manager = failed_published_task(monkeypatch, tmp_path)
     item, = manager.get_items()
     snapshot = manager.snapshot_csv()
@@ -478,7 +478,7 @@ def test_csv_snapshot_freezes_phase_diagnosis_and_publication_receipt(monkeypatc
 
 @pytest.mark.parametrize('suffix', ['json', 'csv'])
 def test_user_history_export_also_excludes_exception_bodies(tmp_path, suffix):
-    from uav_downloader.apps.downloads import export_items
+    from velour.apps.downloads import export_items
     manager = DownloadManager()
     item = manager.add_item(URL, state='字幕辨識中')
     manager._set_state(URL, '已下載', error='Bearer synthetic-export-secret\nprivate cue body')

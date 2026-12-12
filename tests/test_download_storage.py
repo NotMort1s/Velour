@@ -12,13 +12,13 @@ from types import SimpleNamespace
 import m3u8
 import pytest
 
-from uav_downloader.sites.base import M3U8Crawler
-from uav_downloader.sites import base, supjav
-from uav_downloader.core.download_storage import (
+from velour.sites.base import M3U8Crawler
+from velour.sites import base, supjav
+from velour.core.download_storage import (
     DownloadStorage, FileOwnership, ResourceBusyError, ResourceChangedError, task_identity, url_fingerprint,
 )
-from uav_downloader.core import download_storage
-from uav_downloader.core.storage import StorageWriteError
+from velour.core import download_storage
+from velour.core.storage import StorageWriteError
 
 
 class OfflineCrawler(M3U8Crawler):
@@ -75,7 +75,7 @@ def test_lock_permission_error_is_storage_failure_not_another_owner(tmp_path, mo
 @pytest.mark.parametrize('crash', [False, True])
 def test_os_lock_excludes_other_process_and_recovers_after_exit(tmp_path, crash):
     path = tmp_path/'resource.lock'
-    script = """from uav_downloader.core.download_storage import FileOwnership
+    script = """from velour.core.download_storage import FileOwnership
 import sys
 with FileOwnership(sys.argv[1]):
     print('owned', flush=True)
@@ -542,7 +542,7 @@ def test_direct_validator_changes_stop_transfer_without_retry_or_fallback(tmp_pa
 
 
 def test_actual_storage_ownership_coordinates_processes_for_same_and_different_media(tmp_path):
-    script = """from uav_downloader.core.download_storage import DownloadStorage, task_identity
+    script = """from velour.core.download_storage import DownloadStorage, task_identity
 from pathlib import Path
 import sys
 p=Path(sys.argv[1])

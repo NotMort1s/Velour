@@ -7,9 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.sites import base,missav,supjav
-from uav_downloader.core.stop import StopContext,StopReason,DownloadStopped,current_stop_context,stop_scope
+from velour.core.task_queue import DownloadManager
+from velour.sites import base,missav,supjav
+from velour.core.stop import StopContext,StopReason,DownloadStopped,current_stop_context,stop_scope
 
 
 def test_cancel_latch_cannot_be_cleared_by_a_late_start_reset():
@@ -78,7 +78,7 @@ def test_cancelled_worker_exits_prepare_semaphore_without_waiting_for_owner(tmp_
     def acquire(*a,**kw):entered.set();return real_acquire(*a,**kw)
     monkeypatch.setattr(manager._prep_sem,'acquire',acquire)
     workers=[];created=[]
-    from uav_downloader.core import task_queue
+    from velour.core import task_queue
     monkeypatch.setattr(task_queue.M3U8Sites,'CreateSite',lambda *a,**kw:created.append(a))
     def start(task):
         worker=threading.Thread(target=manager._run_download,args=(task,));workers.append(worker);worker.start()
@@ -224,7 +224,7 @@ def test_merge_copy_observes_stop_between_reads_and_closes_before_cleanup(tmp_pa
     payload=b'\x47\x40\x00\x10'+bytes(184)
     segment=Path(job._seg_savename(0));segment.write_bytes(payload)
     import hashlib
-    from uav_downloader.core.download_storage import url_fingerprint
+    from velour.core.download_storage import url_fingerprint
     job._legacy_segment_records={0:dict(bytes=len(payload),
         sha256=hashlib.sha256(payload).hexdigest(), url_sha256=url_fingerprint(job._tsList[0]))}
     events=[];writes=[]

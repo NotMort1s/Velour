@@ -4,9 +4,9 @@ import time
 
 import pytest
 
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.core.task_service import TaskService
-from uav_downloader.apps.downloads import SAVED_STATE
+from velour.core.task_queue import DownloadManager
+from velour.core.task_service import TaskService
+from velour.apps.downloads import SAVED_STATE
 
 
 def test_slow_cancel_does_not_block_submission_and_close_waits_for_commands(tmp_path):
@@ -42,7 +42,7 @@ def test_slow_cancel_does_not_block_submission_and_close_waits_for_commands(tmp_
 
 
 def test_failed_final_save_can_retry_without_losing_recoverable_state(monkeypatch, tmp_path):
-    from uav_downloader.core import queue_store
+    from velour.core import queue_store
     manager = DownloadManager()
     manager.add_item('https://example.test/a', state='字幕模型準備中')
     service = TaskService(str(tmp_path / 'queue.csv'), manager)
@@ -208,7 +208,7 @@ def test_browse_download_retries_incomplete_video_on_existing_record(tmp_path):
 
 
 def test_browse_batch_can_explicitly_override_saved_parameters(tmp_path, monkeypatch):
-    from uav_downloader.core import config
+    from velour.core import config
 
     original, default, override = (str(tmp_path / folder) for folder in ('original', 'default', 'override'))
     saved, fresh, later = ({'url': f'https://jable.tv/videos/batch-{name}/'}
@@ -242,7 +242,7 @@ def test_browse_batch_can_explicitly_override_saved_parameters(tmp_path, monkeyp
 
 
 def test_link_batch_options_persist_on_saved_drafts(tmp_path):
-    from uav_downloader.core import config
+    from velour.core import config
 
     path = tmp_path / 'queue.csv'
     url = 'https://jable.tv/videos/link-batch-settings/'
@@ -315,7 +315,7 @@ def test_pasted_start_keeps_saved_schedule_and_dispatch_gate(tmp_path):
 
 
 def test_browse_start_leaves_manual_stop_and_subtitle_outcome_intact(tmp_path):
-    from uav_downloader.core.task_outcome import TaskOutcome
+    from velour.core.task_outcome import TaskOutcome
 
     manager = DownloadManager()
     dispatched = []

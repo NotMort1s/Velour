@@ -211,7 +211,7 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
   const updateOffer = update?.status === "available" || update?.status === "download_failed";
 
   return <main className="main preferences" hidden={!active}>
-    <header className="page-header"><div><h1>{t("设置")}</h1><p>UAV Browser</p></div></header>
+    <header className="page-header"><div><h1>{t("设置")}</h1><p>Velour</p></div></header>
     <nav aria-label={t("设置分组")} className="tracking-tabs">
       {groups.map(([id, title]) => <Button key={id} aria-current={group === id ? "page" : undefined}
         disabled={busy} onClick={() => change(id)}>{t(title)}</Button>)}
@@ -387,9 +387,9 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
         {group === "updates" && <section className="settings-form">
           <h2>{t("发布版本")}</h2>
           <p>{t("当前版本 {version}", { version: update?.version || "—" })}</p>
-          <p role="status">{update?.status === "available" ? (update.cancelled ? t("已取消下载。") : t("发现 SpaceUI {version}", { version: update.latest ?? "" }))
-            : update?.status === "downloading" ? t("正在下载并验证 SpaceUI {version}…", { version: update.latest ?? "" })
-            : update?.status === "ready" ? t("SpaceUI {version} 已下载。安装前会校验发布签名。", { version: update.latest ?? "" })
+          <p role="status">{update?.status === "available" ? (update.cancelled ? t("已取消下载。") : t("发现新版本 {version}", { version: update.latest ?? "" }))
+            : update?.status === "downloading" ? t("正在下载并验证 {version}…", { version: update.latest ?? "" })
+            : update?.status === "ready" ? t("{version} 已下载。安装前会校验发布签名。", { version: update.latest ?? "" })
             : update?.status === "download_failed" ? update.error : t(updateLabels[update?.status ?? "idle"] ?? updateLabels.idle)}</p>
           {update?.status === "downloading" && <progress className="update-progress" aria-label={t("更新下载进度")}
             max={update.total || 1} value={update.done || 0} />}

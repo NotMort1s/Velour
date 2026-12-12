@@ -2,9 +2,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.apps import downloads
-from uav_downloader.core import config, task_queue, task_service, watcher
-from uav_downloader.core.task_service import TaskService
+from velour.apps import downloads
+from velour.core import config, task_queue, task_service, watcher
+from velour.core.task_service import TaskService
 
 GIB = 1024**3
 URL = 'https://supjav.com/123.html'

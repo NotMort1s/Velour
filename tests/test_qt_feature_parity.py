@@ -10,20 +10,20 @@ import pytest
 
 pytest.importorskip('PySide6')
 from PySide6.QtCore import QCoreApplication, QUrl
-from uav_downloader.core import config, watcher
-from uav_downloader.core.console import ConsoleRelay
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.core.task_service import TaskService
-from uav_downloader.core.watcher_service import WatcherService
-from uav_downloader.core.watcher_store import WatcherStore
-from uav_downloader.core.watcher_dates import preset_date, month_days
-from uav_downloader.core.update_service import UpdateService
-from uav_downloader.ui.qt.browse_controller import BrowseController, VideoModel
-from uav_downloader.ui.qt.task_controller import TaskController
-from uav_downloader.ui.qt.task_model import DownloadListModel
-from uav_downloader.ui.qt.watcher_controller import WatcherController
-from uav_downloader.ui.qt.settings_controller import SettingsController
-from uav_downloader.ui.qt.update_controller import UpdateController
+from velour.core import config, watcher
+from velour.core.console import ConsoleRelay
+from velour.core.task_queue import DownloadManager
+from velour.core.task_service import TaskService
+from velour.core.watcher_service import WatcherService
+from velour.core.watcher_store import WatcherStore
+from velour.core.watcher_dates import preset_date, month_days
+from velour.core.update_service import UpdateService
+from velour.ui.qt.browse_controller import BrowseController, VideoModel
+from velour.ui.qt.task_controller import TaskController
+from velour.ui.qt.task_model import DownloadListModel
+from velour.ui.qt.watcher_controller import WatcherController
+from velour.ui.qt.settings_controller import SettingsController
+from velour.ui.qt.update_controller import UpdateController
 
 VIDEO = 'https://jable.tv/videos/test-001/'
 OTHER = 'https://jable.tv/videos/test-002/'
@@ -359,7 +359,7 @@ def test_removal_restores_only_terminal_record_without_restarting_or_replacing(t
 
 
 def test_completed_group_keeps_history_and_filters_without_resetting_surviving_rows(tmp_path):
-    from uav_downloader.core.task_outcome import TaskOutcome
+    from velour.core.task_outcome import TaskOutcome
 
     manager = DownloadManager()
     service = TaskService(str(tmp_path / 'queue.csv'), manager)

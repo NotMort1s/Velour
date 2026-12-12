@@ -1,4 +1,4 @@
-from uav_downloader.core import browse_service
+from velour.core import browse_service
 
 
 def test_listing_url_preserves_search_and_pagination():

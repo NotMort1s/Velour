@@ -33,10 +33,10 @@ ctk.deactivate_automatic_dpi_awareness()
 ctk.set_widget_scaling(1.0)
 ctk.set_window_scaling(1.0)
 
-from uav_downloader.core import config  # noqa: E402
-from uav_downloader.apps import browse as browse_app  # noqa: E402
-from uav_downloader.apps import watch as watch_app  # noqa: E402
-from uav_downloader.apps.watch_categories import find_target, selection_key  # noqa: E402
+from velour.core import config  # noqa: E402
+from velour.apps import browse as browse_app  # noqa: E402
+from velour.apps import watch as watch_app  # noqa: E402
+from velour.apps.watch_categories import find_target, selection_key  # noqa: E402
 
 
 SCREENSHOTS_DIR = os.path.join(ROOT, 'docs', 'assets')

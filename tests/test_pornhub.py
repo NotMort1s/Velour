@@ -2,11 +2,11 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 import pytest
 from bs4 import BeautifulSoup
-from uav_downloader.sites.pornhub import (
+from velour.sites.pornhub import (
     SitePornhub, PornhubBrowser, ROOT, canonical_video, filter_url, parse_videos, video_id,
 )
-from uav_downloader.core.video_identity import video_code, dedupe_video_candidates
-from uav_downloader.core.browse_service import listing_site, listing_url
+from velour.core.video_identity import video_code, dedupe_video_candidates
+from velour.core.browse_service import listing_site, listing_url
 
 
 @pytest.mark.parametrize('url', [
@@ -14,7 +14,7 @@ from uav_downloader.core.browse_service import listing_site, listing_url
     'https://cn.pornhub.com/embed/ph123',
 ])
 def test_url_normalization_and_registry(url):
-    from uav_downloader import sites
+    from velour import sites
     assert sites.validate_url(url) is SitePornhub
     assert canonical_video(url) == ROOT + '/view_video.php?viewkey=ph123'
 
@@ -70,8 +70,8 @@ def test_zero_duration_lower_bound_is_omitted():
 
 
 def test_watcher_categories_and_confirmed_date(monkeypatch):
-    from uav_downloader.apps.watch_categories import SITES, iter_targets
-    from uav_downloader.sites import pornhub
+    from velour.apps.watch_categories import SITES, iter_targets
+    from velour.sites import pornhub
     assert SITES['Pornhub']['browser'] is PornhubBrowser
     targets = list(iter_targets('Pornhub'))
     assert len(targets) == 97
@@ -83,7 +83,7 @@ def test_watcher_categories_and_confirmed_date(monkeypatch):
 
 
 def test_live_categories_are_scoped_and_deduplicated(monkeypatch):
-    from uav_downloader.sites import pornhub
+    from velour.sites import pornhub
     monkeypatch.setattr(PornhubBrowser, '_categories', None)
     monkeypatch.setattr(pornhub, '_fetch', lambda *a: BeautifulSoup('''
         <a href="/video?c=111">Category</a><a href="/video?c=111">Category 1,000 Videos</a>
@@ -102,8 +102,8 @@ def test_metadata_cancel_reaps_worker(monkeypatch):
     import multiprocessing
     import time
     import threading
-    from uav_downloader.core import pornhub_extract
-    from uav_downloader.core.stop import StopContext, stop_scope, DownloadStopped
+    from velour.core import pornhub_extract
+    from velour.core.stop import StopContext, stop_scope, DownloadStopped
     monkeypatch.setattr(pornhub_extract, '_worker', _slow_worker)
     stop = StopContext()
     timer = threading.Timer(.3, stop.request)
@@ -131,7 +131,7 @@ def test_rendered_pornhub_filters_and_queue(tmp_path):
 
 
 def test_direct_headers_preserve_media_but_own_range(monkeypatch):
-    from uav_downloader.core import direct_download as module
+    from velour.core import direct_download as module
     capture = {}
     monkeypatch.setattr(module, 'controlled_get', lambda *args, **kwargs: capture.update(kwargs))
     transfer = SimpleNamespace(context=SimpleNamespace())
@@ -146,7 +146,7 @@ def test_direct_headers_preserve_media_but_own_range(monkeypatch):
 
 
 def test_quality_before_transport_fallback(monkeypatch, tmp_path):
-    from uav_downloader.core import pornhub_extract
+    from velour.core import pornhub_extract
     monkeypatch.setattr(pornhub_extract, 'extract', lambda url: dict(title='Test', formats=[
         dict(url='https://cdn.example.test/720.mp4', height=720, protocol='https'),
         dict(url='https://cdn.example.test/1080.mp4', height=1080, protocol='https', http_headers={'Origin':ROOT}),
@@ -161,7 +161,7 @@ def test_quality_before_transport_fallback(monkeypatch, tmp_path):
 
 def test_extractor_uses_same_browser_for_page_and_manifests(monkeypatch):
     import yt_dlp
-    from uav_downloader.core import pornhub_extract
+    from velour.core import pornhub_extract
     captured = {}
     class Downloader:
         def __init__(self, options): captured.update(options)
@@ -178,8 +178,8 @@ def test_extractor_uses_same_browser_for_page_and_manifests(monkeypatch):
 
 
 def test_hls_preserves_signed_source_headers(monkeypatch, tmp_path):
-    from uav_downloader.sites import pornhub
-    from uav_downloader.core import pornhub_extract
+    from velour.sites import pornhub
+    from velour.core import pornhub_extract
     monkeypatch.setattr(pornhub_extract, 'extract', lambda url: dict(title='Test', formats=[
         dict(url='https://cdn.example.test/1080.m3u8', height=1080,
              protocol='m3u8_native', http_headers={'User-Agent':'signed-UA', 'Origin':ROOT})]))
@@ -217,9 +217,9 @@ def test_comprehensive_qt_smoke_uses_manual_retry(tmp_path):
 def test_fragmented_mp4_full_download_and_decode(monkeypatch, tmp_path, init_response):
     import subprocess, hashlib, requests
     from pathlib import Path
-    from uav_downloader.sites.base import locate_ffmpeg
-    from uav_downloader.sites import pornhub
-    from uav_downloader.core import pornhub_extract
+    from velour.sites.base import locate_ffmpeg
+    from velour.sites import pornhub
+    from velour.core import pornhub_extract
     media = tmp_path/'media'; media.mkdir()
     command = [locate_ffmpeg(), '-y', '-v', 'error', '-f', 'lavfi', '-i',
         'testsrc2=size=160x90:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440',
@@ -274,8 +274,8 @@ def test_fragmented_mp4_full_download_and_decode(monkeypatch, tmp_path, init_res
 
 @pytest.mark.parametrize('persistent', [False, True])
 def test_expired_hls_is_resolved_only_once_after_workers_exit(monkeypatch, tmp_path, persistent):
-    from uav_downloader.core import pornhub_extract
-    from uav_downloader.sites import pornhub
+    from velour.core import pornhub_extract
+    from velour.sites import pornhub
     import requests
     calls=[]
     def extract(url):
@@ -303,8 +303,8 @@ def test_expired_hls_is_resolved_only_once_after_workers_exit(monkeypatch, tmp_p
 
 
 def test_segment_410_retires_batch_before_metadata_refresh(monkeypatch,tmp_path):
-    from uav_downloader.core import pornhub_extract
-    from uav_downloader.sites import pornhub
+    from velour.core import pornhub_extract
+    from velour.sites import pornhub
     import requests
     resolutions=[]
     holder=[]
@@ -332,10 +332,10 @@ def test_segment_410_retires_batch_before_metadata_refresh(monkeypatch,tmp_path)
 
 @pytest.mark.parametrize('failure', ['stop','disk'])
 def test_refresh_does_not_swallow_stop_or_disk_error(monkeypatch,tmp_path,failure):
-    from uav_downloader.core import pornhub_extract
-    from uav_downloader.sites import pornhub
-    from uav_downloader.core.stop import DownloadStopped
-    from uav_downloader.core.storage import StorageWriteError
+    from velour.core import pornhub_extract
+    from velour.sites import pornhub
+    from velour.core.stop import DownloadStopped
+    from velour.core.storage import StorageWriteError
     calls=[]
     def extract(url):
         calls.append(url)
@@ -352,9 +352,9 @@ def test_refresh_does_not_swallow_stop_or_disk_error(monkeypatch,tmp_path,failur
 
 
 def test_last_hls_failure_retains_resumable_cache(monkeypatch,tmp_path):
-    from uav_downloader.core import pornhub_extract
-    from uav_downloader.sites import pornhub
-    from uav_downloader.sites.base import DownloadIncompleteError
+    from velour.core import pornhub_extract
+    from velour.sites import pornhub
+    from velour.sites.base import DownloadIncompleteError
     monkeypatch.setattr(pornhub_extract,'extract',lambda url:dict(title='Test',formats=[
         dict(url='https://cdn.example.test/index.m3u8',height=1080,protocol='m3u8_native')]))
     job=SitePornhub(ROOT+'/embed/123',str(tmp_path),silence=True)
@@ -368,8 +368,8 @@ def test_last_hls_failure_retains_resumable_cache(monkeypatch,tmp_path):
 
 @pytest.mark.parametrize('direct', [False, True])
 def test_refresh_failure_restores_sources_and_preserves_cache(monkeypatch, tmp_path, direct):
-    from uav_downloader.core import pornhub_extract
-    from uav_downloader.sites import pornhub
+    from velour.core import pornhub_extract
+    from velour.sites import pornhub
     calls = []
     def extract(url):
         calls.append(url)
@@ -416,10 +416,10 @@ def test_refresh_failure_restores_sources_and_preserves_cache(monkeypatch, tmp_p
 
 @pytest.mark.parametrize('failure', ['stop', 'disk'])
 def test_refresh_itself_never_falls_back_after_stop_or_disk_failure(monkeypatch, tmp_path, failure):
-    from uav_downloader.core import pornhub_extract
-    from uav_downloader.sites import pornhub
-    from uav_downloader.core.stop import DownloadStopped
-    from uav_downloader.core.storage import StorageWriteError
+    from velour.core import pornhub_extract
+    from velour.sites import pornhub
+    from velour.core.stop import DownloadStopped
+    from velour.core.storage import StorageWriteError
     monkeypatch.setattr(pornhub_extract, 'extract', lambda url: dict(title='Test', formats=[
         dict(url='https://cdn.example.test/index.m3u8', height=1080, protocol='m3u8_native'),
         dict(url='https://cdn.example.test/video.mp4', height=1080, protocol='https')]))
@@ -440,8 +440,8 @@ def test_refresh_itself_never_falls_back_after_stop_or_disk_failure(monkeypatch,
 def test_refresh_timeout_keeps_already_verified_hls_blocks(monkeypatch, tmp_path, direct):
     import requests
     from pathlib import Path
-    from uav_downloader.core import pornhub_extract
-    from uav_downloader.sites import pornhub
+    from velour.core import pornhub_extract
+    from velour.sites import pornhub
     monkeypatch.setattr(pornhub_extract, 'extract', lambda url: dict(title='Partial', formats=[
         dict(url='https://cdn.example.test/index.m3u8', height=1080, protocol='m3u8_native'),
         *([dict(url='https://cdn.example.test/video.mp4', height=1080, protocol='https')] if direct else [])]))
@@ -476,7 +476,7 @@ def test_refresh_timeout_keeps_already_verified_hls_blocks(monkeypatch, tmp_path
 @pytest.fixture
 def rotating_fmp4_media(tmp_path):
     import subprocess
-    from uav_downloader.sites.base import locate_ffmpeg
+    from velour.sites.base import locate_ffmpeg
     media = tmp_path / 'media'
     for index, color in enumerate(('red', 'blue')):
         folder = media / str(index)
@@ -498,9 +498,9 @@ def rotating_fmp4_media(tmp_path):
                                  'codec-change', 'remux-failure', 'stop-period', 'disk-period', 'tampered'])
 def test_rotating_fmp4_download_is_complete_or_not_published(monkeypatch, tmp_path, rotating_fmp4_media, case):
     import subprocess, hashlib, requests
-    from uav_downloader.core import pornhub_extract
-    from uav_downloader.sites import pornhub
-    from uav_downloader.sites.base import locate_ffmpeg
+    from velour.core import pornhub_extract
+    from velour.sites import pornhub
+    from velour.sites.base import locate_ffmpeg
     media = rotating_fmp4_media
     if case == 'bad-init':
         second = media / '1/init.mp4'
@@ -559,7 +559,7 @@ def test_rotating_fmp4_download_is_complete_or_not_published(monkeypatch, tmp_pa
         assert list((tmp_path / 'output/.uav').rglob('000000.mp4'))
         return
     if case == 'disk-period':
-        from uav_downloader.core.storage import StorageWriteError
+        from velour.core.storage import StorageWriteError
         def disk(*args): raise StorageWriteError(str(tmp_path), OSError('disk full'))
         monkeypatch.setattr(job, '_remux_to_mp4', disk)
         with pytest.raises(StorageWriteError): job.start_download()
@@ -568,7 +568,7 @@ def test_rotating_fmp4_download_is_complete_or_not_published(monkeypatch, tmp_pa
         return
     if case == 'tampered':
         from pathlib import Path
-        from uav_downloader.sites.base import DownloadIncompleteError
+        from velour.sites.base import DownloadIncompleteError
         merge = job._mergeMp4Chunks
         def tamper():
             path = Path(job._seg_savename(0))

@@ -10,14 +10,14 @@ from types import SimpleNamespace
 import pytest
 from PySide6.QtCore import QCoreApplication
 
-from uav_downloader.core import config, preferences
-from uav_downloader.core.browse_service import BROWSERS
-from uav_downloader.core.download_storage import PublishedOutput
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.core.task_outcome import TaskOutcome, persistent_problem
-from uav_downloader.core.task_service import TaskService
-from uav_downloader.ui.qt.browse_controller import BrowseController
-from uav_downloader.ui.qt.task_controller import TaskController
+from velour.core import config, preferences
+from velour.core.browse_service import BROWSERS
+from velour.core.download_storage import PublishedOutput
+from velour.core.task_queue import DownloadManager
+from velour.core.task_outcome import TaskOutcome, persistent_problem
+from velour.core.task_service import TaskService
+from velour.ui.qt.browse_controller import BrowseController
+from velour.ui.qt.task_controller import TaskController
 
 
 @pytest.fixture
@@ -62,7 +62,7 @@ def test_shared_snapshots_keep_transfer_sizes_and_new_job_fields(profile):
 def test_completion_notification_uses_requested_stage_results(profile, monkeypatch, subtitle, error, expected):
     import queue
     from concurrent.futures import Future
-    from uav_downloader.core.task_outcome import TaskOutcome
+    from velour.core.task_outcome import TaskOutcome
     application = QCoreApplication.instance() or QCoreApplication([])
     monkeypatch.setattr(config, 'get_notify_on_complete', lambda: True)
     manager = DownloadManager()
@@ -137,7 +137,7 @@ def manager_empty(service):
 
 
 def test_browse_draft_does_not_join_new_links_until_explicit_restore(profile):
-    from uav_downloader.core.browse_draft import read_draft, save_draft
+    from velour.core.browse_draft import read_draft, save_draft
 
     application = QCoreApplication.instance() or QCoreApplication([])
     queue = profile / 'queue.csv'
@@ -280,7 +280,7 @@ def test_discovery_preferences_normalize_old_and_saved_site_order(profile):
 
 def test_subscription_product_reopens_after_move_and_reload(profile, monkeypatch):
     app = QCoreApplication.instance() or QCoreApplication([])
-    from uav_downloader.ui.qt import task_controller
+    from velour.ui.qt import task_controller
 
     manager = DownloadManager()
     queue = profile / 'queue.csv'

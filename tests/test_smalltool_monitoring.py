@@ -1,10 +1,10 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from uav_downloader.core import watcher as jable_smalltool
-from uav_downloader.apps import watch as watch_app
-from uav_downloader.apps.watch_categories import find_target
-from uav_downloader.core.video_identity import trusted_chinese_subtitle_evidence
+from velour.core import watcher as jable_smalltool
+from velour.apps import watch as watch_app
+from velour.apps.watch_categories import find_target
+from velour.core.video_identity import trusted_chinese_subtitle_evidence
 
 
 def _exact_missav_targets():

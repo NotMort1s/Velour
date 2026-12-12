@@ -45,11 +45,11 @@ _stub_runtime_dependency('cloudscraper', _cloudscraper_stub)
 _stub_runtime_dependency('m3u8', _m3u8_stub)
 _stub_runtime_dependency('customtkinter', _customtkinter_stub)
 
-from uav_downloader.sites import base as crawler_mod
-from uav_downloader.sites import supjav as supjav_mod
+from velour.sites import base as crawler_mod
+from velour.sites import supjav as supjav_mod
 from bs4 import BeautifulSoup
-from uav_downloader.sites.base import M3U8Crawler
-from uav_downloader.sites.supjav import (
+from velour.sites.base import M3U8Crawler
+from velour.sites.supjav import (
     SiteSupJav,
     SupJavBrowser,
     _extract_m3u8,
@@ -81,7 +81,7 @@ def test_supjav_validate_url_is_anchored():
 
 
 def test_supjav_video_urls_are_not_listing_urls():
-    from uav_downloader.apps.browse import ModernApp
+    from velour.apps.browse import ModernApp
 
     assert ModernApp._is_listing_url(None, 'https://supjav.com/12345.html') is False
     assert ModernApp._is_listing_url(None, 'https://supjav.com/zh/12345.html') is False
@@ -565,7 +565,7 @@ def test_supjav_luc_encrypted_segment_decrypts_before_ts_transform(monkeypatch, 
 
 
 def test_supjav_source_fallback_stops_for_storage_failure(monkeypatch):
-    from uav_downloader.core.storage import StorageWriteError
+    from velour.core.storage import StorageWriteError
     crawler = SiteSupJav.__new__(SiteSupJav)
     crawler._m3u8url = 'https://cdn.example/master.m3u8'
     crawler._extra_headers = {}

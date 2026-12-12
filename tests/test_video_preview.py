@@ -1,7 +1,7 @@
 """Preview must open only a known source page, without enqueueing a download."""
 import pytest
 
-from uav_downloader.ui.preview import open_video_preview
+from velour.ui.preview import open_video_preview
 
 
 @pytest.mark.parametrize('url', [
@@ -42,7 +42,7 @@ def test_preview_reports_browser_launch_failure():
 
 def test_card_preview_never_changes_download_queue(monkeypatch):
     from types import SimpleNamespace
-    from uav_downloader.apps import browse
+    from velour.apps import browse
     calls, messages = [], []
     monkeypatch.setattr(browse, 'open_video_preview',
                         lambda url: calls.append(url) or True, raising=False)

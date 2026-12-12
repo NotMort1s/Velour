@@ -10,8 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.core import config
-from uav_downloader.subtitles import engine as subtitles
+from velour.core import config
+from velour.subtitles import engine as subtitles
 
 
 def _sample_srt(text='こんにちは'):
@@ -266,7 +266,7 @@ def test_interprocess_cache_lock_serializes_two_app_processes(tmp_path):
     code = (
         "import os,sys,time\n"
         "os.environ['LOCALAPPDATA']=sys.argv[1]\n"
-        "from uav_downloader.subtitles.engine import _interprocess_cache_lock\n"
+        "from velour.subtitles.engine import _interprocess_cache_lock\n"
         "name=sys.argv[2]\n"
         "log=sys.argv[3]\n"
         "def write(value):\n"

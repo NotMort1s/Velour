@@ -4,8 +4,8 @@ import csv
 from concurrent.futures import Future
 
 import pytest
-from uav_downloader.core import config, preferences
-from uav_downloader.core.task_queue import DownloadManager, _DownloadTask
+from velour.core import config, preferences
+from velour.core.task_queue import DownloadManager, _DownloadTask
 
 
 def task(unit='bytes', **details):
@@ -93,7 +93,7 @@ def test_default_directory_is_saved_without_changing_existing_destinations(tmp_p
 def test_unknown_total_byte_updates_reach_qt_model_without_a_percentage_change():
     pytest.importorskip('PySide6')
     from PySide6.QtCore import QCoreApplication, Qt
-    from uav_downloader.ui.qt.task_model import DownloadListModel
+    from velour.ui.qt.task_model import DownloadListModel
     QCoreApplication.instance() or QCoreApplication([])
     manager, context = task()
     manager._on_context_progress(context, 2**32, 0, 2048)
@@ -108,7 +108,7 @@ def test_unknown_total_byte_updates_reach_qt_model_without_a_percentage_change()
 
 
 def test_queue_listing_url_reports_correct_action_without_partial_import(tmp_path):
-    from uav_downloader.core.task_service import TaskService
+    from velour.core.task_service import TaskService
     service = TaskService(str(tmp_path / 'queue.csv'))
     try:
         service.ready.result(3)
@@ -121,7 +121,7 @@ def test_queue_listing_url_reports_correct_action_without_partial_import(tmp_pat
 def test_browse_refresh_retry_and_visible_criteria():
     pytest.importorskip('PySide6')
     from PySide6.QtCore import QCoreApplication
-    from uav_downloader.ui.qt.browse_controller import BrowseController
+    from velour.ui.qt.browse_controller import BrowseController
     QCoreApplication.instance() or QCoreApplication([])
     browser = BrowseController(SimpleNamespace())
     browser.timer.stop(); browser._worker.close()

@@ -41,9 +41,9 @@ _stub_runtime_dependency('cloudscraper', _cloudscraper_stub)
 _stub_runtime_dependency('m3u8', _m3u8_stub)
 _stub_runtime_dependency('customtkinter', _customtkinter_stub)
 
-from uav_downloader.core import config, task_queue
-from uav_downloader.apps import browse as gui_modern
-from uav_downloader.apps.browse import (
+from velour.core import config, task_queue
+from velour.apps import browse as gui_modern
+from velour.apps.browse import (
     DownloadItem,
     DownloadManager,
     _download_row_action,
@@ -60,7 +60,7 @@ def test_queue_csv_path_uses_appdata_download_queue(monkeypatch, tmp_path):
     monkeypatch.setenv('APPDATA', str(tmp_path))
 
     assert config.queue_csv_path() == os.path.join(
-        str(tmp_path), 'UAV Downloader', 'download_queue.csv')
+        str(tmp_path), 'Velour', 'download_queue.csv')
 
 
 def test_download_queue_csv_round_trip_preserves_destination(tmp_path):
@@ -250,7 +250,7 @@ def test_load_csv_caps_large_file(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize('offset', [-1, 0, 1])
 def test_legacy_queue_survives_two_service_restarts(tmp_path, offset):
-    from uav_downloader.core.task_service import TaskService
+    from velour.core.task_service import TaskService
 
     path = tmp_path / 'queue.csv'
     urls = {f'https://jable.tv/videos/capacity-{i}/'
@@ -311,7 +311,7 @@ def test_history_budget_preserves_incomplete_task(tmp_path, offset):
 
 
 def test_batch_admission_keeps_unaccepted_links_out_of_queue(monkeypatch, tmp_path):
-    from uav_downloader.core.task_service import TaskService
+    from velour.core.task_service import TaskService
 
     monkeypatch.setattr(task_queue, 'HARD_LOAD_LIMIT', 2)
     urls = [f'https://jable.tv/videos/capacity-{i}/' for i in range(3)]
@@ -331,7 +331,7 @@ def test_batch_admission_keeps_unaccepted_links_out_of_queue(monkeypatch, tmp_pa
 
 @pytest.mark.parametrize('limit', ['LEGACY_RECOVERY_ROWS', 'LEGACY_RECOVERY_BYTES'])
 def test_unsafe_recovery_cannot_overwrite_original(monkeypatch, tmp_path, limit):
-    from uav_downloader.core.task_service import TaskService
+    from velour.core.task_service import TaskService
 
     monkeypatch.setattr(task_queue, limit, 1)
     path = tmp_path / 'queue.csv'

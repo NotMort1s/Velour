@@ -5,9 +5,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from uav_downloader import sites
-from uav_downloader.core.stop import StopContext, StopReason, DownloadStopped, console_stop_scope, current_stop_context
-from uav_downloader.sites.base import M3U8Crawler
+from velour import sites
+from velour.core.stop import StopContext, StopReason, DownloadStopped, console_stop_scope, current_stop_context
+from velour.sites.base import M3U8Crawler
 
 
 def test_sigint_stops_pool_workers_before_join_and_restores_handler(monkeypatch):

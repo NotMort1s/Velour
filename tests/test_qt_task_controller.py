@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip('PySide6')
 from PySide6.QtCore import QCoreApplication
-from uav_downloader.ui.qt.task_controller import TaskController
+from velour.ui.qt.task_controller import TaskController
 
 
 def test_close_timeout_requires_explicit_choice_and_retry_keeps_waiting():

@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from uav_downloader.subtitles import settings
+from velour.subtitles import settings
 
 
 @pytest.fixture

@@ -4,8 +4,8 @@ import threading
 
 import pytest
 
-from uav_downloader.core.stop import StopContext
-from uav_downloader.core.task_queue import DownloadManager
+from velour.core.stop import StopContext
+from velour.core.task_queue import DownloadManager
 
 
 @pytest.mark.parametrize('cleanup', [False, True])

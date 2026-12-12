@@ -18,7 +18,7 @@ def _stub(name, factory=None):
 _stub('cloudscraper')
 _stub('customtkinter')
 
-from uav_downloader.sites.missav import SiteMissAV, MissAVBrowser, _unpack_js_eval, enrich_missav_title
+from velour.sites.missav import SiteMissAV, MissAVBrowser, _unpack_js_eval, enrich_missav_title
 
 
 def test_validate_accepts_video_pages():
@@ -89,7 +89,7 @@ def test_listing_fetch_rejects_404_grid_page(monkeypatch):
     monkeypatch.setattr(MissAVBrowser, '_get_scraper',
                         classmethod(lambda cls: object()))
     monkeypatch.setattr(
-        'uav_downloader.sites.missav.fetch_with_mirrors', fake_fetch)
+        'velour.sites.missav.fetch_with_mirrors', fake_fetch)
 
     assert MissAVBrowser.fetch_page(response.url) == []
 

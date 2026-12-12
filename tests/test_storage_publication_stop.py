@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from uav_downloader.core import download_storage as storage
-from uav_downloader.core.stop import DownloadStopped, StopContext, stop_scope
+from velour.core import download_storage as storage
+from velour.core.stop import DownloadStopped, StopContext, stop_scope
 
 
 @pytest.mark.parametrize('boundary', ['before_hash', 'after_hash', 'metadata_flush'])

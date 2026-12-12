@@ -9,13 +9,13 @@ import pytest
 pytest.importorskip('PySide6')
 from PySide6.QtCore import QCoreApplication, QObject, Signal
 
-from uav_downloader.core.stop import StopTimeoutError
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.core.task_service import TaskService
-from uav_downloader.i18n.locales import get_lang, set_lang
-from uav_downloader.ui.qt.task_controller import TaskController
-from uav_downloader.ui.qt.watcher_controller import WatcherController
-from uav_downloader.ui.qt.i18n_controller import I18nController
+from velour.core.stop import StopTimeoutError
+from velour.core.task_queue import DownloadManager
+from velour.core.task_service import TaskService
+from velour.i18n.locales import get_lang, set_lang
+from velour.ui.qt.task_controller import TaskController
+from velour.ui.qt.watcher_controller import WatcherController
+from velour.ui.qt.i18n_controller import I18nController
 
 
 def task_controller(manager, closing=None):
@@ -73,7 +73,7 @@ def test_task_rows_continue_to_show_real_state_changes_during_window_close():
 
 
 def test_cancelled_batch_does_not_emit_a_success_notification(monkeypatch):
-    from uav_downloader.core import config
+    from velour.core import config
     monkeypatch.setattr(config, 'get_notify_on_complete', lambda: True)
     manager = DownloadManager()
     item = manager.add_item('https://example.test/cancelled', state='下載中')
@@ -93,7 +93,7 @@ def test_cancelled_batch_does_not_emit_a_success_notification(monkeypatch):
 
 
 def test_completion_counts_new_successes_while_other_downloads_continue(monkeypatch):
-    from uav_downloader.core import config
+    from velour.core import config
 
     enabled = [True]
     monkeypatch.setattr(config, 'get_notify_on_complete', lambda: enabled[0])
@@ -173,7 +173,7 @@ def test_watcher_reports_stopping_until_the_worker_thread_exits():
 
 
 def test_cancelled_listing_still_shows_as_stopping_until_fetch_finishes(tmp_path, monkeypatch):
-    from uav_downloader.core import config
+    from velour.core import config
     monkeypatch.setattr(config, 'get_minimum_free_gb', lambda: 0)
     application = QCoreApplication.instance() or QCoreApplication([])
     entered, release = threading.Event(), threading.Event()
@@ -216,7 +216,7 @@ def test_close_reason_changes_do_not_trigger_window_freeze_again():
 
 
 def test_close_barrier_reports_live_work_before_a_simultaneous_save_error():
-    from uav_downloader.core.futures import all_completed
+    from velour.core.futures import all_completed
     saving, stopping = Future(), Future()
     saving.set_exception(OSError('controlled save failure'))
     stopping.set_exception(StopTimeoutError('controlled live I/O'))

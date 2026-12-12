@@ -23,7 +23,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='global-actions-', dir=ROOT / 'build') as name:
         directory = args.reload_profile or Path(name)
         os.environ['APPDATA'] = str(directory / 'profile')
-        from uav_downloader.core import config, paths, watcher
+        from velour.core import config, paths, watcher
         paths.select_portable_state_dir = lambda unused: directory / 'portable'
         watcher.scan_watch_list = lambda *a, **kw: iter(())
         config._read_windows_proxy_settings = lambda: None
@@ -31,9 +31,9 @@ def main():
         from PySide6.QtCore import QObject, QPointF, QTimer, Qt, Signal
         from PySide6.QtGui import QGuiApplication, QPalette, QColor
         from PySide6.QtTest import QTest
-        from uav_downloader.core.update_service import UpdateService
-        from uav_downloader.ui.qt import browse_controller, update_controller
-        from uav_downloader.apps.qt_tasks import main as desktop_main
+        from velour.core.update_service import UpdateService
+        from velour.ui.qt import browse_controller, update_controller
+        from velour.apps.qt_tasks import main as desktop_main
         class Clipboard(QObject):
             dataChanged = Signal()
             def text(self): return ''

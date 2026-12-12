@@ -5,8 +5,8 @@ import pytest
 
 pytest.importorskip('PySide6')
 from PySide6.QtCore import QCoreApplication, QModelIndex, QPersistentModelIndex
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.ui.qt.task_model import DownloadListModel
+from velour.core.task_queue import DownloadManager
+from velour.ui.qt.task_model import DownloadListModel
 
 
 def test_progress_updates_keep_model_rows_and_only_notify_changed_roles():
@@ -34,7 +34,7 @@ def test_progress_updates_keep_model_rows_and_only_notify_changed_roles():
 
 
 def test_source_notice_role_changes_without_resetting_delegate():
-    from uav_downloader.core.transfer_info import TransferInfo
+    from velour.core.transfer_info import TransferInfo
     application = QCoreApplication.instance() or QCoreApplication([])
     manager = DownloadManager()
     item = manager.add_item('https://supjav.com/123.html', state='下載中')

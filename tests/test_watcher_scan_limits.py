@@ -4,9 +4,9 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from uav_downloader.core import watcher as watch
-from uav_downloader.apps.watch_categories import find_target
-from uav_downloader.core.video_identity import (
+from velour.core import watcher as watch
+from velour.apps.watch_categories import find_target
+from velour.core.video_identity import (
     dedupe_video_candidates, normalize_version_preference,
 )
 
@@ -138,7 +138,7 @@ def test_scan_stops_at_confirmed_baseline(monkeypatch, tmp_path):
 
 
 def test_changing_to_all_versions_requests_baseline_rescan(monkeypatch):
-    from uav_downloader.apps import watch as legacy_watch
+    from velour.apps import watch as legacy_watch
     saved = []
     monkeypatch.setattr(legacy_watch, 'update_config', lambda patch, **_kw: saved.append(patch))
     app = SimpleNamespace(

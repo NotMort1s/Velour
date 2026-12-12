@@ -44,29 +44,29 @@ def main():
         from PySide6.QtQuick import QQuickWindow
         from PySide6.QtQuickControls2 import QQuickStyle
         import shiboken6
-        from uav_downloader.core import task_queue
-        from uav_downloader.core.task_service import TaskService
-        from uav_downloader.ui.qt.task_controller import TaskController
-        from uav_downloader.ui.qt.browse_controller import BrowseController, ThumbnailProvider
-        from uav_downloader.ui.qt.settings_controller import SettingsController
-        from uav_downloader.ui.qt.watcher_controller import WatcherController
-        from uav_downloader.ui.qt.i18n_controller import I18nController
-        from uav_downloader import metadata
-        from uav_downloader.ui.qt.update_controller import UpdateController
-        from uav_downloader.core.update_service import UpdateService
-        from uav_downloader.core.watcher_service import WatcherService
-        from uav_downloader.core import watcher as watch_core
-        from uav_downloader.sites.hanime1 import Hanime1Browser
+        from velour.core import task_queue
+        from velour.core.task_service import TaskService
+        from velour.ui.qt.task_controller import TaskController
+        from velour.ui.qt.browse_controller import BrowseController, ThumbnailProvider
+        from velour.ui.qt.settings_controller import SettingsController
+        from velour.ui.qt.watcher_controller import WatcherController
+        from velour.ui.qt.i18n_controller import I18nController
+        from velour import metadata
+        from velour.ui.qt.update_controller import UpdateController
+        from velour.core.update_service import UpdateService
+        from velour.core.watcher_service import WatcherService
+        from velour.core import watcher as watch_core
+        from velour.sites.hanime1 import Hanime1Browser
         from datetime import datetime, timezone
-        from uav_downloader.i18n.locales import set_lang
+        from velour.i18n.locales import set_lang
 
         set_lang('en')
         asr_results, asr_errors = [], []
         asr_stop, asr_active = threading.Event(), threading.Event()
         asr_thread = None
         if args.subtitle_input:
-            from uav_downloader.core import config
-            from uav_downloader.subtitles import engine as subtitle_engine
+            from velour.core import config
+            from velour.subtitles import engine as subtitle_engine
             speech_input = str(args.subtitle_input.resolve(strict=True))
             config._save_prefs({'recognition_quality': args.subtitle_profile})
             subtitle_engine._prepare_runtime(None, None)
@@ -171,7 +171,7 @@ def main():
         context.setContextProperty('updates', updates)
         engine.addImageProvider('thumbnails', ThumbnailProvider())
         context.setContextProperty('initialDestination', temporary)
-        engine.load(QUrl.fromLocalFile(str(Path(__file__).resolve().parents[2] / 'src/uav_downloader/ui/qt/Tasks.qml')))
+        engine.load(QUrl.fromLocalFile(str(Path(__file__).resolve().parents[2] / 'src/velour/ui/qt/Tasks.qml')))
         if not engine.rootObjects():
             service.abandon()
             raise RuntimeError('\n'.join(errors))

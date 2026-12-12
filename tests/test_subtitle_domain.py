@@ -1,6 +1,6 @@
 import re
 
-from uav_downloader.subtitles import domain
+from velour.subtitles import domain
 
 
 def test_versions_and_authored_phrase_inventory_are_explicit():

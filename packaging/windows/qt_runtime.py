@@ -8,10 +8,10 @@ def qt_runtime(spec_directory):
     datas, binaries = [], []
     hidden = [
         'cloudscraper', 'Crypto.Cipher.AES', 'm3u8', 'imageio_ffmpeg', 'imageio_ffmpeg.binaries',
-        'curl_cffi', '_cffi_backend', 'uav_downloader.core.crashlog', 'certifi', 'faulthandler',
-        'uav_downloader.core.updater', 'uav_downloader.core.ssl',
-        'uav_downloader.subtitles.engine', 'uav_downloader.subtitles.domain',
-        'uav_downloader.subtitles.llm', 'uav_downloader.subtitles.settings',
+        'curl_cffi', '_cffi_backend', 'velour.core.crashlog', 'certifi', 'faulthandler',
+        'velour.core.updater', 'velour.core.ssl',
+        'velour.subtitles.engine', 'velour.subtitles.domain',
+        'velour.subtitles.llm', 'velour.subtitles.settings',
         'ctranslate2', 'ctranslate2._ext', 'numpy._core._exceptions',
         'sentencepiece', 'sentencepiece._sentencepiece', 'opencc', 'socks', 'urllib3.contrib.socks',
     ]
@@ -32,11 +32,11 @@ def qt_runtime(spec_directory):
         datas.append((str(root / name), destination))
     # Spec execution precedes Analysis.pathex. A clean CI checkout has no
     # editable install, so import-based package discovery cannot find these.
-    qml_directory = root / 'src/uav_downloader/ui/qt'
+    qml_directory = root / 'src/velour/ui/qt'
     if not (qml_directory / 'Tasks.qml').is_file():
         raise FileNotFoundError(f'Missing Qt workspace resource: {qml_directory / "Tasks.qml"}')
-    datas.extend((str(file), 'uav_downloader/ui/qt') for file in sorted(qml_directory.glob('*.qml')))
-    datas.extend((str(file), 'uav_downloader/ui/qt/icons') for file in sorted((qml_directory / 'icons').glob('*.svg')))
+    datas.extend((str(file), 'velour/ui/qt') for file in sorted(qml_directory.glob('*.qml')))
+    datas.extend((str(file), 'velour/ui/qt/icons') for file in sorted((qml_directory / 'icons').glob('*.svg')))
     return datas, binaries, hidden
 
 

@@ -3,8 +3,8 @@ import json
 import pytest
 import requests
 
-from uav_downloader.core import config
-from uav_downloader.sites import base as crawler
+from velour.core import config
+from velour.sites import base as crawler
 
 
 @pytest.mark.parametrize(

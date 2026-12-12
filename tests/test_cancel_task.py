@@ -5,8 +5,8 @@ from pathlib import Path
 
 from tests.test_segment_integrity import hls
 
-from uav_downloader.core.task_queue import DownloadManager
-from uav_downloader.core.stop import StopReason
+from velour.core.task_queue import DownloadManager
+from velour.core.stop import StopReason
 
 
 def controlled_manager():
@@ -136,7 +136,7 @@ def test_cancel_requeue_supersedes_pending_restart_without_reviving_task():
 
 @pytest.mark.parametrize('phase', ['video', 'subtitle'])
 def test_single_stop_uses_real_crawler_cleanup_without_deleting_saved_outputs(hls, tmp_path, monkeypatch, phase):
-    from uav_downloader.core import task_queue
+    from velour.core import task_queue
     create, state = hls
     state.count = 3
     entered, release = threading.Event(), threading.Event()
@@ -222,7 +222,7 @@ def test_slow_single_cancel_cannot_cancel_a_replacement_with_the_same_url():
 @pytest.mark.parametrize('phase', ['preparing', 'http', 'merge', 'runtime', 'translation_model', 'transcribe_ja', 'translate_zh'])
 def test_single_stop_at_each_stage_does_not_publish_or_restart(tmp_path, monkeypatch, phase):
     from types import SimpleNamespace
-    from uav_downloader.core import task_queue
+    from velour.core import task_queue
     entered, release = threading.Event(), threading.Event()
     calls, published = [], []
     subtitles = phase in task_queue._SUBTITLE_STATE_BY_STAGE

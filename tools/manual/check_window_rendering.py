@@ -41,9 +41,9 @@ def main():
         import customtkinter as ctk
         ctk.deactivate_automatic_dpi_awareness()
         from PIL import Image
-        from uav_downloader.core import config, crashlog
+        from velour.core import config, crashlog
         crashlog._base_dir = lambda: str(output)
-        from uav_downloader.apps import browse, watch
+        from velour.apps import browse, watch
         crashlog.install(show_dialog=False)
         sys.excepthook = sys.__excepthook__
 

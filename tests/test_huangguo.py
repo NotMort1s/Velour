@@ -6,8 +6,8 @@ import socket
 import pytest
 from bs4 import BeautifulSoup
 
-from uav_downloader.sites import huangguo as hg
-from uav_downloader.sites.huangguo import HuangguoBrowser, SiteHuangguo, canonical_url
+from velour.sites import huangguo as hg
+from velour.sites.huangguo import HuangguoBrowser, SiteHuangguo, canonical_url
 
 
 @pytest.fixture(autouse=True)

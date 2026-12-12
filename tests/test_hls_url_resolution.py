@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from uav_downloader.sites.base import M3U8Crawler
+from velour.sites.base import M3U8Crawler
 
 
 def _response(url, text='', content=None):

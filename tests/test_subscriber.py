@@ -7,13 +7,13 @@ from time import monotonic, sleep
 import pytest
 from bs4 import BeautifulSoup
 
-from uav_downloader.core import config
-from uav_downloader.apps.downloads import SAVED_STATE
-from uav_downloader.core.stop import StopContext
-from uav_downloader.core.subscriptions import Subscriber
-from uav_downloader.core.task_outcome import TaskOutcome
-from uav_downloader.core.task_service import TaskService
-from uav_downloader.sites.hanime1 import Hanime1SubscriptionError, canonical_watch, creator_search, parse_artist
+from velour.core import config
+from velour.apps.downloads import SAVED_STATE
+from velour.core.stop import StopContext
+from velour.core.subscriptions import Subscriber
+from velour.core.task_outcome import TaskOutcome
+from velour.core.task_service import TaskService
+from velour.sites.hanime1 import Hanime1SubscriptionError, canonical_watch, creator_search, parse_artist
 
 
 def url(index):
@@ -73,7 +73,7 @@ def test_watch_artist_is_not_uploader_and_search_link_is_validated():
 
 
 def test_spaceui_tracks_baseline_confirms_new_works_and_preserves_queue_provenance(workspace, monkeypatch):
-    from uav_downloader.entrypoints.workbench_tracking import Tracking
+    from velour.entrypoints.workbench_tracking import Tracking
 
     sub, service, source, settings, dest = workspace
     settings.update(subscription_check_on_startup=False, subscription_mode='confirm')
@@ -132,7 +132,7 @@ def test_spaceui_tracks_baseline_confirms_new_works_and_preserves_queue_provenan
         assert state['busy'] and state['progress']['done'] == 1
         assert state['transferOutcome'] == 'complete' and state['receipt']['added'] == 1
 
-        from uav_downloader.core.stop import current_stop_context
+        from velour.core.stop import current_stop_context
 
         transferring = Event()
 
@@ -167,7 +167,7 @@ def test_spaceui_tracks_baseline_confirms_new_works_and_preserves_queue_provenan
 
 
 def test_spaceui_scan_reuses_core_file_matching_and_can_cancel(workspace):
-    from uav_downloader.entrypoints.workbench_tracking import Tracking
+    from velour.entrypoints.workbench_tracking import Tracking
 
     sub, service, _, settings, dest = workspace
     settings['subscription_check_on_startup'] = False
@@ -242,7 +242,7 @@ def test_baseline_alias_dedup_and_manual_confirmation(workspace):
 
 
 def test_subscription_destination_failure_keeps_candidate_for_retry(workspace):
-    from uav_downloader.core.download_storage import StorageWriteError
+    from velour.core.download_storage import StorageWriteError
 
     sub, service, source, _, dest = workspace
     sub.apply([dict(label('Studio'), list='white')])
@@ -412,7 +412,7 @@ def test_configurable_blocklist_and_explicit_unknown_confirmation(workspace):
 @pytest.mark.parametrize('action', ['queue_urls', 'enqueue_urls', 'submit_links_and_download'])
 def test_unreadable_creator_list_defers_only_checked_links(workspace, monkeypatch, action):
     import sqlite3
-    from uav_downloader.i18n.qt_strings import translate
+    from velour.i18n.qt_strings import translate
 
     sub, service, source, settings, dest = workspace
     settings['block_links'] = True
@@ -464,7 +464,7 @@ def test_combined_confirmation_cannot_bypass_unavailable_draft_check(workspace, 
 
 def test_creator_list_failure_preserves_file_import_and_saved_task(workspace, monkeypatch):
     import sqlite3
-    from uav_downloader.i18n.qt_strings import translate
+    from velour.i18n.qt_strings import translate
 
     sub, service, source, settings, dest = workspace
     settings.update(block_file_import=True, block_retry=True)
@@ -533,7 +533,7 @@ def test_local_scan_can_resolve_creator_without_collapsing_same_title_works(work
 
 def test_receipt_recovers_renamed_file_and_confirmed_local_work_blocks_handoff(workspace):
     from hashlib import sha256
-    from uav_downloader.core.download_storage import PublishedOutput
+    from velour.core.download_storage import PublishedOutput
 
     sub, service, source, _, dest = workspace
     path = dest / 'Renamed.mp4'
@@ -682,7 +682,7 @@ def test_subscription_rate_limit_status_and_incomplete_retry(workspace, monkeypa
 
 def test_startup_publishes_lists_and_author_results_before_check_finishes(workspace, monkeypatch):
     QtCore = pytest.importorskip('PySide6.QtCore')
-    from uav_downloader.ui.qt.subscriber_controller import SubscriberController
+    from velour.ui.qt.subscriber_controller import SubscriberController
 
     app = QtCore.QCoreApplication.instance() or QtCore.QCoreApplication([])
     sub, service, source, settings, dest = workspace
@@ -723,8 +723,8 @@ def test_startup_publishes_lists_and_author_results_before_check_finishes(worksp
 
 def test_can_start_discovered_work_while_other_author_is_still_checking(workspace, monkeypatch):
     QtCore = pytest.importorskip('PySide6.QtCore')
-    from uav_downloader.ui.qt.subscriber_controller import SubscriberController
-    from uav_downloader.ui.qt.task_controller import TaskController
+    from velour.ui.qt.subscriber_controller import SubscriberController
+    from velour.ui.qt.task_controller import TaskController
 
     app = QtCore.QCoreApplication.instance() or QtCore.QCoreApplication([])
     sub, service, source, _, dest = workspace
@@ -786,7 +786,7 @@ def test_can_start_discovered_work_while_other_author_is_still_checking(workspac
 @pytest.mark.parametrize('automatic', [False, True])
 def test_startup_check_setting_is_independent_of_download_mode(workspace, monkeypatch, automatic):
     QtCore = pytest.importorskip('PySide6.QtCore')
-    from uav_downloader.ui.qt.subscriber_controller import SubscriberController
+    from velour.ui.qt.subscriber_controller import SubscriberController
 
     app = QtCore.QCoreApplication.instance() or QtCore.QCoreApplication([])
     sub, service, source, settings, dest = workspace
@@ -904,7 +904,7 @@ def test_network_check_does_not_block_task_commands_or_requeue_after_cancel(work
 
 
 def test_bounded_baseline_is_completed_on_later_checks(workspace, monkeypatch):
-    from uav_downloader.core import subscriptions
+    from velour.core import subscriptions
     sub, service, source, settings, dest = workspace
     monkeypatch.setattr(subscriptions, 'PAGES_PER_CHECK', 2)
     monkeypatch.setattr(source, 'page', lambda link, n=1: ([{'url': url(n), 'title': str(n)}], n < 4))
@@ -920,7 +920,7 @@ def test_bounded_baseline_is_completed_on_later_checks(workspace, monkeypatch):
 
 
 def test_queue_limit_leaves_subscription_candidate_for_retry(workspace, monkeypatch):
-    from uav_downloader.core import task_service
+    from velour.core import task_service
     sub, service, source, settings, dest = workspace
     sub.apply([dict(label('Studio'), list='white')])
     sub.check(destination=str(dest))
