@@ -202,12 +202,22 @@ class Tracking:
 
             return self._start('membership', apply)
         if method == 'author':
-            author, action = params.get('author'), params.get('action')
-            if action not in {'white', 'black', 'pause', 'remove'} or not any(
-                    row['id'] == author for row in self.view['authors']):
+            action = params.get('action')
+            authors_param = params.get('authors')
+            if authors_param is not None:
+                if not isinstance(authors_param, list) or not authors_param or any(not isinstance(a, str) for a in authors_param):
+                    raise ValueError('请选择要操作的作者。')
+                targets = list(dict.fromkeys(authors_param))
+            else:
+                targets = [params.get('author')]
+            known_ids = {row['id'] for row in self.view['authors']}
+            if action not in {'white', 'black', 'pause', 'remove'} or any(item not in known_ids for item in targets):
                 raise ValueError('作者或名单操作无效。')
-            return self._start('membership', lambda stop: self._membership(
-                lambda: self.source.change_author(author, '' if action == 'remove' else action), stop))
+            target_action = '' if action == 'remove' else action
+            def apply_authors():
+                for author_id in targets:
+                    self.source.change_author(author_id, target_action)
+            return self._start('membership', lambda stop: self._membership(apply_authors, stop))
         if method == 'clear':
             target = params.get('target')
             if target not in {'white', 'black'}:

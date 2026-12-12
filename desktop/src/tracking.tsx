@@ -59,6 +59,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
   const [selection, setSelection] = useState(new Set<string>());
+  const [selectedAuthors, setSelectedAuthors] = useState(new Set<string>());
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [candidates, setCandidates] = useState(new Set<string>());
   const [directory, setDirectory] = useState("");
@@ -180,7 +181,12 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   const authors = (tab === "white" && incompleteOnly ? incomplete : view?.authors ?? []).filter(row => row.list === tab
     && row.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const selectable = works.filter(downloadable);
+  const pageWorks = works.slice(first, first + pageSize);
+  const pageSelectable = pageWorks.filter(downloadable);
+  const allPageSelected = pageSelectable.length > 0 && pageSelectable.every(row => selection.has(keyFor(row)));
   const picked = selectable.filter(row => selection.has(keyFor(row)));
+  const pickedAuthors = authors.filter(row => selectedAuthors.has(row.id));
+  const allAuthorsSelected = authors.length > 0 && pickedAuthors.length === authors.length;
   const review = view?.review ?? [];
   const confirmed = review.filter(canReview);
   const unresolved = review.filter(row => !canReview(row));
@@ -235,7 +241,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
     </header>
     <nav className="tracking-tabs" aria-label={t("追踪视图")}>
       {([["works", "新作品"], ["white", "白名单"], ["black", "黑名单"], ["review", "本地识别"]] as const).map(([id, name]) =>
-        <Button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { setTab(id); if (query) setSelection(new Set()); setQuery(""); setPage(0); }}>{t(name)}
+        <Button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { setTab(id); if (query) setSelection(new Set()); setSelectedAuthors(new Set()); setQuery(""); setPage(0); }}>{t(name)}
           {(id === "white" || id === "black") && view && ` (${view.authors.filter(row => row.list === id).length})`}</Button>)}
       <Button onClick={onSettings}>{t("追踪设置")}</Button>
     </nav>
@@ -279,9 +285,21 @@ export function Tracking({ language, active, connected, error, reconnect, refres
           <Button disabled={locked} onClick={() => void command("check", { retry: true })}>{t("重试失败检查")}</Button>
         </div>
         <div className="tracking-tools">
+          <Button disabled={!pageSelectable.length} aria-pressed={allPageSelected} onClick={() => {
+            const next = new Set(selection);
+            if (allPageSelected) {
+              pageSelectable.forEach(row => next.delete(keyFor(row)));
+            } else {
+              for (const row of pageSelectable) {
+                if (next.size >= 1000) break;
+                next.add(keyFor(row));
+              }
+            }
+            setSelection(next);
+          }}>{t(allPageSelected ? "取消全选本页" : "全选本页")}</Button>
           <Button disabled={!selectable.length} onClick={() => setSelection(new Set(selectable.slice(0, 1000).map(keyFor)))}>
-            {t(selectable.length > 1000 ? "选择前 1000 项" : "选择筛选中的可下载作品")}</Button>
-          <span>{t("已选 {n} 项", { n: picked.length })}</span>
+            {t(selectable.length > 1000 ? "全选前 1000 项" : "全选全部可下载")}</Button>
+          <span className="tabular-count">{t("已选 {n} 项", { n: picked.length })}</span>
           {picked.length > 1000 && <span role="alert">{t("每批最多选择 1000 项")}</span>}
           {!!picked.length && <Button onClick={() => setSelection(new Set())}>{t("清除选择")}</Button>}
           <Button disabled={submitLocked} onClick={() => void workAction("submit", picked)}>{t("存入待下载")}</Button>
@@ -334,9 +352,12 @@ export function Tracking({ language, active, connected, error, reconnect, refres
       </>}
       {(tab === "white" || tab === "black") && <>
         <div className="tracking-tools">
-          <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索作者")} placeholder={t("搜索作者")} value={query} onChange={event => setQuery(event.target.value)} />
+          <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索作者")} placeholder={t("搜索作者")} value={query} onChange={event => { setSelectedAuthors(new Set()); setQuery(event.target.value); }} />
+          <Button disabled={!authors.length} aria-pressed={allAuthorsSelected} onClick={() => {
+            setSelectedAuthors(allAuthorsSelected ? new Set() : new Set(authors.map(row => row.id)));
+          }}>{t(allAuthorsSelected ? "取消全选" : "全选")}</Button>
           {tab === "white" && <>
-            <label><input type="checkbox" checked={incompleteOnly} onChange={event => setIncompleteOnly(event.target.checked)} />
+            <label><input type="checkbox" checked={incompleteOnly} onChange={event => { setSelectedAuthors(new Set()); setIncompleteOnly(event.target.checked); }} />
               {t("仅看未完成检查")} ({incomplete.length})</label>
             <Button disabled={locked || !incomplete.length} onClick={() => void command("check", { retry: true })}>{t("重试失败检查")}</Button>
           </>}
@@ -344,10 +365,32 @@ export function Tracking({ language, active, connected, error, reconnect, refres
             setClearList(tab); clear.current?.showModal();
           }}>{t(tab === "white" ? "清空白名单" : "清空黑名单")}</Button>
         </div>
+        {!!pickedAuthors.length && <div className="tracking-tools tracking-batch-bar">
+          <span className="tabular-count">{t("已选 {n} 位作者", { n: pickedAuthors.length })}</span>
+          <Button onClick={() => setSelectedAuthors(new Set())}>{t("清除选择")}</Button>
+          {tab === "white" && <Button disabled={locked} onClick={() => {
+            const ids = pickedAuthors.map(row => row.id);
+            setSelectedAuthors(new Set());
+            void command("author", { authors: ids, action: "pause" });
+          }}>{t("切换暂停/恢复")}</Button>}
+          <Button disabled={locked} onClick={() => {
+            const ids = pickedAuthors.map(row => row.id);
+            setSelectedAuthors(new Set());
+            void command("author", { authors: ids, action: tab === "white" ? "black" : "white" });
+          }}>{t(tab === "white" ? "批量移到黑名单" : "批量移到白名单")}</Button>
+          <Button disabled={locked} onClick={() => {
+            const ids = pickedAuthors.map(row => row.id);
+            setSelectedAuthors(new Set());
+            void command("author", { authors: ids, action: "remove" });
+          }}>{t("批量移除")}</Button>
+        </div>}
         <ul className="tracking-list" aria-label={t("作者名单")}>{authors.map(row => {
           const step = view?.authorProgress[row.id];
           const action = (value: string) => void command("author", { author: row.id, action: value });
           return <li key={row.id}>
+            <input type="checkbox" aria-label={t("选择 {title}", { title: row.name })}
+              checked={selectedAuthors.has(row.id)}
+              onChange={event => setSelectedAuthors(toggle(selectedAuthors, row.id, event.target.checked))} />
             <div className="tracking-description"><strong>{row.name}</strong>
               <small>{t(row.paused ? "已暂停" : (step?.phase && stages[step.phase]) || (row.list === "white" && !row.baselined ? "基线待建立" : ""))}
                 {step?.page ? <> · {t("第 {page} 页", { page: step.page })}</> : ""}

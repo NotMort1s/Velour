@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS discoveries (
 );
 CREATE INDEX IF NOT EXISTS discoveries_status ON discoveries(status,seen);
 CREATE INDEX IF NOT EXISTS sources_author ON sources(author_id);
+CREATE INDEX IF NOT EXISTS authors_list ON authors(list);
 CREATE TABLE IF NOT EXISTS local_matches (
     path TEXT PRIMARY KEY, url TEXT NOT NULL, size INTEGER NOT NULL, modified_ns INTEGER NOT NULL
 );
@@ -256,24 +257,74 @@ class Subscriber:
             self._save_work(db, url, data, time.time())
         return data
 
+    def _local_works_in_db(self, db, links):
+        if not links:
+            return set()
+        present = set()
+        ordered = list(links)
+        for offset in range(0, len(ordered), 500):
+            chunk = ordered[offset:offset + 500]
+            placeholders = ','.join('?' * len(chunk))
+            matches = db.execute(
+                f"""SELECT m.path, m.url, m.size, m.modified_ns FROM local_matches m
+                    JOIN confirmed_local_matches c ON c.path=m.path
+                    WHERE m.url IN ({placeholders})""",
+                chunk,
+            ).fetchall()
+            for row in matches:
+                url = row['url']
+                if url not in present and _file_stamp(Path(row['path'])) == (row['size'], row['modified_ns']):
+                    present.add(url)
+        return present
+
     def classifications(self, urls, *, include_local=True):
         urls = tuple(urls)
-        local = self.local_works(urls) if include_local else set()
+        keys = {}
+        for url in urls:
+            key = canonical_watch(url)
+            if key:
+                keys[url] = key
+        if not keys:
+            return {}
+        unique_keys = list(dict.fromkeys(keys.values()))
+        now = time.time()
         results = {}
         with self._db() as db:
-            for url in urls:
-                key = canonical_watch(url)
-                if not key:
-                    continue
-                data, checked, override = self._work_row(db, key)
-                owner = self._owner(db, data, override)
-                results[url] = {
-                    'artist': owner['name'] if override and owner else data.get('artist', ''),
-                    'membership': owner['list'] if owner else '',
-                    'checked': bool(override or checked + CREDIT_TTL > time.time()),
-                }
-                if key in local:
-                    results[url]['local'] = True
+            authors_by_id = {}
+            authors_by_identity = {}
+            for row in db.execute('SELECT id, name, identity, list FROM authors').fetchall():
+                authors_by_id[row['id']] = row
+                authors_by_identity[row['identity']] = row
+            author_by_source = {
+                row['url']: authors_by_id.get(row['author_id'])
+                for row in db.execute('SELECT url, author_id FROM sources').fetchall()
+            }
+            works_by_url = {}
+            for offset in range(0, len(unique_keys), 500):
+                chunk = unique_keys[offset:offset + 500]
+                placeholders = ','.join('?' * len(chunk))
+                for row in db.execute(
+                    f'SELECT url, metadata, checked, override_id FROM works WHERE url IN ({placeholders})',
+                    chunk,
+                ).fetchall():
+                    works_by_url[row['url']] = (json.loads(row['metadata']), row['checked'], row['override_id'])
+            local = self._local_works_in_db(db, set(unique_keys)) if include_local else set()
+        for url, key in keys.items():
+            data, checked, override = works_by_url.get(key, ({}, 0, ''))
+            owner = None
+            if override:
+                owner = authors_by_id.get(override)
+            else:
+                name, source = data.get('artist'), data.get('artist_source')
+                if name and source:
+                    owner = author_by_source.get(source) or authors_by_identity.get(_identity(name, source))
+            results[url] = {
+                'artist': owner['name'] if override and owner else data.get('artist', ''),
+                'membership': owner['list'] if owner else '',
+                'checked': bool(override or checked + CREDIT_TTL > now),
+            }
+            if key in local:
+                results[url]['local'] = True
         return results
 
     @staticmethod
@@ -317,7 +368,7 @@ class Subscriber:
                 verdicts[url] = unknown
         return verdicts
 
-    def prepare_credits(self, urls, cancelled, progress=None):
+    def prepare_credits(self, urls, cancelled, progress=None, *, on_item=None):
         """Read creator credits only, with bounded concurrency and the site's shared pacer."""
         urls = tuple(dict.fromkeys(link for url in urls if (link := canonical_watch(url))))
         if not urls or cancelled():
@@ -333,11 +384,14 @@ class Subscriber:
                 raise
             except Exception:
                 pass
+            return url
 
         with ThreadPoolExecutor(max_workers=CHECK_WORKERS, thread_name_prefix='creator-credits') as pool:
             checks = _parallel(pool, urls, lookup, stop, CHECK_WORKERS,
                                cancelled=lambda: cancelled() or self.stop.requested.is_set())
-            for count, _ in enumerate(checks, 1):
+            for count, (item_url, _) in enumerate(checks, 1):
+                if on_item and item_url:
+                    on_item(item_url)
                 if progress:
                     progress(count, len(urls))
 
@@ -811,14 +865,8 @@ class Subscriber:
         links = {link for url in urls if (link := canonical_watch(url))}
         if not links:
             return set()
-        present = set()
         with self._db() as db:
-            matches = db.execute("""SELECT m.* FROM local_matches m
-                                  JOIN confirmed_local_matches c ON c.path=m.path""").fetchall()
-        for row in matches:
-            if row['url'] in links and _file_stamp(Path(row['path'])) == (row['size'], row['modified_ns']):
-                present.add(row['url'])
-        return present
+            return self._local_works_in_db(db, links)
 
     def remember_local_match(self, directory, filename, url):
         if not directory:

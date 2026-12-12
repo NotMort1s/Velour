@@ -291,11 +291,13 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
                   </div>)}
               </div>
               {selectField("browse_default_site", "发现页默认站点", (value("browse_site_order") as string[]).map(site => [site, site]))}
-              <Button type="button" onClick={() => void perform(async () => {
-                const result = await request<{ status: string; endpoint: string }>("settings.system-proxy");
-                setFeedback({ text: result.endpoint ? t("系统代理 {endpoint}", { endpoint: result.endpoint })
-                  : t(proxyStatusLabels[result.status] ?? "系统代理未返回可用地址（{status}）", { status: result.status }) });
-              })}>{t("检测系统代理")}</Button>
+              <div className="settings-inline-actions">
+                <Button type="button" onClick={() => void perform(async () => {
+                  const result = await request<{ status: string; endpoint: string }>("settings.system-proxy");
+                  setFeedback({ text: result.endpoint ? t("系统代理 {endpoint}", { endpoint: result.endpoint })
+                    : t(proxyStatusLabels[result.status] ?? "系统代理未返回可用地址（{status}）", { status: result.status }) });
+                })}>{t("检测系统代理")}</Button>
+              </div>
             </>}
             {group === "subtitles" && <>
               {selectField("subtitle_mode", "默认字幕", [["none", "关闭"], ["ja", "日文"], ["en", "英文"], ["zh", "中文"], ["all", "全部"]])}
@@ -310,7 +312,7 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
               {toggle("notify_on_complete", "下载完成时通知")}
               {value("notify_on_complete") === true && <>
                 {selectField("completion_notification_style", "完成通知样式", [["strip", "简洁提示"], ["card", "通知卡片"], ["tasks", "带任务入口的卡片"]])}
-                <div className="actions"><Button type="button" disabled={disabled}
+                <div className="settings-inline-actions"><Button type="button" disabled={disabled}
                   onClick={() => onCompletionPreview(String(value("completion_notification_style") ?? "strip"))}>{t("预览完成通知")}</Button></div>
               </>}
             </>}

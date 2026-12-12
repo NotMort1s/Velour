@@ -99,6 +99,8 @@ class Discovery:
         self.revision = 0
         self.pending = None
         self.credits = None
+        self.credit_marks = {}
+        self.credit_progress = {'done': 0, 'total': 0}
         self.credits_cancelled = False
         self.page = []
         self.categories = {}
@@ -285,6 +287,8 @@ class Discovery:
         self.stop = stop = StopContext()
         self.revision += 1
         self.page, self.credits = [], None
+        self.credit_marks = {}
+        self.credit_progress = {'done': 0, 'total': 0}
         self.credits_cancelled = False
 
         def fetch():
@@ -348,11 +352,6 @@ class Discovery:
             self.result = {'status': 'ready', 'page': page, 'hasNext': bool(items),
                            'categories': [{'id': key, 'name': entry['name']} for key, entry in categories.items()],
                            'videos': [self.card(video) for video in items.values()]}
-            if site == 'Hanime1':
-                try:
-                    self.result['marks'] = self.cached_marks()
-                except (OSError, sqlite3.Error, ValueError):
-                    pass
         return self.result
 
     def cached_marks(self):
@@ -371,19 +370,50 @@ class Discovery:
             return {'status': 'ready', 'marks': {}}
         if self.credits is None:
             self.credit_stop = stop = StopContext()
+            try:
+                initial = subscriber.classifications(urls)
+            except (OSError, sqlite3.Error, ValueError):
+                return {'status': 'unavailable'}
+            marks = {work_key(url): mark for url, mark in initial.items()}
+            unchecked = [url for url in urls if not initial.get(url, {}).get('checked')]
+            self.credit_marks = marks
+            self.credit_progress = {'done': len(urls) - len(unchecked), 'total': len(urls)}
+            if not unchecked:
+                return {'status': 'ready', 'marks': marks}
+
+            done_base = len(urls) - len(unchecked)
+
+            def on_item(item_url):
+                try:
+                    updated = subscriber.classifications([item_url], include_local=False)
+                except (OSError, sqlite3.Error, ValueError):
+                    return
+                merged = dict(self.credit_marks)
+                for link, mark in updated.items():
+                    key = work_key(link)
+                    prior = merged.get(key)
+                    if prior and prior.get('local'):
+                        mark = dict(mark, local=True)
+                    merged[key] = mark
+                self.credit_marks = merged
+
+            def on_progress(done, _total):
+                self.credit_progress = {'done': done_base + done, 'total': len(urls)}
 
             def identify():
                 with stop_scope(stop):
-                    cached = subscriber.classifications(urls)
-                    unchecked = [url for url in urls if not cached.get(url, {}).get('checked')]
-                    subscriber.prepare_credits(unchecked, stop.requested.is_set)
-                    return subscriber.classifications(urls)
+                    subscriber.prepare_credits(unchecked, stop.requested.is_set, on_progress, on_item=on_item)
+                    final = {work_key(url): mark for url, mark in subscriber.classifications(urls).items()}
+                    self.credit_marks = final
+                    self.credit_progress = {'done': len(urls), 'total': len(urls)}
+                    return final
 
             self.credits = self.credit_worker.submit(identify)
+            return {'status': 'loading', 'marks': dict(self.credit_marks), **self.credit_progress}
         if not self.credits.done():
-            return {'status': 'loading'}
+            return {'status': 'loading', 'marks': dict(self.credit_marks), **self.credit_progress}
         try:
-            return {'status': 'ready', 'marks': {work_key(url): mark for url, mark in self.credits.result().items()}}
+            return {'status': 'ready', 'marks': self.credits.result()}
         except (OSError, sqlite3.Error, ValueError):
             return {'status': 'unavailable'}
 

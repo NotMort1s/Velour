@@ -213,3 +213,67 @@ def test_discovery_timeout_cancels_the_active_request(tmp_path, monkeypatch):
     finally:
         release.set()
         assert app.execute('app.shutdown', {})['saved']
+
+
+def test_discovery_returns_cards_immediately_and_streams_creator_marks(tmp_path, monkeypatch):
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    app = Workbench(tmp_path)
+    gate = threading.Event()
+    url1 = 'https://hanime1.me/watch?v=1001'
+    url2 = 'https://hanime1.me/watch?v=1002'
+
+    def fetch(site, base, query, page, language, *, cancel_check):
+        return {
+            'categories': [],
+            'videos': [
+                {'url': url1, 'title': '作品一', 'thumbnail': 'https://img.example.test/1.jpg'},
+                {'url': url2, 'title': '作品二', 'thumbnail': 'https://img.example.test/2.jpg'},
+            ],
+        }
+
+    def fake_credit(url):
+        if url == url2:
+            gate.wait(3)
+        return {'artist': 'Creator A' if url == url1 else 'Creator B',
+                'artist_source': f'https://hanime1.me/search?query={url[-4:]}',
+                'title': 'T'}
+
+    app.service.subscriber.source.credit = fake_credit
+    app.discovery = Discovery(app.service, app.queue, app.destination, fetcher=fetch)
+    try:
+        rev = app.execute('browse.load', {'site': 'Hanime1'})
+        app.discovery.pending.result(timeout=3)
+        listing = app.execute('browse.status', rev)
+        assert listing['status'] == 'ready'
+        assert len(listing['videos']) == 2
+        assert 'marks' not in listing
+
+        first_poll = app.execute('browse.credits', rev)
+        assert first_poll['status'] == 'loading'
+        assert 'marks' in first_poll and first_poll['total'] == 2
+
+        deadline = time.monotonic() + 3
+        saw_partial = False
+        while time.monotonic() < deadline:
+            poll = app.execute('browse.credits', rev)
+            if poll.get('marks', {}).get(url1, {}).get('artist') == 'Creator A':
+                saw_partial = True
+                break
+            time.sleep(0.02)
+        assert saw_partial
+        gate.set()
+        deadline = time.monotonic() + 3
+        final = None
+        while time.monotonic() < deadline:
+            poll = app.execute('browse.credits', rev)
+            if poll['status'] == 'ready':
+                final = poll
+                break
+            time.sleep(0.02)
+        assert final is not None
+        assert final['marks'][url1]['artist'] == 'Creator A'
+        assert final['marks'][url2]['artist'] == 'Creator B'
+    finally:
+        gate.set()
+        assert app.execute('app.shutdown', {})['saved']

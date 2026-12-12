@@ -1,7 +1,7 @@
 import { Button, SearchInput } from "@spacedrive/primitives";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronLeft, ChevronRight, Download, ExternalLink, Film, RefreshCw, SlidersHorizontal, Tags, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Download, ExternalLink, Film, LayoutGrid, RefreshCw, SlidersHorizontal, Tags, X } from "lucide-react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 
 import { BatchOptionsPanel, batchPayload, type BatchOptions } from "./batch-options";
 import { discoveryLabels } from "./discovery-locale";
@@ -23,10 +23,44 @@ type Failure = { status: "error"; message: string; diagnostic?: Record<string, s
 type Scope = { site: string; query: string; page: number; category: string; filters: Record<string, string | string[]> };
 type QueueRow = { id: string; incomplete: boolean; workKey: string; local: boolean; video: string; queued: boolean };
 type Receipt = { key: string; status: string };
-type Pending = { status: "loading" | "stale" | "cancelled" | "unavailable" };
+type Pending = { status: "loading" | "stale" | "cancelled" | "unavailable"; marks?: Record<string, Mark>; done?: number; total?: number };
+type CardStyle = {
+  size: number;
+  titlePosition: "below" | "overlay";
+  actionsPosition: "below" | "overlay";
+  showCreatorButton: boolean;
+};
+
+const CARD_STYLE_KEY = "uav-discovery-card-style-v1";
+const DEFAULT_CARD_STYLE: CardStyle = {
+  size: 224,
+  titlePosition: "below",
+  actionsPosition: "overlay",
+  showCreatorButton: false,
+};
+const CARD_PRESETS: Array<{ id: string; label: string; style: CardStyle }> = [
+  { id: "poster", label: "沉浸悬浮", style: { size: 248, titlePosition: "overlay", actionsPosition: "overlay", showCreatorButton: false } },
+  { id: "classic", label: "经典工作台", style: { size: 224, titlePosition: "below", actionsPosition: "below", showCreatorButton: false } },
+  { id: "compact", label: "紧凑多列", style: { size: 184, titlePosition: "overlay", actionsPosition: "overlay", showCreatorButton: false } },
+];
+
+function loadCardStyle(): CardStyle {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CARD_STYLE_KEY) || "null");
+    if (raw && typeof raw === "object") {
+      return {
+        size: Math.min(380, Math.max(160, Number(raw.size) || DEFAULT_CARD_STYLE.size)),
+        titlePosition: raw.titlePosition === "overlay" ? "overlay" : "below",
+        actionsPosition: raw.actionsPosition === "below" ? "below" : "overlay",
+        showCreatorButton: Boolean(raw.showCreatorButton),
+      };
+    }
+  } catch { /* ignore */ }
+  return DEFAULT_CARD_STYLE;
+}
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method: `browse.${method}`, params });
-const delay = () => new Promise<void>(resolve => setTimeout(resolve, 220));
+const delay = (ms = 160) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const filters = [["genre", "genres", "类型"], ["sort", "sorts", "排序"], ["date", "dates", "日期"], ["duration", "durations", "时长"]];
 const pornhubFields = [["o", "排序"], ["t", "日期"], ["duration", "时长"], ["hd", "画质"]];
 const labels: Record<string, string> = {
@@ -52,10 +86,11 @@ const recovery: Record<string, string> = {
   rate: "请稍后重试，避免连续刷新。",
 };
 
-function Cover({ video }: { video: Video }) {
+function Cover({ video, eager = false }: { video: Video; eager?: boolean }) {
   const [broken, setBroken] = useState(false);
   return video.thumbnail && !broken
-    ? <img src={video.thumbnail} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+    ? <img src={video.thumbnail} alt="" loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"}
+        decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
     : <Film size={27} aria-hidden="true" />;
 }
 
@@ -76,11 +111,21 @@ export function Discovery({ language, active, connected, connectionError, reconn
   const [failure, setFailure] = useState<Failure>();
   const [marks, setMarks] = useState<Record<string, Mark>>({});
   const [checking, setChecking] = useState(false);
+  const [creditProgress, setCreditProgress] = useState<{ done: number; total: number } | null>(null);
   const [loading, setLoading] = useState(false);
   const [listingCancelled, setListingCancelled] = useState(false);
   const [creditsIncomplete, setCreditsIncomplete] = useState(false);
   const [draftFilters, setDraftFilters] = useState<Scope["filters"]>({});
   const [filterOpen, setFilterOpen] = useState(false);
+  const [cardStudioOpen, setCardStudioOpen] = useState(false);
+  const [cardStyle, setCardStyle] = useState<CardStyle>(loadCardStyle);
+  const updateCardStyle = (patch: Partial<CardStyle>) => {
+    setCardStyle(prev => {
+      const next = { ...prev, ...patch };
+      try { localStorage.setItem(CARD_STYLE_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
   const [tagQuery, setTagQuery] = useState("");
   const [jumpPage, setJumpPage] = useState("");
   const [selected, setSelected] = useState(new Map<string, Video>());
@@ -143,6 +188,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
     setFailure(undefined);
     setMarks({});
     setChecking(false);
+    setCreditProgress(null);
     setSubmittedKeys([]);
     setMessage("");
     try {
@@ -157,7 +203,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
         if (reply.status === "ready") {
           listingReady = true;
           setListing(reply);
-          setMarks(reply.marks ?? {});
+          if (reply.marks) setMarks(reply.marks);
           grid.current?.scrollTo(0, 0);
           setLoading(false);
           if (next.site !== "Hanime1" || !reply.videos.length) return;
@@ -165,14 +211,18 @@ export function Discovery({ language, active, connected, connectionError, reconn
           while (current === serial.current) {
             const credit = await request<Pending | { status: "ready"; marks: Record<string, Mark> }>("credits", { revision });
             if (current !== serial.current) return;
-            if (credit.status === "ready") { setMarks(credit.marks); return; }
+            if ("marks" in credit && credit.marks) setMarks(credit.marks);
+            if (credit.status === "ready") { setCreditProgress(null); return; }
             if (credit.status === "stale" || credit.status === "cancelled") return;
             if (credit.status === "unavailable") throw new Error("Creator lookup unavailable");
-            await delay();
+            if (typeof credit.total === "number" && credit.total > 0) {
+              setCreditProgress({ done: credit.done ?? 0, total: credit.total });
+            }
+            await delay(150);
           }
           return;
         }
-        await delay();
+        await delay(120);
       }
     } catch (error) {
       if (current === serial.current) {
@@ -186,6 +236,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
       if (current === serial.current) {
         setLoading(false);
         setChecking(false);
+        setCreditProgress(null);
       }
     }
   }
@@ -437,7 +488,106 @@ export function Discovery({ language, active, connected, connectionError, reconn
       </Button>}
       {scope && <Button type="button" aria-label={t("刷新当前页")} title={t("刷新当前页")}
         disabled={!connected || loading} onClick={() => void load(scope)}><RefreshCw size={16} /></Button>}
+      <Button type="button" aria-expanded={cardStudioOpen} aria-pressed={cardStudioOpen}
+        onClick={() => setCardStudioOpen(open => !open)}><LayoutGrid size={16} /> {t("卡片样式")}</Button>
     </form>
+    {cardStudioOpen && <section className="card-studio" aria-label={t("作品卡片设置")}>
+      <div className="card-studio-controls">
+        <div className="card-studio-row">
+          <span className="card-studio-label">{t("预设方案")}</span>
+          <div className="card-studio-chips">
+            {CARD_PRESETS.map(preset => {
+              const activePreset = cardStyle.titlePosition === preset.style.titlePosition
+                && cardStyle.actionsPosition === preset.style.actionsPosition
+                && Math.abs(cardStyle.size - preset.style.size) <= 6
+                && cardStyle.showCreatorButton === preset.style.showCreatorButton;
+              return <Button key={preset.id} type="button" aria-pressed={activePreset}
+                onClick={() => updateCardStyle(preset.style)}>{t(preset.label)}</Button>;
+            })}
+          </div>
+        </div>
+        <div className="card-studio-row">
+          <label className="card-studio-label" htmlFor="card-size-slider">
+            {t("卡片大小")} <strong className="card-size-value">{cardStyle.size} px</strong>
+          </label>
+          <div className="card-slider-wrap">
+            <input id="card-size-slider" className="card-size-slider" type="range" min={160} max={380} step={4}
+              value={cardStyle.size} onChange={event => updateCardStyle({ size: Number(event.target.value) })} />
+            <div className="card-slider-ticks"><span>{t("紧凑")}</span><span>{t("标准")}</span><span>{t("宽大")}</span></div>
+          </div>
+        </div>
+        <div className="card-studio-row">
+          <span className="card-studio-label">{t("作品名称位置")}</span>
+          <div className="card-studio-chips">
+            <Button type="button" aria-pressed={cardStyle.titlePosition === "below"}
+              onClick={() => updateCardStyle({ titlePosition: "below" })}>{t("图片下方")}</Button>
+            <Button type="button" aria-pressed={cardStyle.titlePosition === "overlay"}
+              onClick={() => updateCardStyle({ titlePosition: "overlay" })}>{t("悬浮在图片上")}</Button>
+          </div>
+        </div>
+        <div className="card-studio-row">
+          <span className="card-studio-label">{t("操作按钮位置")}</span>
+          <div className="card-studio-chips">
+            <Button type="button" aria-pressed={cardStyle.actionsPosition === "below"}
+              onClick={() => updateCardStyle({ actionsPosition: "below" })}>{t("图片下方")}</Button>
+            <Button type="button" aria-pressed={cardStyle.actionsPosition === "overlay"}
+              onClick={() => updateCardStyle({ actionsPosition: "overlay" })}>{t("悬浮在图片上")}</Button>
+          </div>
+        </div>
+        <label className="card-studio-toggle">
+          <input type="checkbox" checked={cardStyle.showCreatorButton}
+            onChange={event => updateCardStyle({ showCreatorButton: event.target.checked })} />
+          <span>{t("显示底部创作者按钮")}</span>
+          <small>{t("默认隐藏，右键作品卡或点击作者角标即可管理名单")}</small>
+        </label>
+      </div>
+      <div className="card-studio-preview">
+        <span className="card-studio-preview-label">{t("实时预览")} · {cardStyle.size} px</span>
+        <div className="card-studio-stage">
+          <article className="video-card" data-status="queued" data-membership="white"
+            data-title-pos={cardStyle.titlePosition} data-actions-pos={cardStyle.actionsPosition}
+            style={{ width: `${Math.min(cardStyle.size, 320)}px` }}>
+            <div className="video-media-wrap">
+              <div className="video-pick">
+                <div className="video-cover card-preview-art">
+                  <div className="video-marks">
+                    <span className="mark-download">{t("下载中")}</span>
+                    <span>{t("中文字幕")}</span>
+                    <span className="mark-white">{t("白名单作者")}</span>
+                  </div>
+                  {cardStyle.titlePosition === "overlay" ? (
+                    <div className="video-cover-overlay">
+                      <span className="video-title">{t("示例作品 · 1080p 完整收藏版")}</span>
+                      <span className="mark-duration">24:18</span>
+                    </div>
+                  ) : (
+                    <span className="mark-duration">24:18</span>
+                  )}
+                </div>
+              </div>
+              <span className="mark-artist">Studio Polaris</span>
+              {cardStyle.actionsPosition === "overlay" && (
+                <div className="video-actions is-overlay">
+                  <Button type="button" tabIndex={-1} aria-label={t("单独下载")}><Download size={14} /></Button>
+                  <Button type="button" tabIndex={-1} aria-label={t("在浏览器中打开")}><ExternalLink size={14} /></Button>
+                  {cardStyle.showCreatorButton && <Button type="button" tabIndex={-1}>{t("创作者")}</Button>}
+                </div>
+              )}
+            </div>
+            {cardStyle.titlePosition === "below" && (
+              <span className="video-title">{t("示例作品 · 1080p 完整收藏版")}</span>
+            )}
+            {cardStyle.actionsPosition === "below" && (
+              <div className="video-actions">
+                <Button type="button" tabIndex={-1} aria-label={t("单独下载")}><Download size={14} /></Button>
+                <Button type="button" tabIndex={-1} aria-label={t("在浏览器中打开")}><ExternalLink size={14} /></Button>
+                {cardStyle.showCreatorButton && <Button type="button" tabIndex={-1}>{t("创作者")}</Button>}
+              </div>
+            )}
+          </article>
+        </div>
+      </div>
+    </section>}
     {filterOpen && scope && <section className="discover-filters"
       aria-label={scope.site === "Hanime1" ? t("Hanime1 筛选") : `${scope.site} · ${t("筛选")}`}>
       {scope.site === "Hanime1" ? <>
@@ -478,7 +628,9 @@ export function Discovery({ language, active, connected, connectionError, reconn
       }}>{t("取消本页选择")}</Button>
       {loading && <Button onClick={() => cancelLoad(false)}>{t("停止加载")}</Button>}
       {checking && <>
-        <span role="status">{t("正在识别本页创作者…")}</span>
+        <span role="status" className="discover-credit-status">
+          {creditProgress ? t("正在补全创作者 {done}/{total}…", creditProgress) : t("正在识别本页创作者…")}
+        </span>
         <Button onClick={() => cancelLoad(true)}>{t("停止识别")}</Button>
       </>}
     </div>
@@ -513,40 +665,66 @@ export function Discovery({ language, active, connected, connectionError, reconn
               .then(() => setMessage(t("已复制连接诊断。"))).catch(error => setMessage(String(error)));
           }}>{t("复制连接诊断")}</Button>}
         </div>
-      </section> : loading ? <div className="discover-grid" role="status" aria-label={t("正在加载作品")}>
+      </section> : loading ? <div className="discover-grid" style={{ "--card-min": `${cardStyle.size}px` } as CSSProperties} role="status" aria-label={t("正在加载作品")}>
         {Array.from({ length: 8 }, (_, index) => <div className="discover-placeholder" key={index} />)}
-      </div> : videos.length ? <div className="discover-grid">{videos.map(video => {
+      </div> : videos.length ? <div className="discover-grid" style={{ "--card-min": `${cardStyle.size}px` } as CSSProperties}>{videos.map((video, index) => {
         const mark = marks[video.key];
         const status = mark?.local ? "past" : history.get(video.key) ?? "";
+        const actionButtons = <>
+          <Button title={t("单独下载")} aria-label={t("单独下载") + " · " + video.title} disabled={!connected}
+            onClick={() => {
+              setSingle(video); setSingleOptions({}); setSingleFolder(undefined);
+              setReceipts({}); setSubmittedKeys([]); setMessage(""); setReview(true);
+            }}><Download size={15} /></Button>
+          {taskIds.has(video.key) && <Button onClick={() => onTasks([taskIds.get(video.key)!])}>{t("查看任务")}</Button>}
+          <Button title={t("在浏览器中打开")} aria-label={t("打开 {title}", { title: video.title })} disabled={!connected}
+            onClick={() => void open(video)}><ExternalLink size={15} /></Button>
+          {cardStyle.showCreatorButton && scope?.site === "Hanime1" && (
+            <Button disabled={!connected} onClick={() => { setConfirmed(undefined); setMenu(video); }}>{t("创作者")}</Button>
+          )}
+        </>;
         return <article key={video.key} className="video-card" data-status={status} data-membership={mark?.membership}
-          data-selected={selected.has(video.key)} onContextMenu={event => {
+          data-selected={selected.has(video.key)} data-title-pos={cardStyle.titlePosition}
+          data-actions-pos={cardStyle.actionsPosition}
+          onContextMenu={event => {
             if (scope?.site !== "Hanime1") return;
             event.preventDefault(); setConfirmed(undefined); setMenu(video);
           }}>
-          <button type="button" className="video-pick" aria-pressed={selected.has(video.key)}
-            aria-label={t("选择 {title}", { title: video.title })} onClick={() => toggle(video)} disabled={!connected}>
-            <div className="video-cover"><Cover key={video.thumbnail} video={video} />
-              <div className="video-marks">
-                {status && <span className={status === "incomplete" ? "mark-incomplete" : "mark-download"}>{t(status === "incomplete" ? "未完成" : status === "past" ? "下载过" : "下载中")}</span>}
-                {video.version && <span>{t(video.version === "uncensored" ? "无码" : "中文字幕")}</span>}
-                {mark?.membership && <span className={`mark-${mark.membership}`}>
-                  {t(mark.membership === "white" ? "白名单作者" : "黑名单作者")}</span>}
+          <div className="video-media-wrap">
+            <button type="button" className="video-pick" aria-pressed={selected.has(video.key)}
+              aria-label={t("选择 {title}", { title: video.title })} onClick={() => toggle(video)} disabled={!connected}>
+              <div className="video-cover"><Cover key={video.thumbnail} video={video} eager={index < 12} />
+                <div className="video-marks">
+                  {status && <span className={status === "incomplete" ? "mark-incomplete" : "mark-download"}>{t(status === "incomplete" ? "未完成" : status === "past" ? "下载过" : "下载中")}</span>}
+                  {video.version && <span>{t(video.version === "uncensored" ? "无码" : "中文字幕")}</span>}
+                  {mark?.membership && <span className={`mark-${mark.membership}`}>
+                    {t(mark.membership === "white" ? "白名单作者" : "黑名单作者")}</span>}
+                </div>
+                {cardStyle.titlePosition === "overlay" ? (
+                  <div className="video-cover-overlay">
+                    <span className="video-title" title={video.title}>{video.title}</span>
+                    {video.duration && <span className="mark-duration">{video.duration}</span>}
+                  </div>
+                ) : (
+                  video.duration && <span className="mark-duration">{video.duration}</span>
+                )}
               </div>
-              {mark?.artist && <span className="mark-artist" title={mark.artist}>{mark.artist}</span>}
-              {video.duration && <span className="mark-duration">{video.duration}</span>}
-            </div>
-            <span className="video-title" title={video.title}>{video.title}</span>
-          </button>
-          <div className="video-actions">
-            <Button title={t("单独下载")} aria-label={t("单独下载") + " · " + video.title} disabled={!connected}
-              onClick={() => {
-                setSingle(video); setSingleOptions({}); setSingleFolder(undefined);
-                setReceipts({}); setSubmittedKeys([]); setMessage(""); setReview(true);
-              }}><Download size={15} /></Button>
-            {taskIds.has(video.key) && <Button onClick={() => onTasks([taskIds.get(video.key)!])}>{t("查看任务")}</Button>}
-            <Button title={t("在浏览器中打开")} aria-label={t("打开 {title}", { title: video.title })} disabled={!connected} onClick={() => void open(video)}><ExternalLink size={15} /></Button>
-            {scope?.site === "Hanime1" && <Button disabled={!connected} onClick={() => { setConfirmed(undefined); setMenu(video); }}>{t("创作者")}</Button>}
+            </button>
+            {mark?.artist && (scope?.site === "Hanime1" ? (
+              <button type="button" className="mark-artist"
+                title={`${mark.artist} · ${t("右键或点击管理名单")}`}
+                onClick={event => { event.stopPropagation(); setConfirmed(undefined); setMenu(video); }}>{mark.artist}</button>
+            ) : (
+              <span className="mark-artist" title={mark.artist}>{mark.artist}</span>
+            ))}
+            {cardStyle.actionsPosition === "overlay" && <div className="video-actions is-overlay">{actionButtons}</div>}
           </div>
+          {cardStyle.titlePosition === "below" && (
+            <button type="button" className="video-title-pick" onClick={() => toggle(video)} disabled={!connected}>
+              <span className="video-title" title={video.title}>{video.title}</span>
+            </button>
+          )}
+          {cardStyle.actionsPosition === "below" && <div className="video-actions">{actionButtons}</div>}
         </article>;
       })}</div> : <section className="discover-state"><Film size={26} /><h2>{t(scope ? "这一页没有作品" : connected ? "正在加载站点" : "正在等待下载服务")}</h2>
         {scope && <p>{t(scope.page > 1 ? "可返回上一页继续查看。" : "换一个搜索词或分类试试。")}</p>}
