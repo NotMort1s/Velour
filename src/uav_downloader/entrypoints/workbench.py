@@ -50,6 +50,7 @@ class Workbench:
         self.queue = config.queue_csv_path()
         self.service = TaskService(self.queue, subscriber=Subscriber(self.queue))
         self.service.ready.result()
+        self.question = None
         self.discovery = None
         self.tracking = None
         self.preferences = None
@@ -72,6 +73,15 @@ class Workbench:
                     'lang': self.language}
         if method == 'tasks.snapshot':
             return self.snapshot(params.get('cursor'), collect_clipboard=params.get('collectClipboard') is True)
+        if method == 'tasks.confirm-creator':
+            token, accepted = params.get('token'), params.get('accepted')
+            if not self.question or token != self.question['token'] or type(accepted) is not bool:
+                raise ValueError('确认请求已失效。')
+            self.question = None
+            result = self.service.submit('confirm_creator', token, accepted).result()
+            if accepted:
+                self.service.submit('save').result()
+            return {'accepted': bool(result)}
         if method == 'tasks.add':
             return self.add(params)
         if method == 'tasks.submit-draft':
@@ -273,6 +283,14 @@ class Workbench:
 
         result = {'cursor': f'{self._session}:{self._revision}', 'paused': paused,
                   'imports': imports, 'notices': list(dict.fromkeys(notices))}
+        while not self.question or not self.service.awaiting_creator(self.question['token']):
+            self.question = None
+            try:
+                token, url = self.service.creator_confirmations.get_nowait()
+            except Empty:
+                break
+            self.question = {'token': token, 'url': url}
+        result['question'] = self.question
         if clipboard_added:
             result['clipboardAdded'] = clipboard_added
         if completion:
@@ -338,6 +356,7 @@ class Workbench:
         imported = params.get('imported', [])
         if not isinstance(imported, list) or len(imported) > len(urls) or any(url not in urls for url in imported):
             raise ValueError('导入链接与当前批次不一致。')
+        options['inline_creator'] = True
         options['imported'] = frozenset(imported)
         result = self.service.submit(
             'submit_link_draft', '\n'.join(urls), destination, params.get('start') is True, options,
@@ -430,8 +449,10 @@ class Workbench:
                     for key in dict.fromkeys(ids)]
         if action == 'remove':
             records = [rows[key] for key in dict.fromkeys(ids) if key in rows]
-            if not records or any(row.state in ACTIVE_STATES | QUEUED_STATES for row in records):
-                raise ValueError('请等待正在运行的任务停止后再移除记录。')
+            if not records:
+                raise ValueError('任务已移除。')
+            if any(row.state in ACTIVE_STATES | QUEUED_STATES for row in records) and params.get('confirmed') is not True:
+                raise ValueError('请确认停止并移除这些任务。')
             can_undo = self.service.submit('remove_records', [row.job_id for row in records], False).result()
             self.service.submit('save').result()
             return {'count': len(records), 'undoable': bool(can_undo)}
@@ -535,7 +556,7 @@ def serve(app, source, sink):
                 if method == 'hello':
                     initialized = True
                 response = {'id': identifier, 'result': result}
-                if method in {'tasks.add', 'tasks.submit-draft', 'tasks.action', 'browse.submit',
+                if method in {'tasks.confirm-creator', 'tasks.add', 'tasks.submit-draft', 'tasks.action', 'browse.submit',
                               'tracking.submit', 'tracking.apply', 'tracking.author',
                               'tracking.clear', 'tracking.settings', 'tracking.assign'}:
                     replies[identifier] = (request, response)

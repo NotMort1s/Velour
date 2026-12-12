@@ -29,7 +29,8 @@ type Row = {
 type Imports = { running: number; paused: number; stopping: number; added: number };
 type Decision = "remove" | "cancel" | "cancel_all" | "clear_all";
 type Snapshot = { imports?: Imports; rows: Row[]; cursor: string | null; paused: boolean };
-type Update = { imports?: Imports; cursor: string; paused: boolean; notices: string[]; completion?: Completion; clipboardAdded?: number } & (
+type CreatorQuestion = { token: string; url: string };
+type Update = { question?: CreatorQuestion | null; imports?: Imports; cursor: string; paused: boolean; notices: string[]; completion?: Completion; clipboardAdded?: number } & (
   { rows: Row[] } | { base: string; changes: Row[]; order?: string[] }
 );
 type Hello = { protocol: number; profile: string; destination: string; theme?: Theme; lang?: Language };
@@ -44,7 +45,7 @@ type CloseFailure = { message: string; saved: boolean; waiting: boolean };
 type Products = { status: "available" | "unavailable" | "unrecorded" | "missing_folder"; subtitles: string[] };
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
-const canRemoveRecord = (row: Row) => !row.canCancel && !row.queued;
+const canRemoveRecord = (row: Row) => !!row.id;
 const actionNames: Record<string, string> = { start: "开始", pause: "暂停", resume: "继续", retry: "重试" };
 const productLabels: Record<Products["status"], string> = {
   available: "找到与记录匹配的视频文件。",
@@ -198,6 +199,13 @@ function App() {
   const [receiptPage, setReceiptPage] = useState(0);
   const receiptDialog = useRef<HTMLDialogElement>(null);
   const discardDialog = useRef<HTMLDialogElement>(null);
+  const [question, setQuestion] = useState<CreatorQuestion | null>(null);
+  const stoppingCount = useMemo(() => {
+    if (taskDecision?.action !== "remove") return 0;
+    const ids = new Set(taskDecision.ids);
+    return snapshot.rows.filter(row => ids.has(row.id) && row.action !== "start"
+      && ["active", "queued"].includes(row.category)).length;
+  }, [snapshot.rows, taskDecision]);
   const taskDialog = useRef<HTMLDialogElement>(null);
   const linkReviewDialog = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -279,6 +287,7 @@ function App() {
     const next = refreshQueue.current.catch(() => {}).then(async () => {
       const current = currentSnapshot.current;
       const value = await request<Update>("tasks.snapshot", { cursor: full ? null : current.cursor, collectClipboard });
+      setQuestion(value.question ?? null);
       const notices = [...value.notices];
       if (value.clipboardAdded) notices.push(t("已将剪贴板中的 {n} 条链接存入待下载。", { n: value.clipboardAdded }));
       const completions = value.completion ? [value.completion] : [];
@@ -560,7 +569,7 @@ function App() {
     setReceipt(undefined);
     const result = await request<ActionResult[] | { accepted?: boolean; count?: number; undoable?: boolean }>(
       "tasks.action", { action, ids, ...(action === "cancel" && { details: true }),
-        ...(["clear_all", "cancel_all"].includes(action) && { confirmed: true }) });
+        ...(["clear_all", "cancel_all", "remove"].includes(action) && { confirmed: true }) });
     if (Array.isArray(result)) {
       const succeeded = new Set(result.filter(item => item.accepted).map(item => item.id));
       setSelected(previous => new Set([...previous].filter(id => !succeeded.has(id))));
@@ -610,6 +619,19 @@ function App() {
   function confirmTaskAction(action: Decision, ids: string[]) {
     setTaskDecision({ action, ids });
     taskDialog.current?.showModal();
+  }
+
+  function answerCreator(accepted: boolean) {
+    if (!question) return;
+    const { token } = question;
+    void mutate(async () => {
+      try {
+        const result = await request<{ accepted: boolean }>("tasks.confirm-creator", { token, accepted });
+        if (accepted && !result.accepted) setNotice(t("操作未接受，请检查任务状态。"));
+      } finally {
+        setQuestion(current => current?.token === token ? null : current);
+      }
+    });
   }
 
   function saveQueue() {
@@ -863,6 +885,9 @@ function App() {
         : taskDecision?.action === "remove"
         ? "移除 {n} 条任务记录，保留已经下载的文件。"
         : "停止 {n} 项任务并清理尚未完成的下载缓存。", { n: taskDecision?.ids.length ?? 0 })}</p>
+      {taskDecision?.action === "remove" && <p>{t("将停止其中 {n} 项活动或排队任务并清理未完成缓存。", {
+        n: stoppingCount,
+      })}</p>}
       {taskDecision?.action === "remove" && taskDecision.ids.length > 1 &&
         <p>{t("批量移除无法撤销。")}</p>}
       <footer className="actions"><Button onClick={() => taskDialog.current?.close()}>{t("返回")}</Button>
@@ -908,6 +933,11 @@ function App() {
       {error && <div role="alert" className="notice danger">{error}<Button disabled={connecting} onClick={() => void connect()}>{t("重新连接")}</Button></div>}
       {closing ? <div role="status" className="notice">{t("正在保存下载队列…")}</div>
         : notice && <div role="status" className="notice"><Info size={17}/><span>{notice}</span><Button aria-label={t("关闭提示")} onClick={() => setNotice("")}><X size={16}/></Button></div>}
+      {question && <div className="notice" role="alert">
+        <span>{t("创作者待确认，是否仅本次继续？")} · {question.url}</span>
+        <Button disabled={!hello || busy} onClick={() => answerCreator(false)}>{t("跳过")}</Button>
+        <Button disabled={!hello || busy} onClick={() => answerCreator(true)}>{t("确认继续")}</Button>
+      </div>}
       {undoable && <div className="notice"><Button disabled={busy || !hello} onClick={() => void mutate(async () => {
         const result = await request<{ restored: boolean }>("tasks.undo-remove");
         setUndoable(false);

@@ -296,7 +296,7 @@ class Discovery:
         videos = [self.known[key] for key in keys]
         start = params.get('start') is True
         result = self.service.submit('add_batch', videos, destination, start, {
-            **options, 'entry': 'browse_single' if single else 'browse_batch',
+            **options, 'inline_creator': True, 'entry': 'browse_single' if single else 'browse_batch',
         }).result()
         duplicates, skipped = set(result['duplicate_urls']), result['skipped']
         records, retained = [], []

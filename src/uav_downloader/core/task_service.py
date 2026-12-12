@@ -186,7 +186,7 @@ class TaskService:
         self._prepare_destination(destination)
         return self.manager.enqueue(item.url, destination)
 
-    def _creator_gate(self, url, entry, retry, *, allow_unknown=False, report=True, verdict=None):
+    def _creator_gate(self, url, entry, retry, *, allow_unknown=False, report=True, verdict=None, inline=False):
         if not self.subscriber:
             return ''
         if verdict is None:
@@ -194,6 +194,8 @@ class TaskService:
                 verdict = self.subscriber.entry_verdict(url, entry, allow_unknown=allow_unknown)
             except (sqlite3.Error, ValueError, OSError):
                 verdict = 'creator_check_unavailable'
+        if verdict == 'confirm_creator' and inline:
+            return verdict
         if verdict == 'confirm_creator':
             token = uuid4().hex
             self._creator_requests[token] = retry
@@ -201,6 +203,9 @@ class TaskService:
         elif verdict and report:
             self.errors.put(f'{QT("sub_" + verdict)} · {url}')
         return verdict
+
+    def awaiting_creator(self, token):
+        return token in self._creator_requests
 
     def _report_creator_deferrals(self, count):
         if count:
@@ -343,7 +348,8 @@ class TaskService:
                     bool(options and options.get('allow_unknown') is True), batch,
                     bool(options and options.get('apply_to_saved') is True))
             try:
-                result = self._execute('enqueue' if start else 'add_video', args, report_creator=False)
+                result = self._execute('enqueue' if start else 'add_video', args, report_creator=False,
+                                       inline=bool(options and options.get('inline_creator')))
             except StorageWriteError as exc:
                 self._stop_for_storage_error()
                 self.errors.put(str(exc))
@@ -416,7 +422,7 @@ class TaskService:
         return dict(resolution=resolution, filename_template=template,
                     subtitle_mode=subtitle or config.get_subtitle_pref())
 
-    def _execute(self, action, args, *, report_creator=True):
+    def _execute(self, action, args, *, report_creator=True, inline=False):
         if self._load_error is not None:
             if action == 'close':
                 self._writer.close()
@@ -513,7 +519,7 @@ class TaskService:
                     retry_video = entry in {'browse_batch', 'browse_single'} and can_retry_video(original)
                     if start and not subscription and (original.state == SAVED_STATE or retry_video):
                         verdict = self._creator_gate(original.url, entry, ('add_batch', ([video], dest, start,
-                            dict(options, allow_unknown=True))), allow_unknown=allow_unknown, report=False,
+                            dict(options, allow_unknown=True))), allow_unknown=allow_unknown, report=False, inline=options.get('inline_creator'),
                             verdict=verdicts.get(original.url, '') if verdicts is not None else None)
                         if verdict:
                             skipped[url] = verdict
@@ -540,7 +546,7 @@ class TaskService:
                     metadata['task_source'] = 'subscription'
                 elif self.subscriber:
                     verdict = self._creator_gate(url, entry, ('add_batch', ([video], dest, start,
-                        dict(options, allow_unknown=True))), allow_unknown=allow_unknown, report=False,
+                        dict(options, allow_unknown=True))), allow_unknown=allow_unknown, report=False, inline=options.get('inline_creator'),
                         verdict=verdicts.get(url, '') if verdicts is not None else None)
                     if verdict:
                         skipped[url] = verdict
@@ -676,7 +682,7 @@ class TaskService:
             batch = args[4] if len(args) > 4 else None
             override_saved = len(args) > 5 and args[5]
             verdict = self._creator_gate(url, entry, (action, (value, dest, entry, True, *args[4:])),
-                                         allow_unknown=len(args) > 3 and args[3], report=report_creator)
+                                         allow_unknown=len(args) > 3 and args[3], report=report_creator, inline=inline)
             if verdict:
                 return False if report_creator else verdict
             site = listing_site(url) if action == 'enqueue' else None
