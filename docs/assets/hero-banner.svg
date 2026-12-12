@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-label="UAV Downloader Desktop Workbench Banner">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1020"/>
+      <stop offset="50%" stop-color="#141833"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="18%" cy="25%" r="48%">
+      <stop offset="0%" stop-color="#7c3aed" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#7c3aed" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="84%" cy="76%" r="52%">
+      <stop offset="0%" stop-color="#2563eb" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#2563eb" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#a78bfa"/>
+      <stop offset="50%" stop-color="#60a5fa"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <linearGradient id="cardStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="rgba(167,139,250,0.45)"/>
+      <stop offset="100%" stop-color="rgba(96,165,250,0.18)"/>
+    </linearGradient>
+    <clipPath id="rounded">
+      <rect width="1200" height="300" rx="22"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#rounded)">
+    <rect width="1200" height="300" fill="url(#bg)"/>
+    <rect width="1200" height="300" fill="url(#glow1)"/>
+    <rect width="1200" height="300" fill="url(#glow2)"/>
+
+    <!-- Subtle grid -->
+    <g stroke="rgba(148,163,184,0.07)" stroke-width="1">
+      <line x1="0" y1="60" x2="1200" y2="60"/>
+      <line x1="0" y1="120" x2="1200" y2="120"/>
+      <line x1="0" y1="180" x2="1200" y2="180"/>
+      <line x1="0" y1="240" x2="1200" y2="240"/>
+      <line x1="150" y1="0" x2="150" y2="300"/>
+      <line x1="300" y1="0" x2="300" y2="300"/>
+      <line x1="450" y1="0" x2="450" y2="300"/>
+      <line x1="600" y1="0" x2="600" y2="300"/>
+      <line x1="750" y1="0" x2="750" y2="300"/>
+      <line x1="900" y1="0" x2="900" y2="300"/>
+      <line x1="1050" y1="0" x2="1050" y2="300"/>
+    </g>
+
+    <!-- Left Brand Icon -->
+    <g transform="translate(64, 62)">
+      <rect width="62" height="62" rx="16" fill="rgba(139,92,246,0.18)" stroke="url(#cardStroke)" stroke-width="1.5"/>
+      <path d="M31 18v19m0 0l-8-8m8 8l8-8M19 44h24" fill="none" stroke="#c4b5fd" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+
+    <!-- Title & Subtitle -->
+    <text x="148" y="96" fill="#f8fafc" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="38" font-weight="700" letter-spacing="-0.5">UAV Downloader</text>
+    <rect x="462" y="69" width="112" height="28" rx="14" fill="rgba(139,92,246,0.22)" stroke="rgba(167,139,250,0.45)"/>
+    <text x="518" y="88" text-anchor="middle" fill="#ddd6fe" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">SpaceUI v1.0.0</text>
+
+    <text x="148" y="132" fill="#cbd5e1" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="18">现代化多站点视频下载、创作者追踪与本地 AI 字幕桌面工作台</text>
+
+    <!-- Feature Pills -->
+    <g transform="translate(64, 172)" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="13" font-weight="600">
+      <rect x="0" y="0" width="154" height="34" rx="17" fill="rgba(30,41,59,0.78)" stroke="rgba(148,163,184,0.28)"/>
+      <circle cx="20" cy="17" r="4" fill="#a78bfa"/>
+      <text x="32" y="22" fill="#e2e8f0">Tauri v2 + SpaceUI</text>
+
+      <rect x="168" y="0" width="160" height="34" rx="17" fill="rgba(30,41,59,0.78)" stroke="rgba(148,163,184,0.28)"/>
+      <circle cx="188" cy="17" r="4" fill="#60a5fa"/>
+      <text x="200" y="22" fill="#e2e8f0">Hanime1 创作者追踪</text>
+
+      <rect x="342" y="0" width="136" height="34" rx="17" fill="rgba(30,41,59,0.78)" stroke="rgba(148,163,184,0.28)"/>
+      <circle cx="362" cy="17" r="4" fill="#34d399"/>
+      <text x="374" y="22" fill="#e2e8f0">本地 AI 日语字幕</text>
+
+      <rect x="492" y="0" width="152" height="34" rx="17" fill="rgba(30,41,59,0.78)" stroke="rgba(148,163,184,0.28)"/>
+      <circle cx="512" cy="17" r="4" fill="#f472b6"/>
+      <text x="524" y="22" fill="#e2e8f0">Watcher + Docker</text>
+    </g>
+
+    <!-- Animated telemetry card on the right -->
+    <g transform="translate(760, 48)">
+      <rect width="380" height="204" rx="16" fill="rgba(15,23,42,0.82)" stroke="url(#cardStroke)" stroke-width="1.2"/>
+      <circle cx="22" cy="22" r="5" fill="#f87171"/>
+      <circle cx="40" cy="22" r="5" fill="#fbbf24"/>
+      <circle cx="58" cy="22" r="5" fill="#34d399"/>
+      <text x="358" y="26" text-anchor="end" fill="#94a3b8" font-family="Consolas, monospace" font-size="11">uav-workbench-core · ready</text>
+      <line x1="16" y1="38" x2="364" y2="38" stroke="rgba(148,163,184,0.16)"/>
+
+      <!-- Row 1 animated progress -->
+      <text x="20" y="64" fill="#f1f5f9" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">Multi-Thread HLS / Direct Engine</text>
+      <text x="360" y="64" text-anchor="end" fill="#a78bfa" font-family="Consolas, monospace" font-size="12">18.4 MB/s</text>
+      <rect x="20" y="74" width="340" height="8" rx="4" fill="rgba(51,65,85,0.8)"/>
+      <rect x="20" y="74" width="210" height="8" rx="4" fill="url(#accent)">
+        <animate attributeName="width" values="90;310;340;90" dur="5.5s" repeatCount="indefinite"/>
+      </rect>
+
+      <!-- Row 2 animated progress -->
+      <text x="20" y="114" fill="#f1f5f9" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">Creator Baseline &amp; New Works Sync</text>
+      <text x="360" y="114" text-anchor="end" fill="#60a5fa" font-family="Consolas, monospace" font-size="12">SQLite WAL</text>
+      <rect x="20" y="124" width="340" height="8" rx="4" fill="rgba(51,65,85,0.8)"/>
+      <rect x="20" y="124" width="260" height="8" rx="4" fill="#60a5fa">
+        <animate attributeName="width" values="140;320;140" dur="4.2s" repeatCount="indefinite"/>
+      </rect>
+
+      <!-- Row 3 status pills -->
+      <text x="20" y="164" fill="#f1f5f9" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">Local ASR &amp; Subtitle Pipeline</text>
+      <text x="360" y="164" text-anchor="end" fill="#34d399" font-family="Consolas, monospace" font-size="12">JA / EN / ZH</text>
+      <rect x="20" y="174" width="340" height="8" rx="4" fill="rgba(51,65,85,0.8)"/>
+      <rect x="20" y="174" width="300" height="8" rx="4" fill="#34d399">
+        <animate attributeName="width" values="180;340;180" dur="6.4s" repeatCount="indefinite"/>
+      </rect>
+    </g>
+
+    <!-- Bottom accent bar -->
+    <rect x="0" y="295" width="1200" height="5" fill="url(#accent)"/>
+  </g>
+</svg>
