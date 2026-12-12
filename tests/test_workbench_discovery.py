@@ -1,11 +1,57 @@
 import time
 import threading
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from uav_downloader.entrypoints.workbench import Workbench
 from uav_downloader.entrypoints.workbench_discovery import Discovery
 from uav_downloader.sites.hanime1 import Hanime1BrowseError
+
+
+def test_site_filters_route_only_known_tags_and_keep_the_selected_category(tmp_path, monkeypatch):
+    from uav_downloader.core.browse_service import listing_url
+
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    app = Workbench(tmp_path)
+    visited = []
+    categories = [
+        {'name': 'First', 'url': 'https://www.pornhub.com/video?o=cm'},
+        {'name': 'Second', 'url': 'https://www.pornhub.com/video?c=123'},
+    ]
+
+    def fetch(site, base, query, page, language, *, cancel_check):
+        visited.append(listing_url(site, base or categories[0]['url'], query, page, language))
+        return {'categories': categories[::1 if len(visited) == 1 else -1], 'videos': []}
+
+    def browse(**params):
+        revision = app.execute('browse.load', params)['revision']
+        app.discovery.pending.result(timeout=3)
+        return app.execute('browse.status', {'revision': revision})
+
+    app.discovery = Discovery(app.service, app.queue, app.destination, fetcher=fetch)
+    try:
+        options = app.execute('browse.options', {})
+        assert {choice['value'] for choice in options['pornhubFilters']['hd']} == {'', '1'}
+        tag = next(row for row in options['jableTags'] if row['slug'] == 'glasses')
+        first, second = browse(site='Pornhub')['categories']
+        filtered = browse(site='Pornhub', category=first['id'], filters={'hd': '1'}, page=3)
+        assert filtered['categories'] == [second, first]
+        assert parse_qs(urlsplit(visited[-1]).query) == {'hd': ['1'], 'o': ['cm'], 'page': ['3']}
+        browse(site='Pornhub', query='sample title', filters={'o': 'mv', 'duration': '10-30'})
+        assert parse_qs(urlsplit(visited[-1]).query) == {
+            'search': ['sample title'], 'o': ['mv'], 'min_duration': ['10'], 'max_duration': ['30'],
+        }
+        browse(site='JableTV', filters={'tag': tag['slug']}, page=2)
+        assert urlsplit(visited[-1]).path == '/tags/glasses/'
+        assert parse_qs(urlsplit(visited[-1]).query) == {'from': ['2']}
+        with pytest.raises(ValueError):
+            browse(site='JableTV', filters={'tag': 'https://example.invalid/'})
+        with pytest.raises(ValueError):
+            browse(site='Pornhub', filters={'hd': 'unknown'})
+    finally:
+        assert app.execute('app.shutdown', {})['saved']
 
 
 def test_discovery_ignores_replaced_search_and_keeps_cross_page_draft(tmp_path, monkeypatch):

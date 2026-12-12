@@ -246,6 +246,7 @@ h2 { margin: 0; font-weight: 600; }
 }
 .video-card[data-status="past"], .video-card[data-status="queued"] { border-color: var(--success); }
 .video-card[data-membership="black"] { border-color: #a14d56; }
+.video-card[data-membership="black"]:is([data-status="past"], [data-status="queued"]) { border-block-end-color: var(--success); }
 .video-card[data-selected="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
 .video-pick { display: block; width: 100%; text-align: start; }
 .video-pick:focus-visible { outline-offset: -3px; position: relative; z-index: 1; }
@@ -294,6 +295,9 @@ h2 { margin: 0; font-weight: 600; }
 .discover-diagnostic { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 2px 0; }
 .discover-diagnostic dd { margin: 3px 0 0; color: var(--ink); }
 .discover-pagination { justify-content: center; padding-top: 9px; border-top: 1px solid var(--line); }
+.page-jump { display: flex; align-items: center; gap: 6px; }
+.page-jump input { width: 6em; padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; }
+.browse-tag-option { width: 100%; justify-content: space-between; }
 .discover-dialog {
   margin: auto;
   width: min(520px, calc(100vw - 36px));

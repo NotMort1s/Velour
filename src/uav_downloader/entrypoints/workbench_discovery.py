@@ -1,10 +1,11 @@
 """Discovery commands for the isolated desktop preview."""
 
 import csv
+from hashlib import sha256
 from pathlib import Path
 import sqlite3
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 import webbrowser
 
 from requests.exceptions import ConnectionError, HTTPError, ProxyError, SSLError, Timeout
@@ -16,12 +17,17 @@ from uav_downloader.core.latest_job import LatestJob
 from uav_downloader.core.preferences import read_browse_preferences
 from uav_downloader.core.stop import StopContext, StopReason, stop_scope
 from uav_downloader.core.subscriptions import canonical_watch, work_key
+from uav_downloader.i18n import sites as site_i18n
 from uav_downloader.i18n.locales import T
 from uav_downloader.sites.base import ListingResponseError, MirrorRequestError, MirrorsBlockedError
 from uav_downloader.sites.hanime1 import Hanime1BrowseError, Hanime1Browser
+from uav_downloader.sites.jabletv import JableTVBrowser
+from uav_downloader.sites.pornhub import FILTERS as PORNHUB_FILTERS, PornhubBrowser, filter_url as pornhub_filter_url
 
 
 LISTING_TIMEOUT = 30
+JABLE_TAGS = {tag['slug']: dict(tag, group=group)
+              for group, tags in JableTVBrowser.fetch_sidebar_tags().items() for tag in tags}
 
 
 def _failure_details(error):
@@ -113,6 +119,14 @@ class Discovery:
         settings = config.get_subscriber_preferences()
         return {'sites': browse['browse_site_order'], 'site': browse['browse_default_site'],
                 'filters': Hanime1Browser.filter_catalog(),
+                'pornhubFilters': {field: [{'value': value, 'label': label.split(' / ', 1)[0]}
+                                           for value, label in choices]
+                                   for field, choices in PORNHUB_FILTERS.items()},
+                'jableTags': [
+                    {'name': site_i18n.loc(site_i18n.TAGS, tag['slug'], tag['name']), 'slug': tag['slug'],
+                     'group': site_i18n.loc(site_i18n.TAG_GROUPS, tag['group'], tag['group'])}
+                    for tag in JABLE_TAGS.values()
+                ],
                 'skipDownloaded': settings['select_skip_downloaded'],
                 'skipBlacklist': settings['select_skip_blacklist'],
                 'draft': [self.card(self.known[key]) for key in self.selected],
@@ -133,6 +147,23 @@ class Discovery:
         language = T('missav_lang') if site == 'MissAV' else T('supjav_lang') if site == 'SupJav' else ''
         if site == 'Hanime1' and (filters or query.strip()):
             base, query = hanime_filter_url(dict(filters, query=query.strip())), ''
+        elif site == 'Pornhub' and filters:
+            if query.strip():
+                base = PornhubBrowser.search_url(query.strip())
+            base = base or PornhubBrowser.CATEGORIES[0][1]
+            category_sort = dict(parse_qsl(urlsplit(base).query)).get('o')
+            base = pornhub_filter_url(base, filters)
+            if category_sort and not filters.get('o'):
+                base += ('&' if '?' in base else '?') + urlencode({'o': category_sort})
+            query = ''
+        elif site == 'JableTV' and filters:
+            tag = filters.get('tag')
+            if (filters.keys() != {'tag'} or not isinstance(tag, str) or tag not in JABLE_TAGS
+                    or query.strip() or category):
+                raise ValueError('JableTV 标签无效。')
+            base = JABLE_TAGS[tag]['url']
+        elif filters:
+            raise ValueError('当前站点不支持此筛选。')
         self.stop.request(StopReason.CANCEL)
         self.credit_stop.request(StopReason.CANCEL)
         self.stop = stop = StopContext()
@@ -174,8 +205,8 @@ class Discovery:
             self.result = {'status': 'error', 'message': '请求失败。请查看连接诊断或稍后重试。',
                            'diagnostic': diagnostic}
         else:
-            categories = {str(index): entry['url'] for index, entry in enumerate(data['categories'])}
-            self.categories[site] = categories
+            categories = {sha256(entry['url'].encode()).hexdigest()[:20]: entry for entry in data['categories']}
+            self.categories[site] = {key: entry['url'] for key, entry in categories.items()}
             items = {work_key(video['url']): video for video in data['videos']
                      if available_pick(video.get('url', ''))}
             self.known.update(items)
@@ -184,8 +215,7 @@ class Discovery:
                 keep = set(self.selected) | set(items)
                 self.known = {key: video for key, video in self.known.items() if key in keep}
             self.result = {'status': 'ready', 'page': page, 'hasNext': bool(items),
-                           'categories': [{'id': str(index), 'name': entry['name']}
-                                          for index, entry in enumerate(data['categories'])],
+                           'categories': [{'id': key, 'name': entry['name']} for key, entry in categories.items()],
                            'videos': [self.card(video) for video in items.values()]}
             if site == 'Hanime1':
                 try:

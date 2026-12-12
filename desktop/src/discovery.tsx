@@ -1,6 +1,6 @@
 import { Button, SearchInput } from "@spacedrive/primitives";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronLeft, ChevronRight, ExternalLink, Film, SlidersHorizontal, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Film, RefreshCw, SlidersHorizontal, Tags, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { BatchOptionsPanel, batchPayload, type BatchOptions } from "./batch-options";
@@ -10,9 +10,12 @@ import { translator, type Language } from "./locale";
 type Video = { key: string; url: string; title: string; thumbnail: string; duration: string; version: string };
 type Mark = { artist?: string; membership?: string; checked?: boolean; local?: boolean };
 type Category = { id: string; name: string };
+type Tag = { name: string; slug: string; group: string };
+type FilterChoice = { value: string; label: string };
 type Options = {
   sites: string[]; site: string; filters: Record<string, string[]>; draft: Video[];
   skipDownloaded: boolean; skipBlacklist: boolean; draftError: boolean;
+  pornhubFilters?: Record<string, FilterChoice[]>; jableTags?: Tag[];
 };
 type Listing = { status: "ready"; page: number; hasNext: boolean; categories: Category[]; videos: Video[]; marks?: Record<string, Mark> };
 type Failure = { status: "error"; message: string; diagnostic?: Record<string, string | number> };
@@ -24,6 +27,7 @@ type Pending = { status: "loading" | "stale" };
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method: `browse.${method}`, params });
 const delay = () => new Promise<void>(resolve => setTimeout(resolve, 220));
 const filters = [["genre", "genres", "类型"], ["sort", "sorts", "排序"], ["date", "dates", "日期"], ["duration", "durations", "时长"]];
+const pornhubFields = [["o", "排序"], ["t", "日期"], ["duration", "时长"], ["hd", "画质"]];
 const labels: Record<string, string> = {
   accepted: "已提交", duplicate: "队列已有记录", unsupported: "作品链接不可用",
   blacklist: "已按黑名单拦截", confirm_creator: "需要确认创作者", unknown_creator: "创作者待确认",
@@ -50,7 +54,7 @@ const recovery: Record<string, string> = {
 function Cover({ video }: { video: Video }) {
   const [broken, setBroken] = useState(false);
   return video.thumbnail && !broken
-    ? <img src={video.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+    ? <img src={video.thumbnail} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
     : <Film size={27} aria-hidden="true" />;
 }
 
@@ -68,6 +72,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
   const [loading, setLoading] = useState(false);
   const [draftFilters, setDraftFilters] = useState<Scope["filters"]>({});
   const [filterOpen, setFilterOpen] = useState(false);
+  const [tagQuery, setTagQuery] = useState("");
+  const [jumpPage, setJumpPage] = useState("");
   const [selected, setSelected] = useState(new Map<string, Video>());
   const picks = useRef(selected);
   const write = useRef(Promise.resolve());
@@ -82,6 +88,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
   const [confirmed, setConfirmed] = useState<"white" | "black">();
   const dialog = useRef<HTMLDialogElement>(null);
   const decision = useRef<HTMLDialogElement>(null);
+  const tagDialog = useRef<HTMLDialogElement>(null);
   const serial = useRef(0);
   const grid = useRef<HTMLDivElement>(null);
   const ready = useRef(false);
@@ -95,11 +102,21 @@ export function Discovery({ language, active, connected, connectionError, reconn
     }
     return map;
   }, [rows]);
+  const tagTerm = tagQuery.trim().toLocaleLowerCase();
+  const tags = options?.jableTags ?? [];
+  const currentTag = tags.find(tag => tag.slug === scope?.filters.tag);
+  const matchingTags = tagTerm ? tags.filter(tag => [tag.name, tag.slug, tag.group]
+    .some(value => value.toLocaleLowerCase().includes(tagTerm))) : tags;
+  const pageTarget = /^\d{1,5}$/.test(jumpPage) ? Number(jumpPage) : 0;
+  const validPage = pageTarget >= 1 && pageTarget <= 10000 && pageTarget !== scope?.page;
+  const filtersActive = Object.values(scope?.filters ?? {}).some(value =>
+    Array.isArray(value) ? value.length > 0 : Boolean(value));
 
   async function load(next: Scope) {
     const current = ++serial.current;
     let listingReady = false;
     setScope(next);
+    setJumpPage("");
     setLoading(true);
     setFailure(undefined);
     setMarks({});
@@ -263,7 +280,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
     </header>
     <form className="discover-tools" onSubmit={event => {
       event.preventDefault();
-      if (scope && connected) void load({ ...scope, page: 1, category: "", query: text });
+      if (scope && connected) void load({ ...scope, page: 1, category: "", query: text,
+        filters: scope.site === "JableTV" ? {} : scope.filters });
     }}>
       <select aria-label={t("站点")} value={scope?.site ?? ""} disabled={!options || !connected} onChange={event => {
         setText(""); setListing(undefined); setFilterOpen(false);
@@ -274,31 +292,48 @@ export function Discovery({ language, active, connected, connectionError, reconn
       </select>
       <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索作品")} placeholder={t("搜索作品")} value={text} onChange={event => setText(event.target.value)} />
       <Button type="submit" disabled={!scope || !connected}>{t("搜索")}</Button>
-      {!!listing?.categories.length && <select aria-label={t("作品分类")} value={scope?.category ?? ""} disabled={!connected} onChange={event => {
+      {!!listing?.categories.length && <select aria-label={t("作品分类")} value={scope?.category ?? ""} disabled={!connected || loading} onChange={event => {
         if (!scope) return;
         setText(""); setFilterOpen(false);
-        void load({ ...scope, page: 1, category: event.target.value, query: "", filters: {} });
+        void load({ ...scope, page: 1, category: event.target.value, query: "",
+          filters: scope.site === "Pornhub" ? scope.filters : {} });
       }}>
         <option value="">{t("默认分类")}</option>
         {listing.categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
       </select>}
-      {scope?.site === "Hanime1" && <Button aria-expanded={filterOpen} onClick={() => {
+      {(scope?.site === "Hanime1" || scope?.site === "Pornhub") && <Button type="button" aria-expanded={filterOpen} onClick={() => {
         setDraftFilters(scope.filters); setFilterOpen(!filterOpen);
-      }}><SlidersHorizontal size={16} /> {t("筛选")}</Button>}
+      }}><SlidersHorizontal size={16} /> {t(filtersActive ? "筛选已启用" : "筛选")}</Button>}
+      {scope?.site === "JableTV" && tags.length > 0 && <Button type="button" aria-label={t("按标签浏览")} disabled={!connected}
+        aria-haspopup="dialog" onClick={() => { setTagQuery(""); tagDialog.current?.showModal(); }}>
+        <Tags size={16} /> {currentTag?.name || t("按标签浏览")}
+      </Button>}
+      {scope && <Button type="button" aria-label={t("刷新当前页")} title={t("刷新当前页")}
+        disabled={!connected || loading} onClick={() => void load(scope)}><RefreshCw size={16} /></Button>}
     </form>
-    {filterOpen && scope && <section className="discover-filters" aria-label={t("Hanime1 筛选")}>
-      {filters.map(([key, catalog, name]) => <label key={key}>{t(name)}<select
+    {filterOpen && scope && <section className="discover-filters"
+      aria-label={scope.site === "Hanime1" ? t("Hanime1 筛选") : `${scope.site} · ${t("筛选")}`}>
+      {scope.site === "Hanime1" ? <>
+        {filters.map(([key, catalog, name]) => <label key={key}>{t(name)}<select
+          value={String(draftFilters[key] ?? "")} onChange={event => setDraftFilters({ ...draftFilters, [key]: event.target.value })}>
+          <option value="">{t("不限")}</option>
+          {options?.filters[catalog].filter(Boolean).map(value => <option key={value}>{value}</option>)}
+        </select></label>)}
+        <label>{t("标签")}<select multiple value={(draftFilters.tags as string[] | undefined) ?? []}
+          onChange={event => setDraftFilters({ ...draftFilters, tags: Array.from(event.target.selectedOptions, item => item.value) })}>
+          {options?.filters.tags.map(value => <option key={value}>{value}</option>)}
+        </select></label>
+      </> : pornhubFields.map(([key, name]) => <label key={key}>{t(name)}<select
         value={String(draftFilters[key] ?? "")} onChange={event => setDraftFilters({ ...draftFilters, [key]: event.target.value })}>
-        <option value="">{t("不限")}</option>
-        {options?.filters[catalog].filter(Boolean).map(value => <option key={value}>{value}</option>)}
+        {options?.pornhubFilters?.[key]?.map(choice =>
+          <option key={choice.value} value={choice.value}>{t(choice.label)}</option>)}
       </select></label>)}
-      <label>{t("标签")}<select multiple value={(draftFilters.tags as string[] | undefined) ?? []}
-        onChange={event => setDraftFilters({ ...draftFilters, tags: Array.from(event.target.selectedOptions, item => item.value) })}>
-        {options?.filters.tags.map(value => <option key={value}>{value}</option>)}
-      </select></label>
+      <Button onClick={() => setDraftFilters({})}>{t("重置筛选")}</Button>
       <Button onClick={() => {
         setFilterOpen(false);
-        void load({ ...scope, page: 1, category: "", query: text, filters: draftFilters });
+        const query = text.trim();
+        void load({ ...scope, page: 1, category: scope.site === "Pornhub" && !query ? scope.category : "",
+          query, filters: draftFilters });
       }}>{t("应用筛选")}</Button>
     </section>}
     <div className="discover-actions">
@@ -348,7 +383,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
           }}>
           <button type="button" className="video-pick" aria-pressed={selected.has(video.key)}
             aria-label={t("选择 {title}", { title: video.title })} onClick={() => toggle(video)} disabled={!connected}>
-            <div className="video-cover"><Cover video={video} />
+            <div className="video-cover"><Cover key={video.thumbnail} video={video} />
               <div className="video-marks">
                 {status && <span className="mark-download">{t(status === "past" ? "下载过" : "下载中")}</span>}
                 {video.version && <span>{t(video.version === "uncensored" ? "无码" : "中文字幕")}</span>}
@@ -372,8 +407,34 @@ export function Discovery({ language, active, connected, connectionError, reconn
     {scope && <footer className="discover-pagination">
       <Button disabled={!connected || loading || scope.page <= 1} onClick={() => void load({ ...scope, page: scope.page - 1 })}><ChevronLeft size={16} /> {t("上一页")}</Button>
       <span>{t("第 {page} 页", { page: scope.page })}</span>
-      <Button disabled={!connected || loading || !!failure || !listing?.hasNext} onClick={() => void load({ ...scope, page: scope.page + 1 })}>{t("下一页")} <ChevronRight size={16} /></Button>
+      <Button disabled={!connected || loading || !!failure || !listing?.hasNext || scope.page >= 10000} onClick={() => void load({ ...scope, page: scope.page + 1 })}>{t("下一页")} <ChevronRight size={16} /></Button>
+      <form className="page-jump" onSubmit={event => {
+        event.preventDefault();
+        if (connected && !loading && validPage) void load({ ...scope, page: pageTarget });
+      }}>
+        <input aria-label={t("目标页码")} placeholder={t("页码")} inputMode="numeric" value={jumpPage}
+          maxLength={5} onChange={event => setJumpPage(event.target.value)} />
+        <Button type="submit" disabled={!connected || loading || !validPage}>{t("跳转")}</Button>
+      </form>
     </footer>}
+    <dialog className="discover-dialog" ref={tagDialog} aria-labelledby="browse-tags-title">
+      <header><h2 id="browse-tags-title">{t("按标签浏览")}</h2>
+        <Button aria-label={t("关闭")} onClick={() => tagDialog.current?.close()}><X size={17} /></Button></header>
+      <SearchInput autoFocus aria-label={t("搜索标签")} placeholder={t("搜索标签")} value={tagQuery}
+        onChange={event => setTagQuery(event.target.value)} />
+      {currentTag && <Button disabled={!connected} onClick={() => {
+        tagDialog.current?.close();
+        setText("");
+        if (scope) void load({ ...scope, page: 1, query: "", category: "", filters: {} });
+      }}>{t("清除标签筛选")}</Button>}
+      {matchingTags.length ? <ul>{matchingTags.map(tag => <li key={tag.slug}>
+        <Button className="browse-tag-option" disabled={!connected} onClick={() => {
+          tagDialog.current?.close();
+          setText("");
+          if (scope) void load({ ...scope, page: 1, query: "", category: "", filters: { tag: tag.slug } });
+        }}>{tag.name} <small>{tag.group}</small></Button>
+      </li>)}</ul> : <p>{t("没有匹配的标签。")}</p>}
+    </dialog>
     <dialog className="discover-dialog" ref={dialog} aria-labelledby="review-title" onCancel={event => {
       if (submitting) event.preventDefault();
     }} onClose={() => { setReview(false); setAllowUnknown(false); }}>
