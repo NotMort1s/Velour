@@ -286,15 +286,21 @@ class Discovery:
         destination = batch_destination(params, self.destination)
         options = batch_options(params)
         keys = params.get('keys')
-        self.selection(keys)
-        videos = [self.known[key] for key in self.selected]
+        single = params.get('single') is True
+        if single:
+            if not isinstance(keys, list) or len(keys) != 1 or not isinstance(keys[0], str) or keys[0] not in self.known:
+                raise ValueError('所选作品已失效，请刷新后重试。')
+        else:
+            self.selection(keys)
+            keys = self.selected
+        videos = [self.known[key] for key in keys]
         start = params.get('start') is True
         result = self.service.submit('add_batch', videos, destination, start, {
-            **options, 'entry': 'browse_batch',
+            **options, 'entry': 'browse_single' if single else 'browse_batch',
         }).result()
         duplicates, skipped = set(result['duplicate_urls']), result['skipped']
         records, retained = [], []
-        for key, video in zip(self.selected, videos):
+        for key, video in zip(keys, videos):
             url = video['url']
             if url in skipped:
                 status = skipped[url]
@@ -308,7 +314,12 @@ class Discovery:
             if status != 'accepted':
                 retained.append(key)
         self.service.submit('save').result()
-        self.selected = retained
+        if single:
+            if not retained and keys[0] in self.selected:
+                self.selected.remove(keys[0])
+                self.draft_changed = True
+        else:
+            self.selected = retained
         self.persist()
         return records
 

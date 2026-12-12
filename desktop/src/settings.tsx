@@ -3,12 +3,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { FolderOpen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { languageOf, languages, translator, type Language } from "./locale";
+import { trackingLabels } from "./tracking-locale";
 import { settingsLabels } from "./settings-locale";
 
 export type Theme = "dark" | "light" | "system";
 type PrefValue = string | number | boolean | string[];
 type Prefs = Record<string, PrefValue>;
-type Group = "download" | "connection" | "subtitles" | "appearance" | "notifications" | "updates" | "migration";
+type Group = "tracking" | "download" | "connection" | "subtitles" | "appearance" | "notifications" | "updates" | "migration";
 type Profile = { provider: string; base_url: string; model: string; key_source: string };
 type Site = { host: string; ua: string; has_cookie: boolean; available: string[] };
 type Update = { status: string; version: string; latest?: string; automatic?: boolean;
@@ -18,7 +19,7 @@ type Feedback = { text: string; error?: boolean };
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
 const groups: [Group, string][] = [
-  ["download", "下载"], ["connection", "连接"], ["subtitles", "字幕"],
+  ["download", "下载"], ["connection", "连接"], ["tracking", "追踪"], ["subtitles", "字幕"],
   ["appearance", "外观"], ["notifications", "通知"], ["updates", "更新"], ["migration", "数据迁移"],
 ];
 const providers: [string, string][] = [
@@ -35,13 +36,13 @@ const proxyStatusLabels: Record<string, string> = {
   pac: "系统使用代理配置脚本（PAC）", invalid: "系统代理地址格式无效", disabled: "系统未启用代理",
 };
 
-export function SettingsPanel({ active, connected, profilePath, theme, onTheme, language, onLanguage, onDestination, onCompletionPreview, onDisableCompletion, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
+export function SettingsPanel({ trackingRequest, active, connected, profilePath, theme, onTheme, language, onLanguage, onDestination, onCompletionPreview, onDisableCompletion, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
   { active: boolean; connected: boolean; profilePath?: string; theme: Theme;
     language: Language; onLanguage: (language: Language) => void; onDestination: (path: string) => void;
     onCompletionPreview: (style: string) => void; onDisableCompletion: () => void;
-    onTheme: (theme: Theme) => void; onDirty: (dirty: boolean) => void; resetSignal: number;
+    onTheme: (theme: Theme) => void; onDirty: (dirty: boolean) => void; resetSignal: number; trackingRequest: number;
     onUpdate: (version: string) => void; onCloseError: string; reconnect: () => Promise<void> }) {
-  const t = translator(language, settingsLabels);
+  const t = translator(language, { ...trackingLabels, ...settingsLabels });
   const choices = (values: [string, string][]) => values.map(([value, label]) =>
     <option key={value} value={value}>{t(label)}</option>);
   const [group, setGroup] = useState<Group>("download");
@@ -118,6 +119,10 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
   useEffect(() => {
     if (active && connected) void load();
   }, [active, connected]);
+
+  useEffect(() => {
+    if (trackingRequest) change("tracking");
+  }, [trackingRequest]);
 
   async function loadProfile(provider?: string, read = ++readID.current) {
     try {
@@ -222,6 +227,30 @@ export function SettingsPanel({ active, connected, profilePath, theme, onTheme, 
       !prefs ? <p>{t(connected ? "正在读取设置…" : "正在等待下载服务…")}</p> : <>
         <form className="settings-form" onSubmit={event => { event.preventDefault(); save(); }}>
           <fieldset disabled={disabled} className="settings-grid">
+            {group === "tracking" && <>
+              {selectField("subscription_mode", "下载方式", [
+                ["confirm", "确认后下载"], ["silent", "静默自动下载"], ["off", "禁用订阅作品下载"],
+              ])}
+              {toggle("subscription_check_on_startup", "打开应用时自动检查订阅")}
+              {toggle("select_skip_downloaded", "发现页全选时跳过下载过的作品")}
+              {toggle("select_skip_blacklist", "发现页全选时跳过黑名单作者的作品")}
+              {toggle("browse_refresh_after_creator_edit", "发现页修改名单后刷新当前页")}
+              <h3 className="tracking-policy">{t("黑名单拦截范围")}</h3>
+              {toggle("block_subscription", "在订阅下载时拦截黑名单作者")}
+              {toggle("block_browse", "在发现页下载时拦截黑名单作者")}
+              <fieldset disabled={!value("block_browse")} className="tracking-policy settings-grid">
+                {toggle("block_browse_single", "发现页单个下载")}
+                {toggle("block_browse_batch", "发现页批量下载")}
+              </fieldset>
+              {toggle("block_links", "手动输入链接")}
+              {toggle("block_file_import", "从文件导入链接")}
+              {toggle("block_clipboard", "剪贴板自动收集")}
+              {toggle("block_retry", "重试任务")}
+              {toggle("block_resume", "继续已暂停任务")}
+              {selectField("unknown_artist", "无法识别创作者时", [
+                ["hold", "暂不提交"], ["ask", "询问后提交"],
+              ])}
+            </>}
             {group === "download" && <>
               <div className="settings-directory">{textField("download_directory", "下载目录")}
                 <Button type="button" onClick={() => void perform(async () => {
@@ -377,7 +406,7 @@ type MigrationReport = { tasks: number; subscriptions: boolean; settings: boolea
 const workspaceNames = { original: "原预览配置", migrated: "旧版迁移副本" };
 
 function MigrationPanel({ profilePath, language }: { profilePath?: string; language: Language }) {
-  const t = translator(language, settingsLabels);
+  const t = translator(language, { ...trackingLabels, ...settingsLabels });
   const [status, setStatus] = useState<MigrationStatus>();
   const [queue, setQueue] = useState("");
   const [credentials, setCredentials] = useState(false);

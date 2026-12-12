@@ -13,6 +13,8 @@ GROUPS = {
     'download': frozenset({'download_directory', 'minimum_free_gb', 'resolution', 'filename_mode',
                            'filename_template', 'download_schedule', 'download_concurrency', 'auto_collect_clipboard',
                            'max_workers_per_video', 'slow_requeue_kbps', 'auto_retry_count', 'speed_limit_mbps'}),
+    'tracking': frozenset(config.SUBSCRIBER_BOOLEAN_DEFAULTS.keys() | config.SUBSCRIBER_CHOICES.keys()
+                          ) - {'disable_auto_update'},
     'connection': frozenset({'proxy_mode', 'proxy_url', 'browse_default_site'}),
     'subtitles': frozenset({'subtitle_mode', 'recognition_quality'}),
     'appearance': frozenset({'theme', 'lang'}),
@@ -65,6 +67,9 @@ class WorkbenchSettings:
             if (not isinstance(group, str) or group not in GROUPS or not isinstance(values, dict)
                     or not values or not values.keys() <= GROUPS[group]):
                 raise ValueError('这组设置包含无法保存的字段。')
+            tracking = getattr(self.app, 'tracking', None) if group == 'tracking' else None
+            if tracking and (tracking.active or tracking.transfer):
+                raise ValueError('请等当前追踪操作结束后再保存。')
             if 'download_directory' in values:
                 path = values['download_directory']
                 if (not isinstance(path, str) or not path.strip() or not Path(path).is_absolute()
@@ -73,6 +78,8 @@ class WorkbenchSettings:
             result = self.service.submit('set_preferences', values).result()
             if 'download_directory' in values:
                 self.app.set_destination(result['download_directory'])
+            if tracking:
+                tracking.reload_settings()
             if 'notify_on_complete' in values:
                 self.app.notify_on_complete = result['notify_on_complete']
             if 'auto_collect_clipboard' in values:

@@ -260,6 +260,10 @@ class Tracking:
             self.read_version = self.view_version
             self.read = self.reader.submit(self.source.view)
 
+    def reload_settings(self):
+        self.settings = config.get_subscriber_preferences()
+        self._changed()
+
     def creator_changed(self):
         self.needs_view = self.needs_baseline = True
 

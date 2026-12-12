@@ -1,6 +1,6 @@
 import { Button, SearchInput } from "@spacedrive/primitives";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronLeft, ChevronRight, ExternalLink, Film, RefreshCw, SlidersHorizontal, Tags, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, ExternalLink, Film, RefreshCw, SlidersHorizontal, Tags, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { BatchOptionsPanel, batchPayload, type BatchOptions } from "./batch-options";
@@ -20,7 +20,7 @@ type Options = {
 type Listing = { status: "ready"; page: number; hasNext: boolean; categories: Category[]; videos: Video[]; marks?: Record<string, Mark> };
 type Failure = { status: "error"; message: string; diagnostic?: Record<string, string | number> };
 type Scope = { site: string; query: string; page: number; category: string; filters: Record<string, string | string[]> };
-type QueueRow = { id: string; workKey: string; local: boolean; video: string; queued: boolean };
+type QueueRow = { id: string; incomplete: boolean; workKey: string; local: boolean; video: string; queued: boolean };
 type Receipt = { key: string; status: string };
 type Pending = { status: "loading" | "stale" | "cancelled" | "unavailable" };
 
@@ -79,6 +79,9 @@ export function Discovery({ language, active, connected, connectionError, reconn
   const [selected, setSelected] = useState(new Map<string, Video>());
   const picks = useRef(selected);
   const write = useRef(Promise.resolve());
+  const [single, setSingle] = useState<Video>();
+  const [singleOptions, setSingleOptions] = useState<BatchOptions>({});
+  const [singleFolder, setSingleFolder] = useState<string>();
   const [review, setReview] = useState(false);
   const [batchOptions, setBatchOptions] = useState<BatchOptions>({});
   const [batchDestination, setBatchDestination] = useState<string>();
@@ -104,7 +107,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
     for (const row of rows) {
       if (row.local) continue;
       if (row.video === "succeeded") map.set(row.workKey, "past");
-      else if (row.queued && !map.has(row.workKey)) map.set(row.workKey, "queued");
+      else if (row.queued && map.get(row.workKey) !== "past") map.set(row.workKey, "queued");
+      else if (row.incomplete && !map.has(row.workKey)) map.set(row.workKey, "incomplete");
     }
     return map;
   }, [rows]);
@@ -266,8 +270,9 @@ export function Discovery({ language, active, connected, connectionError, reconn
     try {
       await write.current;
       const result = await request<Receipt[]>("submit", {
-        keys: [...picks.current.keys()], start, allowUnknown, options: batchPayload(batchOptions),
-        destination: batchDestination?.trim() || undefined,
+        keys: single ? [single.key] : [...picks.current.keys()], single: !!single, start, allowUnknown,
+        options: batchPayload(single ? singleOptions : batchOptions),
+        destination: (single ? singleFolder : batchDestination)?.trim() || undefined,
       });
       setAllowUnknown(false);
       setSubmittedKeys(result.filter(row => ["accepted", "duplicate"].includes(row.status)).map(row => row.key));
@@ -277,12 +282,15 @@ export function Discovery({ language, active, connected, connectionError, reconn
       picks.current = next;
       setSelected(next);
       const accepted = result.filter(row => row.status === "accepted").length;
-      setMessage(next.size ? t("已提交 {n} 项，保留 {left} 项待处理。", { n: accepted, left: next.size })
+      const left = single ? 1 - accepted : next.size;
+      setMessage(left ? t("已提交 {n} 项，保留 {left} 项待处理。", { n: accepted, left })
         : t("已提交 {n} 项。", { n: accepted }));
       await downloadChanged();
-      if (!next.size) {
-        setBatchOptions({});
-        setBatchDestination(undefined);
+      if (!left) {
+        if (!single) {
+          setBatchOptions({});
+          setBatchDestination(undefined);
+        }
         dialog.current?.close();
       }
     } catch (error) {
@@ -421,7 +429,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
         {Array.from({ length: 8 }, (_, index) => <div className="discover-placeholder" key={index} />)}
       </div> : videos.length ? <div className="discover-grid">{videos.map(video => {
         const mark = marks[video.key];
-        const status = history.get(video.key) || (mark?.local ? "past" : "");
+        const status = mark?.local ? "past" : history.get(video.key) ?? "";
         return <article key={video.key} className="video-card" data-status={status} data-membership={mark?.membership}
           data-selected={selected.has(video.key)} onContextMenu={event => {
             if (scope?.site !== "Hanime1") return;
@@ -431,7 +439,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
             aria-label={t("选择 {title}", { title: video.title })} onClick={() => toggle(video)} disabled={!connected}>
             <div className="video-cover"><Cover key={video.thumbnail} video={video} />
               <div className="video-marks">
-                {status && <span className="mark-download">{t(status === "past" ? "下载过" : "下载中")}</span>}
+                {status && <span className={status === "incomplete" ? "mark-incomplete" : "mark-download"}>{t(status === "incomplete" ? "未完成" : status === "past" ? "下载过" : "下载中")}</span>}
                 {video.version && <span>{t(video.version === "uncensored" ? "无码" : "中文字幕")}</span>}
                 {mark?.membership && <span className={`mark-${mark.membership}`}>
                   {t(mark.membership === "white" ? "白名单作者" : "黑名单作者")}</span>}
@@ -442,6 +450,11 @@ export function Discovery({ language, active, connected, connectionError, reconn
             <span className="video-title" title={video.title}>{video.title}</span>
           </button>
           <div className="video-actions">
+            <Button title={t("单独下载")} aria-label={t("单独下载") + " · " + video.title} disabled={!connected}
+              onClick={() => {
+                setSingle(video); setSingleOptions({}); setSingleFolder(undefined);
+                setReceipts({}); setSubmittedKeys([]); setMessage(""); setReview(true);
+              }}><Download size={15} /></Button>
             {taskIds.has(video.key) && <Button onClick={() => onTasks([taskIds.get(video.key)!])}>{t("查看任务")}</Button>}
             <Button title={t("在浏览器中打开")} aria-label={t("打开 {title}", { title: video.title })} disabled={!connected} onClick={() => void open(video)}><ExternalLink size={15} /></Button>
             {scope?.site === "Hanime1" && <Button disabled={!connected} onClick={() => { setConfirmed(undefined); setMenu(video); }}>{t("创作者")}</Button>}
@@ -484,14 +497,14 @@ export function Discovery({ language, active, connected, connectionError, reconn
     </dialog>
     <dialog className="discover-dialog" ref={dialog} aria-labelledby="review-title" onCancel={event => {
       if (submitting) event.preventDefault();
-    }} onClose={() => { setReview(false); setAllowUnknown(false); }}>
-      <header><h2 id="review-title">{t("审核下载 · {n} 项", { n: selected.size })}</h2>
+    }} onClose={() => { setReview(false); setSingle(undefined); setAllowUnknown(false); }}>
+      <header><h2 id="review-title">{t("审核下载 · {n} 项", { n: single ? 1 : selected.size })}</h2>
         <Button aria-label={t("关闭审核")} disabled={submitting} onClick={() => dialog.current?.close()}><X size={17} /></Button></header>
-      <BatchOptionsPanel language={language} value={batchOptions} onChange={setBatchOptions}
-        disabled={submitting} folder={{ value: batchDestination, onChange: setBatchDestination }} />
-      <ul>{[...selected.values()].map(video => <li key={video.key}><div>{video.title}
+      <BatchOptionsPanel language={language} value={single ? singleOptions : batchOptions} onChange={single ? setSingleOptions : setBatchOptions}
+        disabled={submitting} folder={single ? { value: singleFolder, onChange: setSingleFolder } : { value: batchDestination, onChange: setBatchDestination }} />
+      <ul>{(single ? [single] : [...selected.values()]).map(video => <li key={video.key}><div>{video.title}
         {receipts[video.key] && <small>{t(labels[receipts[video.key]] || "暂未提交")}</small>}</div>
-        <Button disabled={submitting} aria-label={t("移除 {title}", { title: video.title })} onClick={() => toggle(video)}><X size={15} /></Button>
+        {!single && <Button disabled={submitting} aria-label={t("移除 {title}", { title: video.title })} onClick={() => toggle(video)}><X size={15} /></Button>}
       </li>)}</ul>
       {Object.values(receipts).includes("confirm_creator") && <label>
         <input type="checkbox" checked={allowUnknown} onChange={event => setAllowUnknown(event.target.checked)} /> {t("确认继续下载创作者待确认的作品")}
@@ -502,8 +515,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
         }}>{t("查看本批任务")}</Button>}
       </p>}
       <footer className="actions">
-        <Button disabled={!connected || submitting || !selected.size} onClick={() => void submit(false)}>{t("存入待下载")}</Button>
-        <Button className="primary" disabled={!connected || submitting || !selected.size} onClick={() => void submit(true)}>
+        <Button disabled={!connected || submitting || (!single && !selected.size)} onClick={() => void submit(false)}>{t("存入待下载")}</Button>
+        <Button className="primary" disabled={!connected || submitting || (!single && !selected.size)} onClick={() => void submit(true)}>
           {t(submitting ? "提交中…" : paused ? "加入队列等待恢复" : "开始下载")}</Button>
       </footer>
     </dialog>

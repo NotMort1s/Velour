@@ -407,3 +407,7 @@ h2 { margin: 0; font-weight: 600; }
   .settings-scroll { padding-inline: 12px; }
   .preferences .notice { margin-inline: 12px; }
 }
+
+.tracking-policy { grid-column: 1 / -1; margin: 0; }
+
+.video-marks .mark-incomplete { background: #805020; }

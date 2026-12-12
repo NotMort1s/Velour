@@ -22,7 +22,7 @@ type Row = {
   errorCode?: string; phase?: string;
   complete: boolean; video: string; subtitle: string;
   resume: string; scheduledAt: number; retryAt: number;
-  workKey: string; local: boolean; queued: boolean;
+  workKey: string; local: boolean; queued: boolean; incomplete: boolean;
   source: string; creator: string; creatorLink?: string;
   canCancel: boolean; hasVideo: boolean; readOnly?: boolean;
 };
@@ -160,6 +160,7 @@ function App() {
   const [draft, setDraft] = useState("");
   const [defaultDestination, setDefaultDestination] = useState("");
   const [draftDestination, setDraftDestination] = useState<string>();
+  const importedLinks = useRef(new Set<string>());
   const [addResult, setAddResult] = useState<AddResult[]>([]);
   const [submittingLinks, setSubmittingLinks] = useState("");
   const [linkReview, setLinkReview] = useState<LinkReview>();
@@ -183,6 +184,7 @@ function App() {
     const saved = localStorage.getItem("uav-preview-theme");
     return saved === "light" || saved === "system" ? saved : "dark";
   });
+  const [trackingSettingsRequest, setTrackingSettingsRequest] = useState(0);
   const [dirtySettings, setDirtySettings] = useState(false);
   const [resetSettings, setResetSettings] = useState(0);
   const [nextPage, setNextPage] = useState<{ page: string; addFrom?: AddOrigin }>();
@@ -651,11 +653,13 @@ function App() {
         for (let index = 0; index < urls.length; index += 100) {
           setSubmittingLinks(t("正在提交第 {n} 批链接…", { n: index / 100 + 1 }));
           const result = await request<AddResult[]>("tasks.submit-draft", { urls: urls.slice(index, index + 100), start,
+            imported: urls.slice(index, index + 100).filter(url => importedLinks.current.has(url)),
             destination: draftDestination?.trim() || undefined, options: batchPayload(linkOptions),
             allowUnknown: allowUnknownLink });
           for (const item of result) {
             if (addedStatuses.has(item.status)) {
               accepted.add(item.input);
+              importedLinks.current.delete(item.input);
               if (item.jobId) startedIds.add(item.jobId);
             }
             receipts.push(item);
@@ -688,7 +692,9 @@ function App() {
         setNotice(t("所选文件中没有可用的作品链接。"));
         return;
       }
-      setDraft(previous => [...new Set([...linkInputs(previous), ...result.urls])].join("\n"));
+      const previous = new Set(linkInputs(draft));
+      for (const url of result.urls) if (!previous.has(url)) importedLinks.current.add(url);
+      setDraft([...new Set([...previous, ...result.urls])].join("\n"));
       setAddResult([]);
       setAllowUnknownLink(false);
       setNotice(t("已从文件读取 {n} 条链接，请核对后提交。", { n: result.urls.length }));
@@ -775,9 +781,13 @@ function App() {
     <Discovery language={language} active={discovering} connected={!!hello && !closing} connectionError={error} reconnect={connect}
       rows={snapshot.rows} onTasks={showTasks} downloadChanged={refresh} paused={snapshot.paused} />
     <Tracking language={language} active={tracking} connected={!!hello && !closing} error={error} reconnect={connect}
+      onSettings={() => {
+        setTrackingSettingsRequest(value => value + 1);
+        navigate("settings");
+      }}
       refreshTasks={refresh} onPending={setPendingWorks} queueRows={snapshot.rows} paused={snapshot.paused} onTasks={showTasks}
       creatorTarget={creatorTarget} onCreatorTargetUsed={() => setCreatorTarget(undefined)} />
-    <SettingsPanel active={settings} connected={!!hello && !closing} profilePath={hello?.profile}
+    <SettingsPanel trackingRequest={trackingSettingsRequest} active={settings} connected={!!hello && !closing} profilePath={hello?.profile}
       language={language} onLanguage={setLanguage}
       onDestination={setDefaultDestination}
       onCompletionPreview={style => setCompletion(current => current?.ids.length ? current : { ids: [], style })}
@@ -883,6 +893,8 @@ function App() {
         {adding && <section className="composer" aria-label={t("添加链接")}>
           <label htmlFor="links">{t("作品链接")}</label>
           <TextArea ref={linkInput} id="links" autoFocus rows={3} value={draft} readOnly={busy} onChange={event => {
+            const remaining = new Set(linkInputs(event.target.value));
+            importedLinks.current = new Set([...importedLinks.current].filter(url => remaining.has(url)));
             setDraft(event.target.value);
             setAddResult([]);
             setAllowUnknownLink(false);

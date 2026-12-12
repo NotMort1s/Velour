@@ -28,6 +28,18 @@ export function formatTaskTime(seconds: number, language: Language) {
 // Columns are Traditional Chinese, English, Japanese, and Thai.
 export type LocaleCatalog = Record<string, readonly [string, string, string, string]>;
 const labels: LocaleCatalog = {
+  "黑名单拦截范围": ["黑名單攔截範圍","Blocklist scope","ブロックリストの適用範囲","ขอบเขตรายการบล็อก"],
+  "发现页单个下载": ["探索頁單個下載","Single downloads in Discover","探索での個別ダウンロード","ดาวน์โหลดทีละรายการในหน้าค้นหา"],
+  "发现页批量下载": ["探索頁批次下載","Batch downloads in Discover","探索での一括ダウンロード","ดาวน์โหลดหลายรายการในหน้าค้นหา"],
+  "手动输入链接": ["手動輸入連結","Entered links","手入力のリンク","ลิงก์ที่ป้อนเอง"],
+  "从文件导入链接": ["從檔案匯入連結","Links from files","ファイルからのリンク","ลิงก์จากไฟล์"],
+  "剪贴板自动收集": ["剪貼簿自動收集","Clipboard collection","クリップボードの自動収集","เก็บลิงก์จากคลิปบอร์ดอัตโนมัติ"],
+  "重试任务": ["重試任務","Task retries","タスクの再試行","ลองงานอีกครั้ง"],
+  "继续已暂停任务": ["繼續已暫停任務","Resuming paused tasks","一時停止したタスクの再開","ทำงานที่หยุดไว้ต่อ"],
+  "无法识别创作者时": ["無法識別創作者時","If the creator is unknown","作者不明の場合","เมื่อไม่ทราบผู้สร้าง"],
+  "暂不提交": ["暫不提交","Hold for review","保留する","พักไว้ก่อน"],
+  "询问后提交": ["詢問後提交","Ask before submitting","確認してから送信","ถามก่อนส่ง"],
+  "单独下载": ["單獨下載","Download separately","個別にダウンロード","ดาวน์โหลดแยก"],
   "单独审核并下载": ["單獨審核並下載","Review and download this link","このリンクだけ確認してダウンロード","ตรวจสอบและดาวน์โหลดลิงก์นี้"],
   "仅显示关联任务": ["僅顯示關聯任務","Showing linked tasks only","関連するタスクのみ表示","แสดงเฉพาะงานที่เกี่ยวข้อง"],
   "显示全部任务": ["顯示全部任務","Show all tasks","すべてのタスクを表示","แสดงงานทั้งหมด"],

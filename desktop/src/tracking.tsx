@@ -40,22 +40,14 @@ const reasons: Record<string, string> = {
 const stateLabels: Record<string, string> = {
   handed: "已有任务", baseline: "历史作品", pending: "新作品", ignored: "已忽略", intent: "已提交待确认",
 };
-const checkboxes: [keyof Settings, string][] = [
-  ["subscription_check_on_startup", "打开应用时自动检查订阅"],
-  ["block_browse", "在发现页下载时拦截黑名单作者"],
-  ["block_subscription", "在订阅下载时拦截黑名单作者"],
-  ["select_skip_downloaded", "发现页全选时跳过下载过的作品"],
-  ["select_skip_blacklist", "发现页全选时跳过黑名单作者的作品"],
-  ["browse_refresh_after_creator_edit", "发现页修改名单后刷新当前页"],
-];
 const keyFor = (work: Work) => `${work.author_id}|${work.url}`;
 const canReview = (row: Candidate) => !!(row.artist && row.artist_source);
 
-export function Tracking({ language, active, connected, error, reconnect, refreshTasks, onPending, queueRows, paused, onTasks,
+export function Tracking({ language, active, connected, error, reconnect, refreshTasks, onPending, queueRows, paused, onTasks, onSettings,
   creatorTarget, onCreatorTargetUsed }:
   { language: Language; active: boolean; connected: boolean; error: string; reconnect: () => Promise<void>;
     refreshTasks: () => Promise<void>; onPending: (count: number) => void;
-    paused: boolean; onTasks: (ids?: string[]) => void; queueRows: { id: string; url: string; workKey: string }[]; creatorTarget?: string; onCreatorTargetUsed: () => void }) {
+    paused: boolean; onSettings: () => void; onTasks: (ids?: string[]) => void; queueRows: { id: string; url: string; workKey: string }[]; creatorTarget?: string; onCreatorTargetUsed: () => void }) {
   const t = translator(language, trackingLabels);
   const reasonText = (code: string) => t(reasons[code.split(":")[0]] || "暂未处理");
   const [view, setView] = useState<View>();
@@ -75,8 +67,6 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   const [recursive, setRecursive] = useState(false);
   const [resolve, setResolve] = useState<Candidate>();
   const [matchLink, setMatchLink] = useState("");
-  const [settings, setSettings] = useState<Settings>();
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [clearList, setClearList] = useState<"white" | "black">();
   const [confirmWork, setConfirmWork] = useState<Work>();
   const [assignedAuthor, setAssignedAuthor] = useState("");
@@ -217,10 +207,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
       {([["works", "新作品"], ["white", "白名单"], ["black", "黑名单"], ["review", "本地识别"]] as const).map(([id, name]) =>
         <Button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { setTab(id); setQuery(""); setPage(0); }}>{t(name)}
           {(id === "white" || id === "black") && view && ` (${view.authors.filter(row => row.list === id).length})`}</Button>)}
-      <Button aria-expanded={settingsOpen} onClick={() => {
-        setSettings(view?.settings);
-        setSettingsOpen(!settingsOpen);
-      }}>{t("追踪设置")}</Button>
+      <Button onClick={onSettings}>{t("追踪设置")}</Button>
     </nav>
     {(error || view?.error || message) && <div className="notice danger" role="alert">{error || view?.error || message}
       {error && <Button onClick={() => void reconnect()}>{t("重新连接")}</Button>}
@@ -248,17 +235,6 @@ export function Tracking({ language, active, connected, error, reconnect, refres
     </div>}
     {!!view?.retryWait && <div className="notice" role="status">{t("站点限流，距离下一次请求约 {n} 秒。", { n: view.retryWait })}</div>}
     <div className="tracking-scroll">
-      {settingsOpen && settings && <form className="tracking-settings" aria-label={t("追踪设置")} onSubmit={event => {
-        event.preventDefault(); void command("settings", { values: settings });
-      }}>
-        <label>{t("下载方式")}<select aria-label={t("下载方式")} value={settings.subscription_mode} onChange={event =>
-          setSettings({ ...settings, subscription_mode: event.target.value as Settings["subscription_mode"] })}>
-          <option value="confirm">{t("确认后下载")}</option><option value="silent">{t("静默自动下载")}</option>
-          <option value="off">{t("禁用订阅作品下载")}</option></select></label>
-        {checkboxes.map(([key, label]) => <label key={key}><input type="checkbox" checked={settings[key] === true}
-          onChange={event => setSettings({ ...settings, [key]: event.target.checked })} />{t(label)}</label>)}
-        <Button type="submit" disabled={locked || JSON.stringify(settings) === JSON.stringify(view?.settings)}>{t("保存设置")}</Button>
-      </form>}
       {tab === "works" && <>
         <div className="tracking-tools">
           <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索订阅作品")} placeholder={t("搜索作品或作者")} value={query} onChange={event => { setPage(0); setQuery(event.target.value); }} />

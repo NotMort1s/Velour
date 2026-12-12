@@ -184,7 +184,7 @@ class Workbench:
     def snapshot(self, cursor=None, *, collect_clipboard=False):
         from uav_downloader.apps.downloads import ACTIVE_STATES, QUEUED_STATES, SAVED_STATE, video_code
         from uav_downloader.core.subscriptions import work_key
-        from uav_downloader.core.task_outcome import effective_outcome, is_completed_successfully, persistent_problem
+        from uav_downloader.core.task_outcome import can_retry_video, effective_outcome, is_completed_successfully, persistent_problem
         from uav_downloader.sites.hanime1 import canonical_watch
 
         manager = self.service.manager
@@ -224,6 +224,7 @@ class Workbench:
                 'workKey': work_key(item.url), 'local': item.local,
                 'source': item.task_source, 'creator': item.creator_name,
                 'canCancel': item.can_cancel and not read_only, 'hasVideo': item.has_video, 'readOnly': read_only,
+                'incomplete': not read_only and can_retry_video(item),
                 'queued': not read_only and item.state in ACTIVE_STATES | QUEUED_STATES | {SAVED_STATE, '已暫停'}
                 and item.state not in {'取消中', '停止中'},
                 'state': item.state, 'action': '' if read_only else item.action, 'progress': item.progress,
@@ -323,6 +324,10 @@ class Workbench:
             raise ValueError('每次可提交 1 至 100 条作品链接。')
         destination = batch_destination(params, self.destination)
         options = batch_options(params)
+        imported = params.get('imported', [])
+        if not isinstance(imported, list) or len(imported) > len(urls) or any(url not in urls for url in imported):
+            raise ValueError('导入链接与当前批次不一致。')
+        options['imported'] = frozenset(imported)
         result = self.service.submit(
             'submit_link_draft', '\n'.join(urls), destination, params.get('start') is True, options,
         ).result()

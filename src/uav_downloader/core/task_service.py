@@ -231,7 +231,9 @@ class TaskService:
         if action in {'enqueue_urls', 'queue_urls'}:
             return [(url, 'links') for url in input_urls(args[0])]
         if action == 'submit_link_draft':
-            return [(url, 'links') for _, url in draft_links(args[0]) if url]
+            imported = args[3].get('imported', ()) if len(args) > 3 and args[3] else ()
+            return [(url, 'file_import' if raw in imported else 'links')
+                    for raw, url in draft_links(args[0]) if url]
         if action in {'download_all', 'download_selected'}:
             return [(item.url, 'retry') for item in self.download_candidates(args[1] if action == 'download_selected' else None)]
         if action == 'submit_links_and_download':
@@ -336,7 +338,8 @@ class TaskService:
                 except ValueError:
                     row['status'] = 'queue_capacity'
                     continue
-            args = (url if start else {'url': url}, dest, 'links',
+            entry = 'file_import' if options and raw in options.get('imported', ()) else 'links'
+            args = (url if start else {'url': url}, dest, entry,
                     bool(options and options.get('allow_unknown') is True), batch,
                     bool(options and options.get('apply_to_saved') is True))
             try:
