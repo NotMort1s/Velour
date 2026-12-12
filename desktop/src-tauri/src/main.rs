@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{Emitter, Manager};
+mod file_review;
 mod migration;
 mod launch;
 mod update_install;
@@ -249,7 +250,7 @@ async fn subtitle_local_files(app: tauri::AppHandle, window: tauri::WebviewWindo
 }
 
 #[derive(Clone, Copy)]
-enum PickerKind { Folder, LegacyQueue, QueueExport, LinkLists, LocalVideos }
+enum PickerKind { Folder, LegacyQueue, QueueExport, LinkLists, LocalVideos, Mixed }
 
 async fn pick_path(window: tauri::WebviewWindow, kind: PickerKind, language: Option<String>) -> Result<Option<String>, String> {
     Ok(pick_paths(window, kind, language).await?.into_iter().next())
@@ -296,7 +297,7 @@ fn show_picker(owner: isize, kind: PickerKind, locale: usize) -> windows::core::
             PickerKind::Folder => FOS_PICKFOLDERS,
             PickerKind::LegacyQueue => FOS_FILEMUSTEXIST,
             PickerKind::QueueExport => FOS_OVERWRITEPROMPT,
-            PickerKind::LinkLists | PickerKind::LocalVideos => FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT,
+            PickerKind::Mixed | PickerKind::LinkLists | PickerKind::LocalVideos => FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT,
         };
         picker.SetOptions(picker.GetOptions()? | options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
         let title = match kind {
@@ -311,6 +312,9 @@ fn show_picker(owner: isize, kind: PickerKind, locale: usize) -> windows::core::
             PickerKind::QueueExport => [
                 w!("导出任务记录"), w!("匯出任務記錄"), w!("Export task records"),
                 w!("タスク履歴をエクスポート"), w!("ส่งออกประวัติงาน"),
+            ],
+            PickerKind::Mixed => [
+                w!("添加文件"), w!("新增檔案"), w!("Add files"), w!("ファイルを追加"), w!("เพิ่มไฟล์"),
             ],
             PickerKind::LinkLists => [
                 w!("从文件读入链接"), w!("從檔案讀入連結"), w!("Import links from files"),
@@ -337,6 +341,10 @@ fn show_picker(owner: isize, kind: PickerKind, locale: usize) -> windows::core::
                 picker.SetDefaultExtension(w!("csv"))?;
                 picker.SetFileName(w!("UAV-Browser-tasks"))?;
             }
+            PickerKind::Mixed => {
+                picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Lists / Videos"),
+                    pszSpec: w!("*.txt;*.csv;*.json;*.mp4;*.mkv;*.ts;*.mov;*.m4v;*.webm;*.avi") }])?;
+            }
             PickerKind::LinkLists => {
                 picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("TXT / CSV / JSON"), pszSpec: w!("*.txt;*.csv;*.json") }])?;
             }
@@ -355,7 +363,7 @@ fn show_picker(owner: isize, kind: PickerKind, locale: usize) -> windows::core::
             CoTaskMemFree(Some(name.0.cast()));
             path.map_err(Into::into)
         };
-        if matches!(kind, PickerKind::LinkLists | PickerKind::LocalVideos) {
+        if matches!(kind, PickerKind::Mixed | PickerKind::LinkLists | PickerKind::LocalVideos) {
             let items = picker.cast::<IFileOpenDialog>()?.GetResults()?;
             return (0..items.GetCount()?).map(|index| path_of(items.GetItemAt(index)?)).collect();
         }
@@ -437,13 +445,18 @@ fn main() {
     let initial = (url.is_some() || destination.is_some()).then(|| json!({"url": url, "destination": destination}));
     tauri::Builder::default()
         .manage(Core::default())
+        .manage(file_review::Pending::default())
         .manage(completion::Completion::default())
         .manage(StartupDraft(Mutex::new(initial)))
         .setup(move |app| {
+            if let Some(window) = app.get_webview_window("main") {
+                file_review::install(&window)?;
+            }
             app.manage(migration::Profiles::new(app.path().app_local_data_dir()?, profile));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            file_review::pick_files, file_review::finish_files,
             core_request, choose_download_folder, choose_migration_queue, export_queue, read_link_files, subtitle_local_files,
             resolve_close, take_startup_draft,
             migration::migration_status, migration::migration_prepare, migration::migration_select,

@@ -49,6 +49,10 @@ class Workbench:
         config.load_cf_overrides()
         self.queue = config.queue_csv_path()
         self.service = TaskService(self.queue, subscriber=Subscriber(self.queue))
+        from functools import partial
+        from uav_downloader.core.url_import import file_urls
+
+        self.service.files.reader = partial(file_urls, max_json_urls=None)
         self.service.ready.result()
         self.question = None
         self.discovery = None
@@ -96,6 +100,8 @@ class Workbench:
             directory.mkdir(parents=True, exist_ok=True)
             os.startfile(directory)
             return {'opened': True}
+        if method == 'tasks.import-files':
+            return self.import_files(params)
         if method == 'tasks.read-link-files':
             return self.read_link_files(params)
         if method == 'tasks.local-subtitles':
@@ -383,6 +389,28 @@ class Workbench:
             raise ValueError('请选择应用数据目录之外的导出文件。')
         self.service.submit('export', str(path)).result()
         return {'path': str(path)}
+
+    def import_files(self, params):
+        from uav_downloader.core.subscriptions import VIDEO_EXTENSIONS
+        from uav_downloader.entrypoints.workbench_batch import batch_destination
+
+        values = params.get('paths')
+        if not isinstance(values, list) or not values or any(not isinstance(path, str) for path in values):
+            raise ValueError('请选择要导入的文件。')
+        lists, videos = [], []
+        for value in dict.fromkeys(values):
+            path = Path(value)
+            if not path.is_absolute() or path.is_symlink() or not path.is_file():
+                continue
+            if path.suffix.lower() in VIDEO_EXTENSIONS:
+                videos.append(str(path.resolve()))
+            elif path.suffix.lower() in {'.txt', '.csv', '.json'}:
+                lists.append(str(path.resolve()))
+        destination = batch_destination(params, self.destination)
+        added = self.service.submit('local_subtitles', videos).result() if videos else 0
+        if lists:
+            self.service.submit('import_files', lists, destination).result()
+        return {'lists': len(lists), 'videos': added, 'skipped': len(values) - len(lists) - added}
 
     def read_link_files(self, params):
         from threading import Event

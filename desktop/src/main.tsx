@@ -29,6 +29,12 @@ type Row = {
 type Imports = { running: number; paused: number; stopping: number; added: number };
 type Decision = "remove" | "cancel" | "cancel_all" | "clear_all";
 type Snapshot = { imports?: Imports; rows: Row[]; cursor: string | null; paused: boolean };
+type FileReview = { id: number; paths: string[] };
+function fileKind(path: string) {
+  if (/\.(txt|csv|json)$/i.test(path)) return "后台导入链接";
+  if (/\.(mp4|mkv|ts|mov|m4v|webm|avi)$/i.test(path)) return "本地字幕";
+  return "跳过";
+}
 type CreatorQuestion = { token: string; url: string };
 type Update = { question?: CreatorQuestion | null; imports?: Imports; cursor: string; paused: boolean; notices: string[]; completion?: Completion; clipboardAdded?: number } & (
   { rows: Row[] } | { base: string; changes: Row[]; order?: string[] }
@@ -206,6 +212,8 @@ function App() {
     return snapshot.rows.filter(row => ids.has(row.id) && row.action !== "start"
       && ["active", "queued"].includes(row.category)).length;
   }, [snapshot.rows, taskDecision]);
+  const [fileReview, setFileReview] = useState<FileReview>();
+  const fileDialog = useRef<HTMLDialogElement>(null);
   const taskDialog = useRef<HTMLDialogElement>(null);
   const linkReviewDialog = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -505,6 +513,10 @@ function App() {
     const keep = (cleanup: () => void) => {
       if (disposed) cleanup(); else listeners.push(cleanup);
     };
+    void listen<FileReview>("uav-file-review", event => {
+      setFileReview(event.payload);
+      if (!fileDialog.current?.open) fileDialog.current?.showModal();
+    }).then(keep).catch(() => {});
     void listen("uav-closing", () => {
       setClosing(true);
       setCloseFailure(null);
@@ -727,6 +739,56 @@ function App() {
     });
   }
 
+  const drop = useEffectEvent((event: DragEvent) => {
+    event.preventDefault();
+    const data = event.dataTransfer;
+    if (!data || !hello || busy || document.querySelector("dialog[open]")) return;
+    if (data.files.length) {
+      const host = (window as unknown as { chrome?: { webview?: {
+        postMessageWithAdditionalObjects?: (message: string, files: File[]) => void;
+      } } }).chrome?.webview;
+      if (host?.postMessageWithAdditionalObjects) {
+        host.postMessageWithAdditionalObjects("uav-file-drop", Array.from(data.files));
+      } else {
+        setNotice(t("请使用添加文件按钮选择文件"));
+      }
+      return;
+    }
+    const urls = linkInputs(data.getData("text/plain") || data.getData("text/uri-list"))
+      .filter(url => /^https?:\/\//i.test(url));
+    if (!urls.length) return;
+    setDraft(previous => [...new Set([...linkInputs(previous), ...urls])].join("\n"));
+    setAddResult([]);
+    setAllowUnknownLink(false);
+    navigate("downloads", true);
+  });
+  useEffect(() => {
+    const allow = (event: DragEvent) => event.preventDefault();
+    const receive = (event: DragEvent) => drop(event);
+    window.addEventListener("dragover", allow);
+    window.addEventListener("drop", receive);
+    return () => {
+      window.removeEventListener("dragover", allow);
+      window.removeEventListener("drop", receive);
+    };
+  }, []);
+
+  function finishFiles(accepted: boolean) {
+    if (!fileReview) return;
+    const { id } = fileReview;
+    setFileReview(undefined);
+    fileDialog.current?.close();
+    if (!accepted) {
+      void invoke("finish_files", { id, accepted }).catch(() => {});
+      return;
+    }
+    void mutate(async () => {
+      const result = await invoke<{ lists: number; videos: number; skipped: number }>("finish_files",
+        { id, accepted, destination: adding ? draftDestination?.trim() || null : null });
+      setNotice(t("后台导入 {lists} 个列表，字幕任务 {videos} 项，跳过 {skipped} 项。", result));
+    });
+  }
+
   function readLinkFiles() {
     void mutate(async () => {
       const result = await invoke<{ urls: string[] } | null>("read_link_files", { language });
@@ -877,6 +939,18 @@ function App() {
         </footer>
       </>}
     </dialog>
+    <dialog className="discover-dialog" ref={fileDialog} aria-label={t("添加文件")}
+      onCancel={event => { event.preventDefault(); finishFiles(false); }}>
+      <h2>{t("添加文件")} · {fileReview?.paths.length}</h2>
+      <p>{t("链接存入待下载，视频使用当前字幕设置。")}</p>
+      <p>{t("下载目录")} · {(adding && draftDestination?.trim()) || defaultDestination}</p>
+      <ul>{fileReview?.paths.map((path, index) => <li key={index}><div>{t(fileKind(path))}<small>{path}</small></div></li>)}</ul>
+      <footer className="actions">
+        <Button onClick={() => finishFiles(false)}>{t("取消")}</Button>
+        <Button disabled={!hello || busy || !fileReview?.paths.some(path => fileKind(path) !== "跳过")}
+          onClick={() => finishFiles(true)}>{t("确认导入")}</Button>
+      </footer>
+    </dialog>
     <dialog className="discover-dialog" ref={taskDialog} aria-labelledby="task-decision">
       <h2 id="task-decision">{t(taskDecision?.action === "clear_all" ? "清空全部任务记录"
         : taskDecision?.action === "cancel_all" ? "取消全部任务及导入" : taskDecision?.action === "remove" ? "移除任务记录？" : "取消所选任务？")}</h2>
@@ -954,6 +1028,8 @@ function App() {
             setAllowUnknownLink(false);
           }} placeholder={t("粘贴作品链接，每行一条")} />
           <div className="actions">
+            <Button disabled={!hello || busy} onClick={() => void invoke("pick_files", { language }).catch(error => setNotice(String(error)))}>
+              {t("添加文件")}</Button>
             <Button disabled={!hello || busy} onClick={readLinkFiles}>{t("从文件读入链接")}</Button>
             <Button disabled={!hello || busy} onClick={selectDownloadFolder}>{t("选择本批下载目录")}</Button>
             {draftDestination && <Button disabled={busy} onClick={() => setDraftDestination(undefined)}>{t("使用默认目录")}</Button>}
@@ -1013,6 +1089,9 @@ function App() {
                 {t(snapshot.paused ? "将全部已暂停任务重新加入队列" : "继续全部已暂停任务")}</DropdownMenu.Item>
               <DropdownMenu.Item onSelect={() => void mutate(async () => { await request("tasks.open-destination"); })}>
                 {t("打开默认下载目录")}</DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={() => requestAnimationFrame(() => {
+                void invoke("pick_files", { language }).catch(error => setNotice(String(error)));
+              })}>{t("添加文件")}</DropdownMenu.Item>
               <DropdownMenu.Item onSelect={saveQueue}>{t("立即保存队列")}</DropdownMenu.Item>
               <DropdownMenu.Item disabled={!snapshot.rows.length}
                 onSelect={() => requestAnimationFrame(exportQueue)}>{t("导出任务记录")}</DropdownMenu.Item>
