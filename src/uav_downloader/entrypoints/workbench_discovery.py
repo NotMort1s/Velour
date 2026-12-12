@@ -92,6 +92,7 @@ class Discovery:
         self.revision = 0
         self.pending = None
         self.credits = None
+        self.credits_cancelled = False
         self.page = []
         self.categories = {}
         self.known = {}
@@ -169,6 +170,7 @@ class Discovery:
         self.stop = stop = StopContext()
         self.revision += 1
         self.page, self.credits = [], None
+        self.credits_cancelled = False
 
         def fetch():
             with stop_scope(stop):
@@ -181,6 +183,20 @@ class Discovery:
         self.requested = site, page, config.get_proxy_mode()
         self.result = None
         return {'revision': self.revision}
+
+    def cancel(self, revision, *, credits_only=False):
+        if type(revision) is not int or revision != self.revision or self.pending is None:
+            return {'accepted': False}
+        self.credit_stop.request(StopReason.CANCEL)
+        self.credits_cancelled = True
+        if self.credits is not None:
+            self.credits.cancel()
+        if not credits_only:
+            self.stop.request(StopReason.CANCEL)
+            self.pending.cancel()
+            self.page = []
+            self.result = {'status': 'cancelled'}
+        return {'accepted': True}
 
     def status(self, revision):
         if revision != self.revision or self.pending is None:
@@ -232,6 +248,8 @@ class Discovery:
     def credit_status(self, revision):
         if revision != self.revision:
             return {'status': 'stale'}
+        if self.credits_cancelled:
+            return {'status': 'cancelled'}
         subscriber = self.service.subscriber
         urls = [self.known[key]['url'] for key in self.page if canonical_watch(self.known[key]['url'])]
         if not urls or not subscriber:
@@ -252,7 +270,7 @@ class Discovery:
         try:
             return {'status': 'ready', 'marks': {work_key(url): mark for url, mark in self.credits.result().items()}}
         except (OSError, sqlite3.Error, ValueError):
-            return {'status': 'ready', 'marks': {}}
+            return {'status': 'unavailable'}
 
     def selection(self, keys):
         if (not isinstance(keys, list) or len(keys) > 4000

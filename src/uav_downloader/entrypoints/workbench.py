@@ -148,6 +148,8 @@ class Workbench:
             return browser.status(params.get('revision'))
         if method == 'browse.credits':
             return browser.credit_status(params.get('revision'))
+        if method == 'browse.cancel':
+            return browser.cancel(params.get('revision'), credits_only=params.get('creditsOnly') is True)
         if method == 'browse.select':
             return browser.selection(params.get('keys'))
         if method == 'browse.submit':

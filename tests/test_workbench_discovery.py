@@ -105,6 +105,41 @@ def test_discovery_ignores_replaced_search_and_keeps_cross_page_draft(tmp_path, 
             assert app.execute('app.shutdown', {})['saved']
 
 
+def test_discovery_cancellation_is_scoped_to_the_requested_revision(tmp_path, monkeypatch):
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    app = Workbench(tmp_path)
+    fetching = threading.Event()
+    stopped = threading.Event()
+
+    def fetch(site, base, query, page, language, *, cancel_check):
+        if page == 1:
+            fetching.set()
+            deadline = time.monotonic() + 2
+            while not cancel_check() and time.monotonic() < deadline:
+                time.sleep(.01)
+            if cancel_check():
+                stopped.set()
+        return {'categories': [], 'videos': []}
+
+    app.discovery = Discovery(app.service, app.queue, app.destination, fetcher=fetch)
+    try:
+        first = app.execute('browse.load', {'site': 'Hanime1'})
+        assert fetching.wait(2)
+        assert app.execute('browse.cancel', first) == {'accepted': True}
+        assert stopped.wait(2)
+        assert app.execute('browse.status', first) == {'status': 'cancelled'}
+        second = app.execute('browse.load', {'site': 'Hanime1', 'page': 2})
+        assert app.execute('browse.cancel', first) == {'accepted': False}
+        app.discovery.pending.result(timeout=2)
+        assert app.execute('browse.status', second)['status'] == 'ready'
+        assert app.execute('browse.cancel', {**second, 'creditsOnly': True}) == {'accepted': True}
+        assert app.execute('browse.credits', second) == {'status': 'cancelled'}
+        assert app.execute('browse.status', second)['status'] == 'ready'
+    finally:
+        assert app.execute('app.shutdown', {})['saved']
+
+
 def test_discovery_diagnostic_excludes_request_details(tmp_path, monkeypatch):
     monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))

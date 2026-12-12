@@ -22,7 +22,7 @@ type Failure = { status: "error"; message: string; diagnostic?: Record<string, s
 type Scope = { site: string; query: string; page: number; category: string; filters: Record<string, string | string[]> };
 type QueueRow = { workKey: string; local: boolean; video: string; queued: boolean };
 type Receipt = { key: string; status: string };
-type Pending = { status: "loading" | "stale" };
+type Pending = { status: "loading" | "stale" | "cancelled" | "unavailable" };
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method: `browse.${method}`, params });
 const delay = () => new Promise<void>(resolve => setTimeout(resolve, 220));
@@ -70,6 +70,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
   const [marks, setMarks] = useState<Record<string, Mark>>({});
   const [checking, setChecking] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [listingCancelled, setListingCancelled] = useState(false);
+  const [creditsIncomplete, setCreditsIncomplete] = useState(false);
   const [draftFilters, setDraftFilters] = useState<Scope["filters"]>({});
   const [filterOpen, setFilterOpen] = useState(false);
   const [tagQuery, setTagQuery] = useState("");
@@ -90,6 +92,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
   const decision = useRef<HTMLDialogElement>(null);
   const tagDialog = useRef<HTMLDialogElement>(null);
   const serial = useRef(0);
+  const loadRequest = useRef<Promise<{ revision: number }> | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const ready = useRef(false);
 
@@ -118,17 +121,21 @@ export function Discovery({ language, active, connected, connectionError, reconn
     setScope(next);
     setJumpPage("");
     setLoading(true);
+    setListingCancelled(false);
+    setCreditsIncomplete(false);
     setFailure(undefined);
     setMarks({});
     setChecking(false);
     setMessage("");
     try {
-      const { revision } = await request<{ revision: number }>("load", next);
+      const started = request<{ revision: number }>("load", next);
+      loadRequest.current = started;
+      const { revision } = await started;
       while (current === serial.current) {
         const reply = await request<Listing | Failure | Pending>("status", { revision });
         if (current !== serial.current) return;
         if (reply.status === "error") { setFailure(reply); return; }
-        if (reply.status === "stale") return;
+        if (reply.status === "stale" || reply.status === "cancelled") return;
         if (reply.status === "ready") {
           listingReady = true;
           setListing(reply);
@@ -141,7 +148,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
             const credit = await request<Pending | { status: "ready"; marks: Record<string, Mark> }>("credits", { revision });
             if (current !== serial.current) return;
             if (credit.status === "ready") { setMarks(credit.marks); return; }
-            if (credit.status === "stale") return;
+            if (credit.status === "stale" || credit.status === "cancelled") return;
+            if (credit.status === "unavailable") throw new Error("Creator lookup unavailable");
             await delay();
           }
           return;
@@ -150,7 +158,10 @@ export function Discovery({ language, active, connected, connectionError, reconn
       }
     } catch (error) {
       if (current === serial.current) {
-        if (listingReady) setMessage(t("部分创作者暂时无法识别。"));
+        if (listingReady) {
+          setCreditsIncomplete(true);
+          setMessage(t("部分创作者暂时无法识别。"));
+        }
         else setFailure({ status: "error", message: String(error) });
       }
     } finally {
@@ -159,6 +170,22 @@ export function Discovery({ language, active, connected, connectionError, reconn
         setChecking(false);
       }
     }
+  }
+
+  function cancelLoad(creditsOnly: boolean) {
+    const started = loadRequest.current;
+    const current = ++serial.current;
+    setLoading(false);
+    setChecking(false);
+    if (creditsOnly) {
+      setCreditsIncomplete(true);
+      setMessage(t("已停止创作者识别，已识别的标记已保留。"));
+    } else {
+      setListingCancelled(true);
+    }
+    void started?.then(({ revision }) => request("cancel", { revision, creditsOnly })).catch(error => {
+      if (current === serial.current) setMessage(String(error));
+    });
   }
 
   useEffect(() => {
@@ -215,7 +242,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
     let skipped = 0;
     for (const video of listing?.videos ?? []) {
       if ((options?.skipDownloaded && (history.get(video.key) === "past" || marks[video.key]?.local))
-          || (options?.skipBlacklist && marks[video.key]?.membership === "black")) {
+          || (options?.skipBlacklist && (marks[video.key]?.membership === "black"
+            || (creditsIncomplete && !marks[video.key]?.checked)))) {
         skipped++;
       } else {
         next.set(video.key, video);
@@ -270,7 +298,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
   }
 
   const videos = listing?.videos ?? [];
-  const choiceReady = connected && !loading && !failure && (!checking || !options?.skipBlacklist);
+  const choiceReady = connected && !loading && !listingCancelled && !failure && (!checking || !options?.skipBlacklist);
   return <main className="main discovery" hidden={!active}>
     <header className="page-header">
       <div><h1>{t("发现")}</h1><p>{scope?.site ? `${scope.site} · ${t("第 {page} 页", { page: scope.page })}` : t("选择站点查看作品")}</p></div>
@@ -338,12 +366,16 @@ export function Discovery({ language, active, connected, connectionError, reconn
     </section>}
     <div className="discover-actions">
       <Button disabled={!choiceReady || !videos.length} onClick={selectPage}>{t("全选本页")}</Button>
-      <Button disabled={!videos.some(video => selected.has(video.key))} onClick={() => {
+      <Button disabled={loading || !!failure || listingCancelled || !videos.some(video => selected.has(video.key))} onClick={() => {
         const next = new Map(picks.current);
         videos.forEach(video => next.delete(video.key));
         select(next);
       }}>{t("取消本页选择")}</Button>
-      {checking && <span role="status">{t("正在识别本页创作者…")}</span>}
+      {loading && <Button onClick={() => cancelLoad(false)}>{t("停止加载")}</Button>}
+      {checking && <>
+        <span role="status">{t("正在识别本页创作者…")}</span>
+        <Button onClick={() => cancelLoad(true)}>{t("停止识别")}</Button>
+      </>}
     </div>
     {connectionError && <div className="notice danger" role="alert">{connectionError}
       <Button onClick={() => void reconnect()}>{t("重新连接")}</Button>
@@ -351,7 +383,10 @@ export function Discovery({ language, active, connected, connectionError, reconn
     {message && !review && <div className="notice" role="status">{message}</div>}
     {options?.draftError && <div className="notice" role="status">{t("上次选择无法读取。草稿文件已保留。")}</div>}
     <div className="discover-body" ref={grid} aria-busy={loading}>
-      {failure ? <section className="discover-state" role="alert">
+      {listingCancelled ? <section className="discover-state" role="status">
+        <h2>{t("已停止加载作品")}</h2>
+        {scope && <Button onClick={() => void load(scope)} disabled={!connected}>{t("重试")}</Button>}
+      </section> : failure ? <section className="discover-state" role="alert">
         <h2>{t("无法加载作品")}</h2>
         <p>{t(diagnostics[String(failure.diagnostic?.reason)] || failure.message)}</p>
         {failure.diagnostic && <dl className="discover-diagnostic">
@@ -407,7 +442,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
     {scope && <footer className="discover-pagination">
       <Button disabled={!connected || loading || scope.page <= 1} onClick={() => void load({ ...scope, page: scope.page - 1 })}><ChevronLeft size={16} /> {t("上一页")}</Button>
       <span>{t("第 {page} 页", { page: scope.page })}</span>
-      <Button disabled={!connected || loading || !!failure || !listing?.hasNext || scope.page >= 10000} onClick={() => void load({ ...scope, page: scope.page + 1 })}>{t("下一页")} <ChevronRight size={16} /></Button>
+      <Button disabled={!connected || loading || listingCancelled || !!failure || !listing?.hasNext || scope.page >= 10000} onClick={() => void load({ ...scope, page: scope.page + 1 })}>{t("下一页")} <ChevronRight size={16} /></Button>
       <form className="page-jump" onSubmit={event => {
         event.preventDefault();
         if (connected && !loading && validPage) void load({ ...scope, page: pageTarget });
