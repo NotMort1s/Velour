@@ -64,6 +64,8 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   const directoryEdited = useRef(false);
   const [link, setLink] = useState("");
   const authorLinkInput = useRef<HTMLInputElement>(null);
+  const [reviewFilter, setReviewFilter] = useState<"confirmed" | "unresolved">("confirmed");
+  const [reviewSearch, setReviewSearch] = useState("");
   const [recursive, setRecursive] = useState(false);
   const [resolve, setResolve] = useState<Candidate>();
   const [matchLink, setMatchLink] = useState("");
@@ -180,7 +182,29 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   const review = view?.review ?? [];
   const confirmed = review.filter(canReview);
   const unresolved = review.filter(row => !canReview(row));
-  const reviewPicked = confirmed.filter(row => candidates.has(row.candidate));
+  const reviewTerm = reviewSearch.trim().toLocaleLowerCase();
+  const matchesReview = (row: Candidate) => !reviewTerm || [row.artist, row.file, row.title, row.url, ...(row.files ?? [])]
+    .some(value => value?.toLocaleLowerCase().includes(reviewTerm));
+  const visibleConfirmed = confirmed.filter(matchesReview);
+  const visibleUnresolved = unresolved.filter(matchesReview);
+  const showConfirmed = !!confirmed.length && (reviewFilter === "confirmed" || !unresolved.length);
+  const reviewPicked = visibleConfirmed.filter(row => candidates.has(row.candidate));
+  function resetReview() {
+    setCandidates(new Set());
+    setReviewSearch("");
+    setReviewFilter("confirmed");
+  }
+  async function chooseDirectory() {
+    try {
+      const folder = await invoke<string | null>("choose_download_folder", { language });
+      if (folder) {
+        directoryEdited.current = true;
+        setDirectory(folder);
+      }
+    } catch (problem) {
+      setMessage(String(problem));
+    }
+  }
   const locked = !connected || pending || !!view?.busy;
   const submitLocked = !picked.length || picked.length > 1000 || !connected || pending || view?.transferring || mode === "off";
   const state = view?.progress ?? {};
@@ -271,6 +295,12 @@ export function Tracking({ language, active, connected, error, reconnect, refres
             asked: view.receipt.requested, added: view.receipt.added ?? 0,
             duplicate: view.receipt.duplicates ?? 0, started: view.receipt.started ?? 0,
           })}
+          {!!Object.keys(view.receipt.skipped ?? {}).length && <details>
+            <summary>{t("已跳过")} ({Object.keys(view.receipt.skipped ?? {}).length})</summary>
+            <ul>{Object.entries(view.receipt.skipped ?? {}).map(([url, code]) =>
+              <li key={url}>{updates?.find(row => row.url === url)?.title || url} · {reasonText(code)} ({code.split(":")[0]})</li>
+            )}</ul>
+          </details>}
           {!!batchIds.length && <Button onClick={() => onTasks(batchIds)}>{t("查看本批任务")}</Button>}
         </div>}
         <ul className="tracking-list" aria-label={t("订阅作品")}>{works.slice(first, first + pageSize).map(row => {
@@ -329,24 +359,33 @@ export function Tracking({ language, active, connected, error, reconnect, refres
       </>}
       {tab === "review" && <>
         <form className="tracking-tools" onSubmit={event => {
-          event.preventDefault(); setCandidates(new Set()); void command("scan", { directory, recursive });
+          event.preventDefault(); resetReview(); void command("scan", { directory, recursive });
         }}>
           <input aria-label={t("作品目录")} placeholder={t("输入本地作品目录")} value={directory} onChange={event => {
             directoryEdited.current = true; setDirectory(event.target.value);
           }} />
+          <Button type="button" disabled={locked} onClick={() => void chooseDirectory()}>{t("选择目录")}</Button>
           <label><input type="checkbox" checked={recursive} onChange={event => setRecursive(event.target.checked)} /> {t("包含子目录")}</label>
           <Button type="submit" disabled={locked || !directory.trim()}>{t("从本地作品找作者")}</Button>
         </form>
         <form className="tracking-tools" onSubmit={event => {
-          event.preventDefault(); setCandidates(new Set()); void command("identify", { url: link });
+          event.preventDefault(); resetReview(); void command("identify", { url: link });
         }}>
           <input ref={authorLinkInput} aria-label={t("Hanime1 作品链接")} placeholder={t("输入 Hanime1 作品链接")} value={link} onChange={event => setLink(event.target.value)} />
           <Button type="submit" disabled={locked || !link.trim()}>{t("识别链接作者")}</Button>
         </form>
         <section className="tracking-review">
-          <h2>{t("已识别 · {n}", { n: confirmed.length })}</h2>
-          {confirmed.length > 0 && <div className="actions">
-            <Button onClick={() => setCandidates(new Set(confirmed.map(row => row.candidate)))}>{t("全选已识别")}</Button>
+          <div className="tracking-tools">
+            <Button aria-pressed={showConfirmed} disabled={!confirmed.length} onClick={() => setReviewFilter("confirmed")}>
+              {t("已识别 · {n}", { n: confirmed.length })}</Button>
+            <Button aria-pressed={!showConfirmed && !!unresolved.length} disabled={!unresolved.length} onClick={() => setReviewFilter("unresolved")}>
+              {t("待确认 · {n}", { n: unresolved.length })}</Button>
+            <SearchInput aria-label={t("搜索作品或作者")} placeholder={t("搜索作品或作者")} value={reviewSearch}
+              onChange={event => setReviewSearch(event.target.value)} />
+          </div>
+          {showConfirmed && <div className="actions">
+            <Button onClick={() => setCandidates(new Set(visibleConfirmed.map(row => row.candidate)))}>{t("全选已识别")}</Button>
+            <Button disabled={!candidates.size} onClick={() => setCandidates(new Set())}>{t("清除选择")}</Button>
             <Button disabled={locked || !reviewPicked.length} onClick={() => void command("apply", {
               target: "white", candidates: reviewPicked.map(row => row.candidate),
             })}>{t("加入白名单 · {n}", { n: reviewPicked.length })}</Button>
@@ -354,19 +393,18 @@ export function Tracking({ language, active, connected, error, reconnect, refres
               target: "black", candidates: reviewPicked.map(row => row.candidate),
             })}>{t("加入黑名单 · {n}", { n: reviewPicked.length })}</Button>
           </div>}
-          <ul className="tracking-list">{confirmed.map(row => <li key={row.candidate}>
+          {showConfirmed ? <ul className="tracking-list">{visibleConfirmed.map(row => <li key={row.candidate}>
             <input type="checkbox" aria-label={t("选择 {title}", { title: row.artist ?? "" })} checked={candidates.has(row.candidate)}
               onChange={event => setCandidates(toggle(candidates, row.candidate, event.target.checked))}/>
             <div className="tracking-description"><strong>{row.artist}</strong>
               <small title={row.files?.join("\n")}>{row.file || row.title || row.url}{row.files && row.files.length > 1 ? t(" 等 {n} 个文件", { n: row.files.length }) : ""}</small>
             </div>
-          </li>)}</ul>
-          <h2>{t("待确认 · {n}", { n: unresolved.length })}</h2>
-          <ul className="tracking-list">{unresolved.map(row => <li key={row.candidate}>
+          </li>)}</ul> :
+          <ul className="tracking-list">{visibleUnresolved.map(row => <li key={row.candidate}>
             <div className="tracking-description"><strong>{row.file || row.title || row.url || t("未知作品")}</strong>
               <small>{reasonText(row.reason || "unknown_creator")}</small></div>
             {row.file && <Button disabled={locked} onClick={() => { setResolve(row); setMatchLink(""); merge.current?.showModal(); }}>{t("关联作品链接")}</Button>}
-          </li>)}</ul>
+          </li>)}</ul>}
         </section>
       </>}
     </div>

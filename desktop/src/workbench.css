@@ -413,3 +413,6 @@ h2 { margin: 0; font-weight: 600; }
 .video-marks .mark-incomplete { background: #805020; }
 
 .task-status-filter { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+
+.tracking-tools button[aria-pressed="true"] { background: var(--selection); }
+.tracking .notice details[open] { max-height: 10rem; overflow: auto; overflow-wrap: anywhere; }
