@@ -22,12 +22,14 @@ type Row = {
   errorCode?: string; phase?: string;
   complete: boolean; video: string; subtitle: string;
   resume: string; scheduledAt: number; retryAt: number;
-  workKey: string; local: boolean; queued: boolean; incomplete: boolean;
+  category: string; workKey: string; local: boolean; queued: boolean; incomplete: boolean;
   source: string; creator: string; creatorLink?: string;
   canCancel: boolean; hasVideo: boolean; readOnly?: boolean;
 };
-type Snapshot = { rows: Row[]; cursor: string | null; paused: boolean };
-type Update = { cursor: string; paused: boolean; notices: string[]; completion?: Completion; clipboardAdded?: number } & (
+type Imports = { running: number; paused: number; stopping: number; added: number };
+type Decision = "remove" | "cancel" | "cancel_all" | "clear_all";
+type Snapshot = { imports?: Imports; rows: Row[]; cursor: string | null; paused: boolean };
+type Update = { imports?: Imports; cursor: string; paused: boolean; notices: string[]; completion?: Completion; clipboardAdded?: number } & (
   { rows: Row[] } | { base: string; changes: Row[]; order?: string[] }
 );
 type Hello = { protocol: number; profile: string; destination: string; theme?: Theme; lang?: Language };
@@ -114,16 +116,16 @@ const addStatus: Record<string, string> = {
 const addedStatuses = new Set(["saved_new", "started_new", "started_existing", "listing_submitted"]);
 
 function applyUpdate(current: Snapshot, value: Update): Snapshot | null {
-  if ("rows" in value) return { rows: value.rows, cursor: value.cursor, paused: value.paused };
+  if ("rows" in value) return { rows: value.rows, cursor: value.cursor, paused: value.paused, imports: value.imports };
   if (current.cursor !== value.base) return null;
   if (!value.changes.length && !value.order) {
-    return current.cursor === value.cursor ? current : { ...current, cursor: value.cursor, paused: value.paused };
+    return current.cursor === value.cursor ? current : { ...current, cursor: value.cursor, paused: value.paused, imports: value.imports };
   }
   const rows = new Map(current.rows.map(row => [row.id, row]));
   for (const row of value.changes) rows.set(row.id, row);
   const ordered = value.order ? value.order.map(id => rows.get(id)) : [...rows.values()];
   if (ordered.some(row => !row)) return null;
-  return { rows: ordered as Row[], cursor: value.cursor, paused: value.paused };
+  return { rows: ordered as Row[], cursor: value.cursor, paused: value.paused, imports: value.imports };
 }
 
 function App() {
@@ -149,6 +151,7 @@ function App() {
     const saved = localStorage.getItem("uav-preview-task-group");
     return saved === "history" || saved === "all" ? saved : "pending";
   });
+  const [statusFilter, setStatusFilter] = useState("");
   const [subscriptionOnly, setSubscriptionOnly] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [detail, setDetail] = useState("");
@@ -190,7 +193,7 @@ function App() {
   const [nextPage, setNextPage] = useState<{ page: string; addFrom?: AddOrigin }>();
   const [newRelease, setNewRelease] = useState("");
   const [undoable, setUndoable] = useState(false);
-  const [taskDecision, setTaskDecision] = useState<{ action: "remove" | "cancel"; ids: string[] }>();
+  const [taskDecision, setTaskDecision] = useState<{ action: Decision; ids: string[] }>();
   const [receipt, setReceipt] = useState<{ items: ActionReceipt[]; summary: string }>();
   const [receiptPage, setReceiptPage] = useState(0);
   const receiptDialog = useRef<HTMLDialogElement>(null);
@@ -217,14 +220,19 @@ function App() {
   }), [snapshot.rows]);
   const rows = useMemo(() => {
     const term = query.trim().toLowerCase();
-    if (!term && !subscriptionOnly && !taskFilter) return groupViews[group];
+    if (!term && !statusFilter && !subscriptionOnly && !taskFilter) return groupViews[group];
     return groupViews[group].filter(row =>
       (!taskFilter || taskFilter.has(row.id)) &&
+      (!statusFilter || row.category === statusFilter) &&
       (!subscriptionOnly || row.source === "subscription") &&
       (!term || [row.title, row.url, row.code || ""].some(value => value.toLowerCase().includes(term))));
-  }, [groupViews, group, query, subscriptionOnly, taskFilter]);
+  }, [groupViews, group, query, subscriptionOnly, taskFilter, statusFilter]);
   const visibleIds = useMemo(() => new Set(rows.map(row => row.id)), [rows]);
   const chosen = useMemo(() => rows.filter(row => selected.has(row.id)), [rows, selected]);
+  const imports = snapshot.imports;
+  const subscriptionBatch = (subscriptionOnly || taskFilter) ? rows.filter(row =>
+    row.source === "subscription" && !row.complete && !row.readOnly && row.state !== "已取消"
+    && ["start", "resume", "retry"].includes(row.action)) : [];
   const removable = chosen.filter(canRemoveRecord);
   const queueActions = useMemo(() => {
     const start: string[] = [];
@@ -390,6 +398,7 @@ function App() {
     setQuery("");
     setDetail("");
     setSelected(new Set());
+    setStatusFilter("");
     setSubscriptionOnly(!ids);
     setTaskFilter(ids ? new Set(ids) : undefined);
     navigate("downloads");
@@ -399,6 +408,7 @@ function App() {
   function openCompletedTasks(ids: string[]) {
     setGroup("history");
     setQuery("");
+    setStatusFilter("");
     setSubscriptionOnly(false);
     setTaskFilter(new Set(ids));
     navigate("downloads");
@@ -549,7 +559,8 @@ function App() {
   async function applyTaskAction(action: string, ids: string[], showReceipt = ids.length > 1) {
     setReceipt(undefined);
     const result = await request<ActionResult[] | { accepted?: boolean; count?: number; undoable?: boolean }>(
-      "tasks.action", { action, ids, ...(action === "cancel" && { details: true }) });
+      "tasks.action", { action, ids, ...(action === "cancel" && { details: true }),
+        ...(["clear_all", "cancel_all"].includes(action) && { confirmed: true }) });
     if (Array.isArray(result)) {
       const succeeded = new Set(result.filter(item => item.accepted).map(item => item.id));
       setSelected(previous => new Set([...previous].filter(id => !succeeded.has(id))));
@@ -571,6 +582,16 @@ function App() {
       } else if (action === "cancel" && succeeded.size) {
         setNotice(t("已请求取消 {n} 项任务。", { n: succeeded.size }));
       }
+    } else if (action === "clear_all") {
+      setSelected(new Set());
+      setDetail("");
+      setUndoable(false);
+      setTaskFilter(undefined);
+      setNotice(t("已清空任务记录，已完成文件保留。"));
+    } else if (action === "cancel_all") {
+      setNotice(t("已请求取消全部任务和导入。"));
+    } else if (action === "start_subscription") {
+      setNotice(t("订阅任务已受理 {n} 项，共请求 {total} 项。", { n: result.count ?? 0, total: ids.length }));
     } else if (action === "remove") {
       const removed = new Set(ids);
       setSelected(previous => new Set([...previous].filter(id => !removed.has(id))));
@@ -586,7 +607,7 @@ function App() {
     void mutate(() => applyTaskAction(action, ids));
   }
 
-  function confirmTaskAction(action: "remove" | "cancel", ids: string[]) {
+  function confirmTaskAction(action: Decision, ids: string[]) {
     setTaskDecision({ action, ids });
     taskDialog.current?.showModal();
   }
@@ -835,8 +856,11 @@ function App() {
       </>}
     </dialog>
     <dialog className="discover-dialog" ref={taskDialog} aria-labelledby="task-decision">
-      <h2 id="task-decision">{t(taskDecision?.action === "remove" ? "移除任务记录？" : "取消所选任务？")}</h2>
-      <p>{t(taskDecision?.action === "remove"
+      <h2 id="task-decision">{t(taskDecision?.action === "clear_all" ? "清空全部任务记录"
+        : taskDecision?.action === "cancel_all" ? "取消全部任务及导入" : taskDecision?.action === "remove" ? "移除任务记录？" : "取消所选任务？")}</h2>
+      <p>{t(taskDecision?.action === "clear_all" ? "停止所有任务和导入，清理未完成缓存并移除全部记录，包括筛选外和已完成的记录。保留成品，无法撤销。"
+        : taskDecision?.action === "cancel_all" ? "停止所有任务和导入，包括筛选外的任务。清理未完成缓存，保留记录和成品。"
+        : taskDecision?.action === "remove"
         ? "移除 {n} 条任务记录，保留已经下载的文件。"
         : "停止 {n} 项任务并清理尚未完成的下载缓存。", { n: taskDecision?.ids.length ?? 0 })}</p>
       {taskDecision?.action === "remove" && taskDecision.ids.length > 1 &&
@@ -845,7 +869,7 @@ function App() {
         <Button onClick={() => {
           taskDialog.current?.close();
           if (taskDecision) act(taskDecision.action, taskDecision.ids);
-        }}>{t(taskDecision?.action === "remove" ? "移除记录" : "确认取消任务")}</Button></footer>
+        }}>{t(taskDecision?.action === "clear_all" ? "清空全部任务记录" : taskDecision?.action === "remove" ? "移除记录" : "确认取消任务")}</Button></footer>
     </dialog>
     <dialog className="discover-dialog" ref={receiptDialog} aria-labelledby="task-receipt-heading">
       <h2 id="task-receipt-heading">{t("批量操作结果")}</h2>
@@ -934,9 +958,18 @@ function App() {
           <div className="filters" role="group" aria-label={t("任务分组")}><ListFilter size={16} />{taskGroups.map(item =>
             <Button key={item.id} aria-pressed={group === item.id} onClick={() => changeScope(() => {
               setGroup(item.id);
+              setStatusFilter("");
               setTaskFilter(undefined);
               localStorage.setItem("uav-preview-task-group", item.id);
             })}>{t(item.name)} <span className="task-group-count">{groupViews[item.id].length}</span></Button>)}</div>
+          {group !== "history" && <select className="task-status-filter" aria-label={t("状态")} value={statusFilter}
+            onChange={event => changeScope(() => setStatusFilter(event.target.value))}>
+            <option value="">{t("全部状态")}</option>
+            <option value="active">{t("进行中")}</option>
+            <option value="queued">{t("等待中")}</option>
+            <option value="failed">{t("失败")}</option>
+            <option value="paused">{t("暂停或取消")}</option>
+          </select>}
           <Button aria-pressed={subscriptionOnly} className="task-source-filter"
             onClick={() => changeScope(() => setSubscriptionOnly(!subscriptionOnly))}>{t("仅订阅下载")}</Button>
           <DropdownMenu.Root>
@@ -955,6 +988,10 @@ function App() {
                 onSelect={() => requestAnimationFrame(exportQueue)}>{t("导出任务记录")}</DropdownMenu.Item>
               <DropdownMenu.Item onSelect={() => requestAnimationFrame(subtitleLocalFiles)}>
                 {t("为本地视频生成字幕")}</DropdownMenu.Item>
+              <DropdownMenu.Item disabled={!snapshot.rows.some(row => row.canCancel) && !imports?.running && !imports?.paused}
+                onSelect={() => requestAnimationFrame(() => confirmTaskAction("cancel_all", []))}>{t("取消全部任务及导入")}</DropdownMenu.Item>
+              <DropdownMenu.Item disabled={!snapshot.rows.length}
+                onSelect={() => requestAnimationFrame(() => confirmTaskAction("clear_all", []))}>{t("清空全部任务记录")}</DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Root>
           {(snapshot.paused || snapshot.rows.length > 0) && <Button className="queue-action" disabled={busy || !hello}
@@ -963,6 +1000,16 @@ function App() {
             {t(snapshot.paused ? "恢复队列调度" : "全局暂停下载")}</Button>}
         </div>
         {snapshot.paused && <div className="notice" role="status">{t("队列调度已暂停。新任务会等待。恢复调度后，已暂停的任务仍需手动继续。")}</div>}
+        {imports && !!(imports.running + imports.paused + imports.stopping) && <div className="notice" role="status">
+          <span>{t("导入中 {running}，暂停 {paused}，停止中 {stopping}，累计新增 {added} 项。", { ...imports })}</span>
+          <Button disabled={busy || !hello || !(imports.running + imports.paused)}
+            onClick={() => act("stop_imports", [])}>{t("停止全部导入")}</Button>
+        </div>}
+        {!!subscriptionBatch.length && <div className="notice">
+          <Button disabled={busy || !hello} onClick={() => act("start_subscription", subscriptionBatch.map(row => row.id))}>
+            {t(snapshot.paused ? "恢复全局调度并下载" : "开始下载")} · {t("订阅下载")} ({subscriptionBatch.length})
+          </Button>
+        </div>}
         {group === "all" && taskFilter && <div className="notice">
           <span>{t("仅显示关联任务")}</span>
           <Button onClick={() => changeScope(() => setTaskFilter(undefined))}>{t("显示全部任务")}</Button>

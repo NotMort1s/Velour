@@ -28,6 +28,18 @@ export function formatTaskTime(seconds: number, language: Language) {
 // Columns are Traditional Chinese, English, Japanese, and Thai.
 export type LocaleCatalog = Record<string, readonly [string, string, string, string]>;
 const labels: LocaleCatalog = {
+  "全部状态": ["全部狀態","All states","すべての状態","ทุกสถานะ"],
+  "进行中": ["進行中","Active","実行中","กำลังทำงาน"],
+  "暂停或取消": ["暫停或取消","Paused or cancelled","一時停止・キャンセル","พักหรือยกเลิก"],
+  "已清空任务记录，已完成文件保留。": ["已清空任務記錄，已保留完成的檔案。","Records cleared. Completed files were kept.","記録を消去し、完成したファイルを残しました。","ล้างประวัติแล้ว เก็บไฟล์ที่เสร็จแล้วไว้"],
+  "已请求取消全部任务和导入。": ["已要求取消全部任務和匯入。","Cancellation requested for all tasks and imports.","全タスクとインポートの中止を要求しました。","ขอยกเลิกงานและการนำเข้าทั้งหมดแล้ว"],
+  "订阅任务已受理 {n} 项，共请求 {total} 项。": ["訂閱任務已受理 {n} 項，共要求 {total} 項。","Accepted {n} of {total} subscription tasks.","購読タスク {total} 件中 {n} 件を受け付けました。","รับงานติดตาม {n} จาก {total} รายการ"],
+  "清空全部任务记录": ["清空全部任務記錄","Clear all task records","全タスクの記録を消去","ล้างประวัติงานทั้งหมด"],
+  "取消全部任务及导入": ["取消全部任務及匯入","Cancel all tasks and imports","全タスクとインポートを中止","ยกเลิกงานและการนำเข้าทั้งหมด"],
+  "停止所有任务和导入，清理未完成缓存并移除全部记录，包括筛选外和已完成的记录。保留成品，无法撤销。": ["停止所有任務和匯入，清理未完成快取並移除全部記錄，包含篩選外和已完成的記錄。保留成品，無法復原。","Stop all tasks and imports, clear partial downloads and remove every record, including hidden and completed ones. Finished files are kept. This cannot be undone.","すべてのタスクとインポートを停止し、未完了のキャッシュと表示外・完了済みを含むすべての記録を削除します。完成ファイルは残ります。元に戻せません。","หยุดทุกงานและการนำเข้า ล้างแคชที่ค้างและประวัติทั้งหมด รวมถึงงานที่ซ่อนและเสร็จแล้ว เก็บไฟล์ที่เสร็จแล้วไว้ ย้อนกลับไม่ได้"],
+  "停止所有任务和导入，包括筛选外的任务。清理未完成缓存，保留记录和成品。": ["停止所有任務和匯入，包含篩選外的任務。清理未完成快取，保留記錄和成品。","Stop every task and import, including hidden tasks. Clear partial downloads and keep records and completed files.","表示外を含む全タスクとインポートを中止します。未完了のキャッシュを消去し、記録と完成ファイルを残します。","หยุดทุกงานและการนำเข้า รวมถึงงานที่ซ่อน ล้างแคชที่ค้าง เก็บประวัติและไฟล์ที่เสร็จแล้ว"],
+  "导入中 {running}，暂停 {paused}，停止中 {stopping}，累计新增 {added} 项。": ["匯入中 {running}，暫停 {paused}，停止中 {stopping}，累計新增 {added} 項。","Imports · {running} running, {paused} paused, {stopping} stopping, {added} added in total.","インポート中 {running}、一時停止 {paused}、停止処理中 {stopping}、追加累計 {added} 件。","กำลังนำเข้า {running} พัก {paused} กำลังหยุด {stopping} เพิ่มรวม {added}"],
+  "停止全部导入": ["停止全部匯入","Stop all imports","すべてのインポートを中止","หยุดการนำเข้าทั้งหมด"],
   "黑名单拦截范围": ["黑名單攔截範圍","Blocklist scope","ブロックリストの適用範囲","ขอบเขตรายการบล็อก"],
   "发现页单个下载": ["探索頁單個下載","Single downloads in Discover","探索での個別ダウンロード","ดาวน์โหลดทีละรายการในหน้าค้นหา"],
   "发现页批量下载": ["探索頁批次下載","Batch downloads in Discover","探索での一括ダウンロード","ดาวน์โหลดหลายรายการในหน้าค้นหา"],

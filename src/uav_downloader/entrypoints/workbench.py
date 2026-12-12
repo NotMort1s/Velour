@@ -59,6 +59,7 @@ class Workbench:
         self._items = {}
         self._rows = {}
         self._paused = False
+        self._imports = {}
         self._seen_snapshot = False
 
     def execute(self, method, params):
@@ -182,7 +183,7 @@ class Workbench:
         return result['added']
 
     def snapshot(self, cursor=None, *, collect_clipboard=False):
-        from uav_downloader.apps.downloads import ACTIVE_STATES, QUEUED_STATES, SAVED_STATE, video_code
+        from uav_downloader.apps.downloads import ACTIVE_STATES, FAILED_STATES, PAUSED_STATES, QUEUED_STATES, SAVED_STATE, video_code
         from uav_downloader.core.subscriptions import work_key
         from uav_downloader.core.task_outcome import can_retry_video, effective_outcome, is_completed_successfully, persistent_problem
         from uav_downloader.sites.hanime1 import canonical_watch
@@ -224,6 +225,10 @@ class Workbench:
                 'workKey': work_key(item.url), 'local': item.local,
                 'source': item.task_source, 'creator': item.creator_name,
                 'canCancel': item.can_cancel and not read_only, 'hasVideo': item.has_video, 'readOnly': read_only,
+                'category': ('active' if item.state in ACTIVE_STATES else
+                             'queued' if item.state in QUEUED_STATES or item.state == SAVED_STATE else
+                             'failed' if item.state in FAILED_STATES else
+                             'paused' if item.state in PAUSED_STATES else ''),
                 'incomplete': not read_only and can_retry_video(item),
                 'queued': not read_only and item.state in ACTIVE_STATES | QUEUED_STATES | {SAVED_STATE, '已暫停'}
                 and item.state not in {'取消中', '停止中'},
@@ -256,12 +261,18 @@ class Workbench:
         self._seen_snapshot = True
         self._items = items
         paused = manager.dispatch_paused
-        if changed or order_changed or paused != self._paused:
+        imports = dict(running=0, paused=0, stopping=0, added=0)
+        for pool in (getattr(self.service, 'listings', None), getattr(self.service, 'files', None)):
+            if pool is not None:
+                counts = pool.snapshot()
+                for key in imports:
+                    imports[key] += counts.get(key, 0)
+        if changed or order_changed or paused != self._paused or imports != self._imports:
             self._revision += 1
-        self._rows, self._paused = rows, paused
+        self._rows, self._paused, self._imports = rows, paused, imports
 
         result = {'cursor': f'{self._session}:{self._revision}', 'paused': paused,
-                  'notices': list(dict.fromkeys(notices))}
+                  'imports': imports, 'notices': list(dict.fromkeys(notices))}
         if clipboard_added:
             result['clipboardAdded'] = clipboard_added
         if completion:
@@ -395,6 +406,11 @@ class Workbench:
         from uav_downloader.apps.downloads import ACTIVE_STATES, QUEUED_STATES
 
         action = params.get('action')
+        if action in {'clear_all', 'cancel_all', 'stop_imports'}:
+            if action != 'stop_imports' and params.get('confirmed') is not True:
+                raise ValueError('请先确认全局操作。')
+            self.service.submit(action).result()
+            return {'accepted': True}
         if action in {'pause_all', 'resume_dispatch'}:
             return {'accepted': bool(self.service.submit(action).result())}
         ids = params.get('ids')
@@ -419,6 +435,12 @@ class Workbench:
             can_undo = self.service.submit('remove_records', [row.job_id for row in records], False).result()
             self.service.submit('save').result()
             return {'count': len(records), 'undoable': bool(can_undo)}
+        if action == 'start_subscription':
+            urls = [rows[key].url for key in dict.fromkeys(ids)
+                    if key in rows and rows[key].task_source == 'subscription'
+                    and rows[key].action in {'start', 'resume', 'retry'} and rows[key].state != '已取消'
+                    and (rows[key].url, rows[key].dest) not in self.imported_history]
+            return {'count': self.service.submit('start_subscription_tasks', urls).result() if urls else 0}
         service_action = {'start': 'retry', 'retry': 'retry', 'resume': 'resume', 'pause': 'pause'}.get(action)
         if not service_action:
             raise ValueError('任务操作无效。')
