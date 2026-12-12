@@ -145,3 +145,43 @@ def test_task_history_removal_can_be_undone_and_leaves_files_alone(preview):
     assert not preview.snapshot()['rows'] and product.read_text(encoding='utf-8') == 'preserve'
     assert preview.execute('tasks.undo-remove', {}) == {'restored': True}
     assert preview.snapshot()['rows'][0]['id'] == row['id']
+
+
+def test_tracking_group_refreshes_live_policy_without_changing_updates(preview):
+    tracking = preview._tracking()
+    values = {'block_links': False, 'block_file_import': True, 'unknown_artist': 'ask',
+              'block_browse_single': False, 'block_browse_batch': True, 'subscription_mode': 'off'}
+    saved = preview.execute('settings.save', {'group': 'tracking', 'values': values})
+    assert all(saved[key] == tracking.settings[key] == value for key, value in values.items())
+    with pytest.raises(ValueError):
+        preview.execute('settings.save', {'group': 'tracking', 'values': {'disable_auto_update': True}})
+
+
+def test_workbench_preserves_import_origin_and_single_work_selection(preview, monkeypatch):
+    urls = [f'https://supjav.com/{index}.html' for index in range(101, 105)]
+    checks = []
+    original = preview.service._creator_inputs
+
+    def capture(action, args):
+        result = original(action, args)
+        checks.extend(result)
+        return result
+
+    monkeypatch.setattr(preview.service, '_creator_inputs', capture)
+    preview.execute('tasks.submit-draft', {'urls': urls[:2], 'imported': [urls[1]]})
+    assert checks[:2] == [(urls[0], 'links'), (urls[1], 'file_import')]
+    preview.execute('browse.options', {})
+    preview.discovery.known.update({url: {'url': url, 'title': url} for url in urls[2:]})
+    preview.execute('browse.select', {'keys': urls[2:]})
+    with pytest.raises(ValueError):
+        preview.execute('browse.submit', {'keys': urls[2:], 'single': True})
+    preview.execute('browse.submit', {'keys': [urls[3]], 'single': True})
+    assert preview.discovery.selected == [urls[2]]
+    assert (urls[3], 'browse_single') in checks
+    assert [row['category'] for row in preview.snapshot()['rows']] == ['queued'] * 3
+    for action in ('clear_all', 'cancel_all'):
+        with pytest.raises(ValueError):
+            preview.execute('tasks.action', {'action': action})
+    assert len(preview.snapshot()['rows']) == 3
+    preview.execute('tasks.action', {'action': 'clear_all', 'confirmed': True})
+    assert not preview.snapshot()['rows']
