@@ -351,6 +351,7 @@ h2 { margin: 0; font-weight: 600; }
 .tracking .notice { margin: 12px 24px 0; }
 .tracking-progress progress { width: min(180px, 60%); height: 7px; accent-color: var(--accent); }
 .tracking-scroll { flex: 1; min-height: 0; overflow: auto; padding: 14px 24px 24px; }
+.tracking-destination { flex: 1 1 200px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tracking-tools { margin-bottom: 10px; }
 .tracking-tools > * { min-width: 0; }
 .tracking-tools > input:not([type="checkbox"]), .tracking-tools select, .tracking-settings select, .tracking dialog input {

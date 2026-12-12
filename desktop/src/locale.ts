@@ -28,6 +28,15 @@ export function formatTaskTime(seconds: number, language: Language) {
 // Columns are Traditional Chinese, English, Japanese, and Thai.
 export type LocaleCatalog = Record<string, readonly [string, string, string, string]>;
 const labels: LocaleCatalog = {
+  "仅显示关联任务": ["僅顯示關聯任務","Showing linked tasks only","関連するタスクのみ表示","แสดงเฉพาะงานที่เกี่ยวข้อง"],
+  "显示全部任务": ["顯示全部任務","Show all tasks","すべてのタスクを表示","แสดงงานทั้งหมด"],
+  "查看任务": ["查看任務","View task","タスクを表示","ดูงาน"],
+  "查看本批任务": ["查看本批任務","View batch tasks","今回のタスクを表示","ดูงานชุดนี้"],
+  "查看订阅任务": ["查看訂閱任務","Subscription tasks","購読タスクを表示","ดูงานจากการติดตาม"],
+  "包含历史作品": ["包含歷史作品","Include older works","過去の作品を含む","รวมผลงานก่อนหน้า"],
+  "仅看未完成检查": ["僅看未完成檢查","Incomplete checks only","未完了の確認のみ","เฉพาะที่ตรวจสอบไม่เสร็จ"],
+  "恢复全局调度并下载": ["恢復全域排程並下載","Resume global queue and download","全体のキューを再開してダウンロード","เปิดคิวทั้งหมดอีกครั้งแล้วดาวน์โหลด"],
+  "每批最多选择 1000 项": ["每批最多選擇 1000 項","Select up to 1,000 per batch","一度に選択できるのは 1,000 件までです","เลือกได้ไม่เกิน 1,000 รายการต่อชุด"],
   "为本地视频生成字幕": ["為本機影片產生字幕", "Subtitle local videos", "ローカル動画の字幕を生成", "สร้างคำบรรยายให้วิดีโอในเครื่อง"],
   "本地字幕任务已加入 {added} 项，跳过 {skipped} 项。": ["已加入 {added} 項本機字幕任務，略過 {skipped} 項。", "Local subtitle tasks added ({added}), skipped ({skipped}).", "ローカル字幕タスクを {added} 件追加し、{skipped} 件をスキップしました。", "เพิ่มงานคำบรรยายในเครื่อง {added} รายการ ข้าม {skipped} รายการ"],
   "从文件读入链接": ["從檔案讀入連結", "Read links from files", "ファイルからリンクを読み込む", "อ่านลิงก์จากไฟล์"],

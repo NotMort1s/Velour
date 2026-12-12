@@ -143,7 +143,7 @@ function App() {
   const [linkOptions, setLinkOptions] = useState<BatchOptions>({});
   const [allowUnknownLink, setAllowUnknownLink] = useState(false);
   const completionRequest = useRef(Promise.resolve());
-  const [completionFilter, setCompletionFilter] = useState<Set<string>>();
+  const [taskFilter, setTaskFilter] = useState<Set<string>>();
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<TaskGroup>(() => {
     const saved = localStorage.getItem("uav-preview-task-group");
@@ -215,12 +215,12 @@ function App() {
   }), [snapshot.rows]);
   const rows = useMemo(() => {
     const term = query.trim().toLowerCase();
-    if (!term && !subscriptionOnly && !(group === "history" && completionFilter)) return groupViews[group];
+    if (!term && !subscriptionOnly && !taskFilter) return groupViews[group];
     return groupViews[group].filter(row =>
-      (group !== "history" || !completionFilter || completionFilter.has(row.id)) &&
+      (!taskFilter || taskFilter.has(row.id)) &&
       (!subscriptionOnly || row.source === "subscription") &&
       (!term || [row.title, row.url, row.code || ""].some(value => value.toLowerCase().includes(term))));
-  }, [groupViews, group, query, subscriptionOnly, completionFilter]);
+  }, [groupViews, group, query, subscriptionOnly, taskFilter]);
   const visibleIds = useMemo(() => new Set(rows.map(row => row.id)), [rows]);
   const chosen = useMemo(() => rows.filter(row => selected.has(row.id)), [rows, selected]);
   const removable = chosen.filter(canRemoveRecord);
@@ -383,11 +383,22 @@ function App() {
     if (add) openAdd();
   }
 
+  function showTasks(ids?: string[]) {
+    setGroup("all");
+    setQuery("");
+    setDetail("");
+    setSelected(new Set());
+    setSubscriptionOnly(!ids);
+    setTaskFilter(ids ? new Set(ids) : undefined);
+    navigate("downloads");
+    requestAnimationFrame(() => virtual.scrollToOffset(0));
+  }
+
   function openCompletedTasks(ids: string[]) {
     setGroup("history");
     setQuery("");
     setSubscriptionOnly(false);
-    setCompletionFilter(new Set(ids));
+    setTaskFilter(new Set(ids));
     navigate("downloads");
     virtual.scrollToOffset(0);
   }
@@ -761,7 +772,7 @@ function App() {
     <Discovery language={language} active={discovering} connected={!!hello && !closing} connectionError={error} reconnect={connect}
       rows={snapshot.rows} downloadChanged={refresh} paused={snapshot.paused} />
     <Tracking language={language} active={tracking} connected={!!hello && !closing} error={error} reconnect={connect}
-      refreshTasks={refresh} onPending={setPendingWorks} queueRows={snapshot.rows}
+      refreshTasks={refresh} onPending={setPendingWorks} queueRows={snapshot.rows} paused={snapshot.paused} onTasks={showTasks}
       creatorTarget={creatorTarget} onCreatorTargetUsed={() => setCreatorTarget(undefined)} />
     <SettingsPanel active={settings} connected={!!hello && !closing} profilePath={hello?.profile}
       language={language} onLanguage={setLanguage}
@@ -901,7 +912,7 @@ function App() {
           <div className="filters" role="group" aria-label={t("任务分组")}><ListFilter size={16} />{taskGroups.map(item =>
             <Button key={item.id} aria-pressed={group === item.id} onClick={() => changeScope(() => {
               setGroup(item.id);
-              setCompletionFilter(undefined);
+              setTaskFilter(undefined);
               localStorage.setItem("uav-preview-task-group", item.id);
             })}>{t(item.name)} <span className="task-group-count">{groupViews[item.id].length}</span></Button>)}</div>
           <Button aria-pressed={subscriptionOnly} className="task-source-filter"
@@ -930,9 +941,13 @@ function App() {
             {t(snapshot.paused ? "恢复队列调度" : "全局暂停下载")}</Button>}
         </div>
         {snapshot.paused && <div className="notice" role="status">{t("队列调度已暂停。新任务会等待。恢复调度后，已暂停的任务仍需手动继续。")}</div>}
-        {group === "history" && completionFilter && <div className="notice">
+        {group === "all" && taskFilter && <div className="notice">
+          <span>{t("仅显示关联任务")}</span>
+          <Button onClick={() => changeScope(() => setTaskFilter(undefined))}>{t("显示全部任务")}</Button>
+        </div>}
+        {group === "history" && taskFilter && <div className="notice">
           <span>{t("正在查看本次完成的任务")}</span>
-          <Button onClick={() => changeScope(() => setCompletionFilter(undefined))}>{t("显示全部历史")}</Button>
+          <Button onClick={() => changeScope(() => setTaskFilter(undefined))}>{t("显示全部历史")}</Button>
         </div>}
         {receipt && <div className="notice"><span role="status">{receipt.summary}</span>
           <Button onClick={() => receiptDialog.current?.showModal()}>{t("查看批量结果")}</Button>

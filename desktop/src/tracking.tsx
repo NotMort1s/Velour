@@ -51,16 +51,19 @@ const checkboxes: [keyof Settings, string][] = [
 const keyFor = (work: Work) => `${work.author_id}|${work.url}`;
 const canReview = (row: Candidate) => !!(row.artist && row.artist_source);
 
-export function Tracking({ language, active, connected, error, reconnect, refreshTasks, onPending, queueRows,
+export function Tracking({ language, active, connected, error, reconnect, refreshTasks, onPending, queueRows, paused, onTasks,
   creatorTarget, onCreatorTargetUsed }:
   { language: Language; active: boolean; connected: boolean; error: string; reconnect: () => Promise<void>;
     refreshTasks: () => Promise<void>; onPending: (count: number) => void;
-    queueRows: { url: string; workKey: string }[]; creatorTarget?: string; onCreatorTargetUsed: () => void }) {
+    paused: boolean; onTasks: (ids?: string[]) => void; queueRows: { id: string; url: string; workKey: string }[]; creatorTarget?: string; onCreatorTargetUsed: () => void }) {
   const t = translator(language, trackingLabels);
   const reasonText = (code: string) => t(reasons[code.split(":")[0]] || "暂未处理");
   const [view, setView] = useState<View>();
   const [tab, setTab] = useState<Tab>("works");
   const [filter, setFilter] = useState("pending");
+  const [incompleteOnly, setIncompleteOnly] = useState(false);
+  const [backfill, setBackfill] = useState(false);
+  const [page, setPage] = useState(0);
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
   const [selection, setSelection] = useState(new Set<string>());
@@ -85,7 +88,15 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   const merge = useRef<HTMLDialogElement>(null);
   const assign = useRef<HTMLDialogElement>(null);
 
-  const queue = useMemo(() => new Set(queueRows.flatMap(row => [row.url, row.workKey])), [queueRows]);
+  const queue = useMemo(() => {
+    const index = new Map<string, string>();
+    for (const row of queueRows) {
+      if (row.url) index.set(row.url, row.id);
+      if (row.workKey) index.set(row.workKey, row.id);
+    }
+    return index;
+  }, [queueRows]);
+  const batchIds = [...new Set(Object.values(view?.receipt.job_urls ?? {}).flatMap(url => queue.get(url) ?? []))];
   const already = (row: Work) => row.state === "handed" || queue.has(row.job_url || row.url);
   const downloadable = (row: Work) => row.ready && !row.local && !already(row) && row.state !== "ignored";
   const updates = view?.updates;
@@ -155,22 +166,33 @@ export function Tracking({ language, active, connected, error, reconnect, refres
     }
   }
 
-  const works = (updates ?? []).filter(row => {
-    if (filter === "pending" && (!["pending", "intent"].includes(row.state) || already(row) || row.local)) return false;
+  const works = useMemo(() => (updates ?? []).filter(row => {
+    if (row.state === "baseline" && !backfill) return false;
+    if (filter === "pending" && (!["pending", "intent", "baseline"].includes(row.state) || already(row) || row.local)) return false;
     if (filter === "ready" && !downloadable(row)) return false;
     if (filter === "queue" && !already(row) && !row.local) return false;
     if (filter === "ignored" && row.state !== "ignored") return false;
     return `${row.title} ${row.author}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+  }), [updates, queue, filter, backfill, query]);
+  const pageSize = 60;
+  const pages = Math.ceil(works.length / pageSize);
+  const current = Math.max(0, Math.min(page, pages - 1));
+  const first = current * pageSize;
+  const incomplete = (view?.authors ?? []).filter(row => {
+    if (row.list !== "white" || row.paused) return false;
+    const phase = view?.authorProgress[row.id]?.phase;
+    return phase !== "complete" && (["failed", "partial", "deferred"].includes(phase ?? "")
+      || !row.baselined || (row.scan_page ?? 0) > 1 || !!row.error_code);
   });
-  const authors = (view?.authors ?? []).filter(row => row.list === tab
+  const authors = (tab === "white" && incompleteOnly ? incomplete : view?.authors ?? []).filter(row => row.list === tab
     && row.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-  const picked = (updates ?? []).filter(row => selection.has(keyFor(row)) && downloadable(row));
+  const picked = (updates ?? []).filter(row => selection.has(keyFor(row)) && (backfill || row.state !== "baseline") && downloadable(row));
   const review = view?.review ?? [];
   const confirmed = review.filter(canReview);
   const unresolved = review.filter(row => !canReview(row));
   const reviewPicked = confirmed.filter(row => candidates.has(row.candidate));
   const locked = !connected || pending || !!view?.busy;
-  const submitLocked = !picked.length || !connected || pending || view?.transferring || mode === "off";
+  const submitLocked = !picked.length || picked.length > 1000 || !connected || pending || view?.transferring || mode === "off";
   const state = view?.progress ?? {};
 
   function toggle(selection: Set<string>, key: string, checked: boolean) {
@@ -193,7 +215,8 @@ export function Tracking({ language, active, connected, error, reconnect, refres
     </header>
     <nav className="tracking-tabs" aria-label={t("追踪视图")}>
       {([["works", "新作品"], ["white", "白名单"], ["black", "黑名单"], ["review", "本地识别"]] as const).map(([id, name]) =>
-        <Button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { setTab(id); setQuery(""); }}>{t(name)}</Button>)}
+        <Button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { setTab(id); setQuery(""); setPage(0); }}>{t(name)}
+          {(id === "white" || id === "black") && view && ` (${view.authors.filter(row => row.list === id).length})`}</Button>)}
       <Button aria-expanded={settingsOpen} onClick={() => {
         setSettings(view?.settings);
         setSettingsOpen(!settingsOpen);
@@ -238,27 +261,44 @@ export function Tracking({ language, active, connected, error, reconnect, refres
       </form>}
       {tab === "works" && <>
         <div className="tracking-tools">
-          <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索订阅作品")} placeholder={t("搜索作品或作者")} value={query} onChange={event => setQuery(event.target.value)} />
-          <select aria-label={t("作品状态")} value={filter} onChange={event => setFilter(event.target.value)}>
+          <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索订阅作品")} placeholder={t("搜索作品或作者")} value={query} onChange={event => { setPage(0); setQuery(event.target.value); }} />
+          <select aria-label={t("作品状态")} value={filter} onChange={event => { setPage(0); setFilter(event.target.value); }}>
             <option value="pending">{t("未处理")}</option><option value="ready">{t("可下载")}</option><option value="queue">{t("已有任务或本地文件")}</option>
             <option value="ignored">{t("已忽略")}</option><option value="all">{t("全部")}</option>
           </select>
+          <label><input type="checkbox" checked={backfill} onChange={event => {
+            setBackfill(event.target.checked); setPage(0); setSelection(new Set());
+          }} />{t("包含历史作品")}</label>
+          <Button onClick={() => onTasks()}>{t("查看订阅任务")}</Button>
           <Button disabled={locked} onClick={() => void command("check", { retry: true })}>{t("重试失败检查")}</Button>
         </div>
         <div className="tracking-tools">
           <Button disabled={!works.some(downloadable)} onClick={() => setSelection(new Set(works.filter(downloadable).map(keyFor)))}>{t("选择筛选中的可下载作品")}</Button>
           <span>{t("已选 {n} 项", { n: picked.length })}</span>
+          {picked.length > 1000 && <span role="alert">{t("每批最多选择 1000 项")}</span>}
+          {!!picked.length && <Button onClick={() => setSelection(new Set())}>{t("清除选择")}</Button>}
           <Button disabled={submitLocked} onClick={() => void workAction("submit", picked)}>{t("存入待下载")}</Button>
           <Button className="primary" disabled={submitLocked}
-            onClick={() => void workAction("submit", picked, { start: true })}><Play size={15} /> {t("开始下载")}</Button>
+            onClick={() => void workAction("submit", picked, { start: true })}><Play size={15} /> {t(paused ? "恢复全局调度并下载" : "开始下载")}</Button>
+        </div>
+        <div className="tracking-tools">
+          <span className="tracking-destination" title={view?.destination}>{t("下载目录")} · {view?.destination}</span>
+          {mode === "off" && <span>{t("禁用订阅作品下载")}</span>}
+          {pages > 1 && <>
+            <Button disabled={!current} onClick={() => setPage(current - 1)}>{t("上一页")}</Button>
+            <span role="status">{current + 1} / {pages} · {works.length}</span>
+            <Button disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>{t("下一页")}</Button>
+          </>}
         </div>
         {view?.receipt.requested !== undefined && <div className="notice" role="status">
           {t("已请求 {asked} 项，新增 {added}，已有 {duplicate}，开始 {started}。", {
             asked: view.receipt.requested, added: view.receipt.added ?? 0,
             duplicate: view.receipt.duplicates ?? 0, started: view.receipt.started ?? 0,
           })}
+          {!!batchIds.length && <Button onClick={() => onTasks(batchIds)}>{t("查看本批任务")}</Button>}
         </div>}
-        <ul className="tracking-list" aria-label={t("订阅作品")}>{works.map(row => {
+        <ul className="tracking-list" aria-label={t("订阅作品")}>{works.slice(first, first + pageSize).map(row => {
+          const task = queue.get(row.job_url || row.url);
           const key = keyFor(row);
           const cause = view?.receipt.skipped?.[row.url] || row.error_code;
           return <li key={key}>
@@ -267,6 +307,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
             <div className="tracking-description"><strong>{row.title}</strong><small>{row.author}</small></div>
             <span className="tracking-status">{cause && !row.local && !already(row) ? reasonText(cause)
               : t(row.local ? "已有本地文件" : already(row) ? "已有任务" : row.ready ? "可下载" : stateLabels[row.state] || "待核对")}</span>
+            {task && <Button onClick={() => onTasks([task])}>{t("查看任务")}</Button>}
             {!already(row) && <div className="actions">
               {!row.known && row.state === "pending" && <Button disabled={locked} onClick={() => {
                 setConfirmWork(row); setAssignedAuthor(""); assign.current?.showModal();
@@ -281,6 +322,11 @@ export function Tracking({ language, active, connected, error, reconnect, refres
       {(tab === "white" || tab === "black") && <>
         <div className="tracking-tools">
           <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索作者")} placeholder={t("搜索作者")} value={query} onChange={event => setQuery(event.target.value)} />
+          {tab === "white" && <>
+            <label><input type="checkbox" checked={incompleteOnly} onChange={event => setIncompleteOnly(event.target.checked)} />
+              {t("仅看未完成检查")} ({incomplete.length})</label>
+            <Button disabled={locked || !incomplete.length} onClick={() => void command("check", { retry: true })}>{t("重试失败检查")}</Button>
+          </>}
           <Button disabled={locked || !view?.authors.some(row => row.list === tab)} onClick={() => {
             setClearList(tab); clear.current?.showModal();
           }}>{t(tab === "white" ? "清空白名单" : "清空黑名单")}</Button>
