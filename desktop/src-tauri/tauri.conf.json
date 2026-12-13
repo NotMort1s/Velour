@@ -21,6 +21,17 @@
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
     "externalBin": ["binaries/velour-core"],
-    "resources": { "binaries/velour-runtime/_internal/": "_internal/" }
+    "resources": { "binaries/velour-runtime/_internal/": "_internal/" },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["SimpChinese", "TradChinese", "English", "Japanese"],
+        "displayLanguageSelector": true,
+        "compression": "lzma",
+        "installerIcon": "icons/icon.ico",
+        "sidebarImage": "icons/nsis-sidebar.bmp",
+        "headerImage": "icons/nsis-header.bmp"
+      }
+    }
   }
 }

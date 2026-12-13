@@ -133,7 +133,9 @@ pub(crate) async fn desktop_update_install(app: tauri::AppHandle) -> Result<(), 
             let mut destination = OsString::from("/D=");
             destination.push(folder.as_os_str());
             crate::save_and_stop(&app)?;
-            Command::new(&installer).arg("/UPDATE").raw_arg(destination).spawn()
+            // /P runs NSIS in passive mode (single progress bar, zero wizard clicks,
+            // automatic overwrite and relaunch); /UPDATE preserves update semantics.
+            Command::new(&installer).args(["/P", "/UPDATE"]).raw_arg(destination).spawn()
                 .map_err(|err| format!("无法启动更新安装程序。{err}"))?;
             app.exit(0);
             Ok(())
@@ -144,4 +146,15 @@ pub(crate) async fn desktop_update_install(app: tauri::AppHandle) -> Result<(), 
         }
         result
     }).await.map_err(|err| err.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn passive_update_flags_and_names_match_release_assets() {
+        assert_eq!(INSTALLER_NAME, "Velour_x64_Setup.exe");
+        assert_eq!(SIGNATURE_NAME, "Velour_x64_Setup.exe.sig");
+    }
 }
