@@ -52,7 +52,7 @@ def test_primary_text_contrast_is_accessible_in_both_themes():
 
 
 def test_current_version_and_global_copy_are_complete():
-    assert metadata.VERSION == '1.0.0'
+    assert re.fullmatch(r'\d+\.\d+\.\d+', metadata.VERSION)
     for language, strings in locales.STRINGS.items():
         assert strings['version_label'] == f'v{metadata.VERSION}', language
 
@@ -90,7 +90,7 @@ def test_main_readme_describes_the_fork_release_and_implemented_features():
     assert '\ufffd' not in text
     assert all(token in text for token in (
         'https://github.com/NotMort1s/Velour/releases',
-        'v1.0.0', 'Hanime1 创作者追踪', '连接诊断',
+        f'v{metadata.VERSION}', 'Hanime1 创作者追踪', '连接诊断',
         'Velour.exe', 'scripts/bump_version.py', 'docs/docker-cli.md',
     ))
 

@@ -136,6 +136,37 @@ def apply_version(version: str, root: Path = ROOT, *, dry_run: bool = False) -> 
         ),
     )
 
+    # 7. desktop/src-tauri/Cargo.lock (optional if present)
+    lock_path = root / "desktop" / "src-tauri" / "Cargo.lock"
+    if lock_path.is_file():
+        original_lock = lock_path.read_text(encoding="utf-8")
+        updated_lock, lock_count = re.subn(
+            r'(name = "uav-browser-workbench"\r?\nversion = )"[^"]+"',
+            rf'\g<1>"{version}"',
+            original_lock,
+            count=1,
+        )
+        if lock_count == 1:
+            write(lock_path, updated_lock)
+
+    # 8. README.md release table & version examples (optional if present)
+    readme_path = root / "README.md"
+    if readme_path.is_file():
+        original_readme = readme_path.read_text(encoding="utf-8")
+        updated_readme = re.sub(
+            r"Velour-\d+\.\d+\.\d+-win-x64-(portable\.zip|setup\.exe)",
+            rf"Velour-{version}-win-x64-\1",
+            original_readme,
+        )
+        updated_readme = re.sub(
+            r"`v\d+\.\d+\.\d+`",
+            f"`v{version}`",
+            updated_readme,
+            count=1,
+        )
+        if updated_readme != original_readme:
+            write(readme_path, updated_readme)
+
     return changed
 
 
