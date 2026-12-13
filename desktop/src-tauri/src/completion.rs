@@ -24,7 +24,8 @@ pub async fn show_completion(window: WebviewWindow, content: Option<Value>) -> R
     *state.0.lock().map_err(|err| err.to_string())? = if show { content } else { None };
     if !show {
         if let Some(popup) = app.get_webview_window(LABEL) {
-            popup.hide().map_err(|err| err.to_string())?;
+            let _ = popup.hide();
+            let _ = popup.destroy();
         }
         return Ok(());
     }
@@ -84,14 +85,15 @@ pub fn present_completion(window: WebviewWindow, width: u32, height: u32) -> Res
 }
 
 #[tauri::command]
-pub fn act_on_completion(window: WebviewWindow, open_tasks: bool) -> Result<(), String> {
+pub async fn act_on_completion(window: WebviewWindow, open_tasks: bool) -> Result<(), String> {
     if window.label() != LABEL {
         return Err("Invalid completion notification source".into());
     }
-    let app = window.app_handle();
+    let app = window.app_handle().clone();
     let state = app.state::<Completion>();
     let content = state.0.lock().map_err(|err| err.to_string())?.take();
-    window.hide().map_err(|err| err.to_string())?;
+    let _ = window.hide();
+    let _ = window.destroy();
     if let Some(content) = content {
         if let Some(main) = app.get_webview_window("main") {
             if open_tasks {

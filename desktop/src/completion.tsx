@@ -54,8 +54,9 @@ export function DesktopCompletionToast() {
     document.documentElement.classList.toggle("dark", content.theme !== "light");
   }, [content]);
   function act(openTasks: boolean) {
-    setContent(undefined);
-    void invoke("act_on_completion", { openTasks }).catch(() => {});
+    void invoke("act_on_completion", { openTasks })
+      .catch(() => {})
+      .finally(() => setContent(undefined));
   }
   return content && <div className="desktop-completion">
     <CompletionToast completion={content} language={content.language} desktop

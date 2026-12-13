@@ -1030,7 +1030,8 @@ function App() {
     </div>}
     {completion && !closing && <CompletionToast completion={completion} language={language}
       onOpen={() => {
-        openCompletedTasks(completion.ids);
+        if (completion.kind === "tracking") navigate("tracking");
+        else openCompletedTasks(completion.ids);
         setCompletion(undefined);
       }} onDismiss={() => setCompletion(undefined)} />}
     <main className="main downloads-main" hidden={discovering || tracking || settings}>
