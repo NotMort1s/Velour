@@ -146,15 +146,15 @@ flowchart LR
 
 | 发布文件 | 形态 | 说明 |
 | :--- | :--- | :--- |
-| `Velour-1.0.0-win-x64-portable.zip` | 便携免安装版 | 解压后包含 `Velour.exe`、`velour-core.exe` 与 `_internal/`（需保持在同一目录），直接运行即可。 |
-| `Velour-1.0.0-win-x64-setup.exe` | Windows 安装版 | 标准 NSIS 安装向导，支持开始菜单快捷方式与常规升级。 |
+| `Velour-1.1.0-win-x64-portable.zip` | 便携免安装版 | 解压后包含 `Velour.exe`、`velour-core.exe` 与 `_internal/`（需保持在同一目录），直接运行即可。 |
+| `Velour-1.1.0-win-x64-setup.exe` | Windows 安装版 | 标准 NSIS 安装向导，支持开始菜单快捷方式与常规升级。 |
 | `Velour_SHA256SUMS.txt` | 完整性校验 | 核验同一 Release 下所有 Windows 发布文件的 SHA-256 摘要。 |
 
 ### 🔄 从旧版 `UAV Downloader` / `UAV_Browser.exe` 平滑迁移
 
 - **全自动只复制迁移（不删原文件）**：首次启动 **Velour** 时，会自动将 `%APPDATA%\UAV Downloader` 中的 `download_queue.csv`、`ui_prefs.json`、站点与翻译凭据、发现页草稿（兼容 `UAV selection draft v1`）以及 SQLite 订阅库 `subscriber.sqlite3`（含 WAL 事务安全备份并自动映射至新路径作用域）平滑迁移至 `%APPDATA%\Velour`，本地字幕模型目录也会自动承接至 `%LOCALAPPDATA%\Velour\subtitle_tools`，历史任务保持完整可操作状态。
 - **隔离试跑模式**：如需在不触碰正式数据的情况下测试新功能，可通过命令行传入 `--preview-profile <独立目录>` 启动隔离环境。
-- **安全与校验**：Windows 发布文件内含 FFmpeg，下载后可参照 [Windows 安全与校验说明](WINDOWS_SECURITY.md) 核对 SHA-256 校验与 SmartScreen 提示。如果备用包也被检测，请停止运行并报告。版本标签采用 `v1.0.0` 格式，更新器读取本仓库最新正式 Release 并兼容旧版 `fork-vX.Y.Z` 标签。
+- **安全与校验**：Windows 发布文件内含 FFmpeg，下载后可参照 [Windows 安全与校验说明](WINDOWS_SECURITY.md) 核对 SHA-256 校验与 SmartScreen 提示。如果备用包也被检测，请停止运行并报告。版本标签采用 `v1.1.0` 格式，更新器读取本仓库最新正式 Release 并兼容旧版 `fork-vX.Y.Z` 标签。
 
 ---
 
