@@ -454,16 +454,12 @@ def test_hanime1_missing_watch_title_recovers_name_without_replacing_source(tmp_
     assert job._direct_url == 'https://cdn.example.test/1243-1080p.mp4'
 
 
-def test_hanime1_is_exposed_by_every_desktop_browser_and_listing_detection():
-    from velour.legacy.browser import BrowsePanel
-    from velour.apps.browse import ModernApp, SITES as MODERN_SITES
+def test_hanime1_is_exposed_by_desktop_browser_and_listing_detection():
+    from velour.core.browse_service import BROWSERS
 
-    assert MODERN_SITES['Hanime1']['browser'] is Hanime1Browser
-    assert BrowsePanel.SITES['Hanime1']['browser'] is Hanime1Browser
-    assert ModernApp._is_listing_url(
-        None, 'https://hanime1.me/watch?v=407751') is False
-    assert ModernApp._is_listing_url(
-        None, 'https://hanime1.me/search?genre=3DCG') is True
+    assert BROWSERS['Hanime1'] is Hanime1Browser
+    assert bool(SiteHanime1.validate_url('https://hanime1.me/watch?v=407751')) is True
+    assert bool(SiteHanime1.validate_url('https://hanime1.me/search?genre=3DCG')) is False
 
 
 def test_hanime1_identity_and_chinese_subtitle_listing_evidence_are_fail_closed():

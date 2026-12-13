@@ -351,7 +351,18 @@ function App() {
 
   useEffect(() => {
     document.documentElement.lang = language === "zh" ? "zh-Hant" : language;
+    void invoke("update_tray_locale", { language }).catch(() => {});
   }, [language]);
+  const activeCount = useMemo(
+    () => snapshot.rows.filter(row => activeStates.has(row.state)).length,
+    [snapshot.rows],
+  );
+  useEffect(() => {
+    const tooltip = activeCount > 0
+      ? t("Velour · {n} 个下载中", { n: activeCount })
+      : "Velour";
+    void invoke("update_tray_status", { tooltip }).catch(() => {});
+  }, [activeCount, language]);
 
   useEffect(() => { void connect(); }, []);
   useEffect(() => {

@@ -17,6 +17,7 @@ mod launch;
 mod update_install;
 mod completion;
 mod tray;
+mod single_instance;
 
 const SAVED_WORKER_EXIT_TIMEOUT: Duration = Duration::from_secs(25);
 
@@ -249,6 +250,20 @@ async fn export_queue(app: tauri::AppHandle, window: tauri::WebviewWindow, langu
 }
 
 #[tauri::command]
+async fn export_backup(app: tauri::AppHandle, window: tauri::WebviewWindow, language: Option<String>) -> Result<Option<Value>, String> {
+    let Some(path) = pick_path(window, PickerKind::BackupExport, language).await? else { return Ok(None) };
+    tauri::async_runtime::spawn_blocking(move || communicate(&app, "settings.export-backup", json!({ "path": path })))
+        .await.map_err(|err| err.to_string())?.map(Some)
+}
+
+#[tauri::command]
+async fn import_backup(app: tauri::AppHandle, window: tauri::WebviewWindow, language: Option<String>) -> Result<Option<Value>, String> {
+    let Some(path) = pick_path(window, PickerKind::BackupImport, language).await? else { return Ok(None) };
+    tauri::async_runtime::spawn_blocking(move || communicate(&app, "settings.import-backup", json!({ "path": path })))
+        .await.map_err(|err| err.to_string())?.map(Some)
+}
+
+#[tauri::command]
 async fn read_link_files(app: tauri::AppHandle, window: tauri::WebviewWindow, language: Option<String>) -> Result<Option<Value>, String> {
     let paths = pick_paths(window, PickerKind::LinkLists, language).await?;
     if paths.is_empty() { return Ok(None) }
@@ -265,7 +280,7 @@ async fn subtitle_local_files(app: tauri::AppHandle, window: tauri::WebviewWindo
 }
 
 #[derive(Clone, Copy)]
-enum PickerKind { Folder, LegacyQueue, QueueExport, LinkLists, LocalVideos, Mixed }
+enum PickerKind { Folder, LegacyQueue, QueueExport, BackupExport, BackupImport, LinkLists, LocalVideos, Mixed }
 
 async fn pick_path(window: tauri::WebviewWindow, kind: PickerKind, language: Option<String>) -> Result<Option<String>, String> {
     Ok(pick_paths(window, kind, language).await?.into_iter().next())
@@ -306,12 +321,12 @@ fn show_picker(owner: isize, kind: PickerKind, locale: usize) -> windows::core::
     const CANCELLED: HRESULT = HRESULT(0x800704C7_u32 as i32);
     // The Tauri window thread already owns the STA and remains alive until the dialog closes.
     unsafe {
-        let class = if matches!(kind, PickerKind::QueueExport) { &FileSaveDialog } else { &FileOpenDialog };
+        let class = if matches!(kind, PickerKind::QueueExport | PickerKind::BackupExport) { &FileSaveDialog } else { &FileOpenDialog };
         let picker: IFileDialog = CoCreateInstance(class, None, CLSCTX_INPROC_SERVER)?;
         let options = match kind {
             PickerKind::Folder => FOS_PICKFOLDERS,
-            PickerKind::LegacyQueue => FOS_FILEMUSTEXIST,
-            PickerKind::QueueExport => FOS_OVERWRITEPROMPT,
+            PickerKind::LegacyQueue | PickerKind::BackupImport => FOS_FILEMUSTEXIST,
+            PickerKind::QueueExport | PickerKind::BackupExport => FOS_OVERWRITEPROMPT,
             PickerKind::Mixed | PickerKind::LinkLists | PickerKind::LocalVideos => FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT,
         };
         picker.SetOptions(picker.GetOptions()? | options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
@@ -327,6 +342,14 @@ fn show_picker(owner: isize, kind: PickerKind, locale: usize) -> windows::core::
             PickerKind::QueueExport => [
                 w!("导出任务记录"), w!("匯出任務記錄"), w!("Export task records"),
                 w!("タスク履歴をエクスポート"), w!("ส่งออกประวัติงาน"),
+            ],
+            PickerKind::BackupExport => [
+                w!("导出配置备份"), w!("匯出設定備份"), w!("Export Velour backup"),
+                w!("バックアップをエクスポート"), w!("ส่งออกข้อมูลสำรอง"),
+            ],
+            PickerKind::BackupImport => [
+                w!("导入配置备份"), w!("匯入設定備份"), w!("Import Velour backup"),
+                w!("バックアップをインポート"), w!("นำเข้าข้อมูลสำรอง"),
             ],
             PickerKind::Mixed => [
                 w!("添加文件"), w!("新增檔案"), w!("Add files"), w!("ファイルを追加"), w!("เพิ่มไฟล์"),
@@ -355,6 +378,13 @@ fn show_picker(owner: isize, kind: PickerKind, locale: usize) -> windows::core::
                 ])?;
                 picker.SetDefaultExtension(w!("csv"))?;
                 picker.SetFileName(w!("Velour-tasks"))?;
+            }
+            PickerKind::BackupExport | PickerKind::BackupImport => {
+                picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Velour Backup JSON"), pszSpec: w!("*.json") }])?;
+                if matches!(kind, PickerKind::BackupExport) {
+                    picker.SetDefaultExtension(w!("json"))?;
+                    picker.SetFileName(w!("Velour-backup"))?;
+                }
             }
             PickerKind::Mixed => {
                 picker.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Lists / Videos"),
@@ -457,6 +487,9 @@ fn take_startup_draft(draft: tauri::State<'_, StartupDraft>) -> Option<Value> {
 
 fn main() {
     let launch::LaunchOptions { profile, url, destination } = launch::LaunchOptions::parse(std::env::args_os().skip(1));
+    let Some(_instance_guard) = single_instance::acquire(profile.as_deref()) else {
+        return;
+    };
     let initial = (url.is_some() || destination.is_some()).then(|| json!({"url": url, "destination": destination}));
     tauri::Builder::default()
         .manage(Core::default())
@@ -475,13 +508,13 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             file_review::pick_files, file_review::finish_files,
-            core_request, choose_download_folder, choose_migration_queue, export_queue, read_link_files, subtitle_local_files,
+            core_request, choose_download_folder, choose_migration_queue, export_queue, export_backup, import_backup, read_link_files, subtitle_local_files,
             resolve_close, take_startup_draft,
             migration::migration_status, migration::migration_prepare, migration::migration_select,
             update_install::desktop_update_supported, update_install::desktop_update_install,
             completion::show_completion, completion::completion_content, completion::present_completion,
             completion::act_on_completion,
-            tray::set_close_to_tray, tray::quit_app,
+            tray::set_close_to_tray, tray::update_tray_locale, tray::update_tray_status, tray::quit_app,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {

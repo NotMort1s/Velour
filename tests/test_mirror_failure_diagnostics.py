@@ -140,37 +140,3 @@ def test_supjav_really_routes_https_through_selected_proxy(monkeypatch, mode):
             server.server_close()
             worker.join(timeout=2)
     assert connects == ['supjav.com:443', 'supjav.com:443']
-
-
-def test_browser_error_replaces_previous_cf_placeholder():
-    from velour.apps.browse import ModernApp
-    refreshes = []
-    app = SimpleNamespace(
-        _is_closing=False, _page_req=2, _build_gen=1,
-        _page=1, _last_loaded_page=1, _has_next=False, _videos=[],
-        _browse_blocked=True, _browse_empty_message='',
-        _page_lbl=SimpleNamespace(configure=lambda **kw: None),
-        _status_lbl=SimpleNamespace(configure=lambda **kw: None),
-    )
-    app._refresh_grid = lambda: refreshes.append((app._browse_blocked, app._browse_empty_message))
-    ModernApp._apply_page(app, 2, [], 1, error='Network/proxy failed')
-    assert app._browse_blocked is False
-    assert len(refreshes) == 1
-    assert 'Network/proxy failed' in refreshes[0][1]
-
-
-def test_browser_navigation_error_preserves_loaded_results():
-    from velour.apps.browse import ModernApp
-    videos = [{'url': 'https://supjav.com/1.html'}]
-    app = SimpleNamespace(
-        _is_closing=False, _page_req=2, _build_gen=1,
-        _page=2, _last_loaded_page=1, _has_next=True, _videos=videos,
-        _browse_blocked=False, _browse_empty_message='',
-        _page_lbl=SimpleNamespace(configure=lambda **kw: None),
-        _status_lbl=SimpleNamespace(configure=lambda **kw: None),
-        _refresh_grid=lambda: pytest.fail('Do not rebuild successful cards on navigation failure'),
-    )
-    ModernApp._apply_page(app, 2, [], 2, error='Network/proxy failed')
-    assert app._videos is videos
-    assert app._page == 1
-    assert app._has_next is False

@@ -16,8 +16,8 @@ from velour.apps.downloads import (
     storage_preflight,
     video_code,
 )
-from velour.apps import browse
-from velour.apps.browse import DownloadManager, _DownloadTask
+from velour.core import task_queue as browse
+from velour.core.task_queue import DownloadManager, _DownloadTask
 from velour.core import config
 
 

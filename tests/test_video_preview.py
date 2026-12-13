@@ -38,16 +38,3 @@ def test_preview_rejects_untrusted_url_without_opening(url):
 def test_preview_reports_browser_launch_failure():
     assert not open_video_preview(
         'https://jable.tv/videos/ssni-123/', opener=lambda *a, **k: False)
-
-
-def test_card_preview_never_changes_download_queue(monkeypatch):
-    from types import SimpleNamespace
-    from velour.apps import browse
-    calls, messages = [], []
-    monkeypatch.setattr(browse, 'open_video_preview',
-                        lambda url: calls.append(url) or True, raising=False)
-    app = SimpleNamespace(_status_lbl=SimpleNamespace(
-        configure=lambda **kw: messages.append(kw['text'])))
-    browse.ModernApp._preview_video(app, 'https://jable.tv/videos/ssni-123/')
-    assert calls == ['https://jable.tv/videos/ssni-123/']
-    assert messages

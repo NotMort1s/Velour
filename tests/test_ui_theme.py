@@ -1,12 +1,11 @@
-import inspect
 import re
-import types
 from pathlib import Path
+import requests
 
-from velour.apps import browse as gui_modern
+from velour import metadata
+from velour.core import config, thumbnails
 from velour.i18n import locales
 from velour.ui import theme as ui_theme
-from velour.core import thumbnails
 
 
 def _rgb(hex_color):
@@ -36,7 +35,7 @@ def test_responsive_breakpoints_prioritize_readability():
     assert ui_theme.category_columns_for_width(1120) == 3
 
 
-def test_shared_palette_is_valid_and_used_by_both_apps():
+def test_shared_palette_is_valid():
     tokens = (
         ui_theme.ACCENT, ui_theme.BG_DARK, ui_theme.BG_CARD,
         ui_theme.TEXT_PRI, ui_theme.TEXT_SEC, ui_theme.BORDER,
@@ -44,7 +43,6 @@ def test_shared_palette_is_valid_and_used_by_both_apps():
     assert all(len(token) == 2 for token in tokens)
     assert all(re.fullmatch(r'#[0-9A-Fa-f]{6}', color)
                for token in tokens for color in token)
-    assert gui_modern.ACCENT is ui_theme.ACCENT
 
 
 def test_primary_text_contrast_is_accessible_in_both_themes():
@@ -54,9 +52,9 @@ def test_primary_text_contrast_is_accessible_in_both_themes():
 
 
 def test_current_version_and_global_copy_are_complete():
-    assert gui_modern.APP_VERSION == '1.0.0'
+    assert metadata.VERSION == '1.0.0'
     for language, strings in locales.STRINGS.items():
-        assert strings['version_label'] == 'v1.0.0', language
+        assert strings['version_label'] == f'v{metadata.VERSION}', language
 
 
 def test_all_readme_languages_are_complete_and_cross_linked():
@@ -107,13 +105,9 @@ def test_windows_security_guidance_does_not_ask_for_defender_bypass():
     security = security_path.read_text(encoding='utf-8')
     combined = '\n'.join((main_readme, english, security))
 
-    assert 'Velour_Watcher_portable.zip' in combined
     assert 'Velour_SHA256SUMS.txt' in security
     assert 'Get-FileHash' in security
     assert 'gh attestation verify' in security
-    assert (
-        'gh attestation verify .\\Velour_Watcher_portable.zip'
-        in security)
     assert 'https://www.microsoft.com/wdsi/filesubmission' in security
     assert 'SmartScreen' in security
     assert 'Defender Antivirus' in security
@@ -136,212 +130,14 @@ def test_windows_security_guidance_does_not_ask_for_defender_bypass():
         assert unsafe_advice not in lowered
 
 
-def test_modern_defers_initial_workers_until_mainloop():
-    init_source = inspect.getsource(gui_modern.ModernApp.__init__)
-    assert 'self.after_idle(self._start_initial_background_tasks)' in init_source
-    assert 'self._start_update_check(manual=False)' not in init_source
-
-    app = gui_modern.ModernApp.__new__(gui_modern.ModernApp)
-    calls = []
-    app._is_closing = False
-    app._start_update_check = lambda **kwargs: calls.append(('update', kwargs))
-    app._load_categories = lambda: calls.append(('categories', {}))
-
-    app._start_initial_background_tasks()
-
-    assert calls == [('update', {'manual': False}), ('categories', {})]
-
-
-def test_app_exposes_windows_proxy_mode_and_mode_aware_status():
-    modern_ui = inspect.getsource(gui_modern.ModernApp._build_settings_tab)
-    assert "text=T('proxy_windows')" in modern_ui
-    assert 'command=self._on_proxy_windows' in modern_ui
-    status_source = inspect.getsource(gui_modern.ModernApp._refresh_proxy_status)
-    assert "config.get_proxy_mode()" in status_source
-    assert "config.refresh_system_proxy()" in status_source
-    assert "T('proxy_windows_pac')" in status_source
-
-
-def test_app_exposes_shared_recognition_quality_without_squeezing_copy():
-    modern_ui = inspect.getsource(gui_modern.ModernApp._build_settings_tab)
-    assert 'self._recognition_quality_var = ctk.StringVar(' in modern_ui
-    assert 'wraplength=SETTINGS_INLINE_HELP_WRAP' in modern_ui
-    assert "T('recognition_quality_setting')" in modern_ui
-    assert 'values=self._recognition_quality_values()' in modern_ui
-    assert "T('recognition_quality_desc')" in modern_ui
-
-
-def test_quality_selector_persists_to_shared_config(monkeypatch):
-    locales.set_lang('en')
-
-    class _Var:
-        def __init__(self):
-            self.value = ''
-
-        def set(self, value):
-            self.value = value
-
-    saved = []
-    monkeypatch.setattr(
-        gui_modern.config, 'set_recognition_quality',
-        lambda value: saved.append(('modern', value)) or value)
-    modern = gui_modern.ModernApp.__new__(gui_modern.ModernApp)
-    modern._recognition_quality_var = _Var()
-    assert modern._recognition_quality_values()[0] == 'Auto (recommended)'
-    assert modern._recognition_quality_from_label(
-        'Auto (recommended)') == 'auto'
-    modern._on_recognition_quality_change(
-        locales.STRINGS['en']['recognition_quality_balanced'])
-
-    assert saved == [('modern', 'balanced')]
-    assert modern._recognition_quality_var.value == 'Balanced'
-
-
-def test_modern_concurrency_is_editable_persisted_and_clamped(monkeypatch):
-    assert gui_modern.MAX_CONCURRENT == 32
-    init_source = inspect.getsource(gui_modern.ModernApp.__init__)
-    settings_source = inspect.getsource(
-        gui_modern.ModernApp._build_settings_tab)
-    footer_source = inspect.getsource(
-        gui_modern.ModernApp._refresh_downloads)
-    assert 'config.get_download_concurrency()' in init_source
-    assert 'self._conc_entry = ctk.CTkEntry(' in settings_source
-    assert "self._conc_entry.bind('<Return>'" in settings_source
-    assert "'subtitle_queue_status'" in footer_source
-
-    class _Var:
-        def __init__(self, value):
-            self.value = value
-
-        def get(self):
-            return self.value
-
-        def set(self, value):
-            self.value = value
-
-    app = gui_modern.ModernApp.__new__(gui_modern.ModernApp)
-    app._conc_var = _Var('99')
-    app._dlmgr = types.SimpleNamespace(max_concurrent=2)
-    saved = []
-
-    def _save(value):
-        saved.append(value)
-        return max(1, min(int(value), 32))
-
-    monkeypatch.setattr(gui_modern.config, 'set_download_concurrency', _save)
-    app._on_conc_change()
-
-    assert saved == [99]
-    assert app._dlmgr.max_concurrent == 32
-    assert app._conc_var.get() == '32'
-
-    app._conc_var.set('invalid')
-    app._on_conc_change()
-    assert saved == [99]
-    assert app._conc_var.get() == '32'
-
-
-def test_app_exposes_and_persists_per_video_worker_limit(monkeypatch):
-    modern_ui = inspect.getsource(gui_modern.ModernApp._build_settings_tab)
-    assert "T('max_workers_per_video_setting')" in modern_ui
-    assert "'max_workers_per_video_desc'" in modern_ui
-
-    assert gui_modern.SETTINGS_INLINE_HELP_WRAP <= 620
-    assert modern_ui.count(
-        'wraplength=SETTINGS_INLINE_HELP_WRAP') == 5
-    assert modern_ui.count("justify='left', anchor='w'") >= 4
-
-    class _Var:
-        def __init__(self, value):
-            self.value = value
-
-        def get(self):
-            return self.value
-
-        def set(self, value):
-            self.value = value
-
-    saved = []
-
-    def _save(value):
-        saved.append(value)
-        return max(1, min(int(value), 16))
-
-    monkeypatch.setattr(
-        gui_modern.config, 'set_max_workers_per_video', _save)
-    modern = gui_modern.ModernApp.__new__(gui_modern.ModernApp)
-    modern._workers_var = _Var('99')
-    modern._on_workers_change()
-
-    assert saved == [99]
-    assert modern._workers_var.get() == '16'
-
-
-def test_app_exposes_and_persists_filename_mode(monkeypatch):
-    modern_ui = inspect.getsource(gui_modern.ModernApp._build_settings_tab)
-    assert "T('filename_mode_setting')" in modern_ui
-    assert "T('filename_mode_desc')" in modern_ui
-    assert 'command=self._on_filename_mode_change' in modern_ui
-
-    class _Var:
-        def __init__(self, value=''):
-            self.value = value
-
-        def get(self):
-            return self.value
-
-        def set(self, value):
-            self.value = value
-
-    saved = []
-
-    def _save(value):
-        saved.append(value)
-        return gui_modern.config.normalize_filename_mode(value)
-
-    monkeypatch.setattr(gui_modern.config, 'set_filename_mode', _save)
-
-    modern = gui_modern.ModernApp.__new__(gui_modern.ModernApp)
-    modern._filename_mode_var = _Var()
-    modern._on_filename_mode_change(modern._filename_mode_values()[1])
-
-    assert saved == ['code-only']
-    assert modern._filename_mode_var.get() == modern._filename_mode_values()[1]
-
-
-def test_language_rebuild_commits_the_focused_worker_entry(monkeypatch):
-    class _Var:
-        def __init__(self, value):
-            self.value = value
-
-        def get(self):
-            return self.value
-
-        def set(self, value):
-            self.value = value
-
-    saved = []
-    monkeypatch.setattr(
-        gui_modern.config, 'get_max_workers_per_video', lambda: 16)
-    monkeypatch.setattr(
-        gui_modern.config, 'set_max_workers_per_video',
-        lambda value: saved.append(('modern', value)) or int(value))
-    modern = gui_modern.ModernApp.__new__(gui_modern.ModernApp)
-    modern._workers_var = _Var('3')
-    assert modern._commit_workers_preference() == 3
-    assert "'max_workers_per_video': self._commit_workers_preference()" in (
-        inspect.getsource(gui_modern.ModernApp._apply_language))
-    assert saved == [('modern', 3)]
-
-
 def test_supjav_thumbnail_context_reuses_cf_override_only_on_trusted_zone(
         monkeypatch):
     override = {'cookie': 'test-clearance', 'ua': 'Exact Browser UA'}
     monkeypatch.setattr(
-        gui_modern.config, 'get_cf_override',
+        config, 'get_cf_override',
         lambda host: dict(override) if host == 'supjav.com' else None)
 
-    request_headers, cookies = gui_modern._thumbnail_request_context(
+    request_headers, cookies = thumbnails._thumbnail_request_context(
         'https://img.supjav.com/thumbs/example.jpg', 'SupJav')
 
     assert request_headers['User-Agent'] == 'Exact Browser UA'
@@ -349,20 +145,20 @@ def test_supjav_thumbnail_context_reuses_cf_override_only_on_trusted_zone(
     assert cookies.get_dict(domain='.supjav.com') == {
         'cf_clearance': 'test-clearance',
     }
-    trusted = gui_modern.requests.Request(
+    trusted = requests.Request(
         'GET', 'https://img.supjav.com/thumb.jpg', cookies=cookies).prepare()
-    disguised = gui_modern.requests.Request(
+    disguised = requests.Request(
         'GET', 'https://img.supjav.com.evil.example/thumb.jpg',
         cookies=cookies).prepare()
-    insecure = gui_modern.requests.Request(
+    insecure = requests.Request(
         'GET', 'http://img.supjav.com/thumb.jpg', cookies=cookies).prepare()
     assert trusted.headers['Cookie'] == 'cf_clearance=test-clearance'
     assert 'Cookie' not in disguised.headers
     assert 'Cookie' not in insecure.headers
 
-    external_headers, external_cookies = gui_modern._thumbnail_request_context(
+    external_headers, external_cookies = thumbnails._thumbnail_request_context(
         'https://images.example.test/thumb.jpg', 'SupJav')
-    assert external_headers['User-Agent'] == gui_modern.headers['User-Agent']
+    assert external_headers['User-Agent'] == thumbnails.headers['User-Agent']
     assert 'Referer' not in external_headers
     assert external_cookies is None
 
@@ -371,37 +167,9 @@ def test_supjav_thumbnail_context_reuses_cf_override_only_on_trusted_zone(
             ('http://img.supjav.com/thumb.jpg', 'SupJav'),
             ('https://img.supjav.com/thumb.jpg', 'JableTV')):
         untrusted_headers, untrusted_cookies = (
-            gui_modern._thumbnail_request_context(url, site_key))
-        assert untrusted_headers == gui_modern.headers
+            thumbnails._thumbnail_request_context(url, site_key))
+        assert untrusted_headers == thumbnails.headers
         assert untrusted_cookies is None
-
-
-def test_failed_thumbnail_replaces_loading_placeholder(monkeypatch):
-    configured = []
-
-    class _ImmediateExecutor:
-        def submit(self, callback):
-            callback()
-
-    class _Label:
-        def winfo_exists(self):
-            return True
-
-        def configure(self, **kwargs):
-            configured.append(kwargs)
-
-    app = gui_modern.ModernApp.__new__(gui_modern.ModernApp)
-    app._is_closing = False
-    app._grid_gen = 7
-    app._build_gen = 9
-    app._thumb_executor = _ImmediateExecutor()
-    app._ui = lambda callback, gen=None: callback()
-    monkeypatch.setattr(gui_modern, '_fetch_thumbnail', lambda *_args: None)
-
-    app._load_thumb_async(
-        'https://img.supjav.com/missing.jpg', _Label(), 7, 9, 'SupJav')
-
-    assert configured[-1]['text'] == gui_modern.T('no_thumbnail')
 
 
 def test_stale_supjav_thumbnail_override_retries_without_credentials(
@@ -433,13 +201,13 @@ def test_stale_supjav_thumbnail_override_retries_without_credentials(
             pass
 
     monkeypatch.setattr(thumbnails, '_get_thumb_session', lambda: _Session())
-    monkeypatch.setattr(gui_modern.Image, 'open', lambda _stream: _Image())
+    monkeypatch.setattr(thumbnails.Image, 'open', lambda _stream: _Image())
     monkeypatch.setattr(thumbnails, '_thumb_cache', {})
     monkeypatch.setattr(
-        gui_modern.config, 'get_cf_override',
+        config, 'get_cf_override',
         lambda _host: {'cookie': 'stale', 'ua': 'Stale UA'})
 
-    result = gui_modern._fetch_thumbnail(
+    result = thumbnails._fetch_thumbnail(
         'https://img.supjav.com/thumb.jpg', 'SupJav')
 
     assert result is not None
@@ -448,5 +216,5 @@ def test_stale_supjav_thumbnail_override_retries_without_credentials(
     assert calls[0]['cookies'].get_dict(domain='.supjav.com') == {
         'cf_clearance': 'stale',
     }
-    assert calls[1]['headers'] == gui_modern.headers
+    assert calls[1]['headers'] == thumbnails.headers
     assert 'cookies' not in calls[1]

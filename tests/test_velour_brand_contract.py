@@ -130,13 +130,12 @@ def test_visible_runtime_branding_uses_velour():
     source = (ROOT / "src" / "velour" / "core" / "crashlog.py").read_text(
         encoding="utf-8"
     )
-    browse = (ROOT / "src" / "velour" / "apps" / "browse.py").read_text(
-        encoding="utf-8"
-    )
     assert crashlog._app_version() == metadata.VERSION
     assert "ALOS — Crash" not in source
-    assert "INTERACTIVE DOWNLOADER  /  ALOS" not in browse
-    assert "VELOUR  /  DESKTOP" in browse
+    assert not (ROOT / "src" / "velour" / "apps" / "browse.py").exists()
+    assert not (ROOT / "src" / "velour" / "legacy").exists()
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "customtkinter" not in pyproject
     for strings in locales.STRINGS.values():
         for key in (
             "app_brand_1",

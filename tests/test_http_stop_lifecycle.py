@@ -542,34 +542,6 @@ def test_listing_pool_stop_reaches_its_connected_fetch(trickle_server, tmp_path)
         assert pool.wait_stopped(timeout=3)
 
 
-def test_compat_listing_stop_reaches_its_connected_fetch(trickle_server, tmp_path, monkeypatch):
-    from velour.apps import browse
-    from velour.core.task_queue import DownloadManager
-    manager = DownloadManager()
-    app = SimpleNamespace(_is_closing=False, _build_gen=1, _dlmgr=manager,
-                          _listing_lock=threading.Lock(), _listing_requests=set(),
-                          _listing_status_request=None, _ui=lambda *a, **kw: None)
-    def fetch(*args):
-        base._http_get(trickle_server.url + '/body', timeout=5)
-        return []
-    monkeypatch.setattr(browse.MissAVBrowser, 'fetch_page', fetch)
-    request = browse.ModernApp._register_listing(app, 'https://missav.ai/en/new', str(tmp_path))
-    worker = threading.Thread(target=browse.ModernApp._crawl_listing,
-                              args=(app, request.url, request.destination), kwargs={'request': request})
-    try:
-        worker.start()
-        assert trickle_server.started.wait(2)
-        browse.ModernApp._stop_listing_requests(app)
-        worker.join(0.8)
-        assert not worker.is_alive() and request.done.result(0) == 0
-        assert request.stop.finished.is_set() and not manager.get_items()
-    finally:
-        browse.ModernApp._stop_listing_requests(app)
-        trickle_server.release()
-        worker.join(3)
-        assert not worker.is_alive()
-
-
 @pytest.mark.parametrize('curl', [False, True])
 def test_session_setup_does_not_reset_the_outer_media_request_budget(monkeypatch, curl):
     calls = []

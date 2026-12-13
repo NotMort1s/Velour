@@ -92,15 +92,6 @@ def test_parser_exception_is_not_reported_as_empty_search(browser_env, monkeypat
         supjav.SupJavBrowser.fetch_page('https://supjav.com/')
 
 
-def test_browser_helper_receives_visible_error(browser_env):
-    from velour.apps.browse import fetch_page_data
-
-    browser_env((200, b'<html><body>Gateway response</body></html>'))
-    result = fetch_page_data(supjav.SupJavBrowser, 'https://supjav.com/?s=appt')
-    assert result['videos'] == []
-    assert 'SupJav' in result['error']
-
-
 def test_mirror_validator_error_does_not_skip_plain_fallback(browser_env, monkeypatch):
     monkeypatch.setattr(config, 'get_cf_override', lambda host: {'cookie': 'fixture', 'ua': 'Fixture/1'})
     scraper = browser_env((200, b'bad'), (200, LISTING))

@@ -52,3 +52,31 @@ def test_tracking_auto_check_and_tray_preferences_persist(tmp_path, monkeypatch)
         assert tracking.status(None)["nextAutoCheckAt"] is None
     finally:
         app.execute("app.shutdown", {})
+
+
+def test_settings_backup_export_and_import_roundtrip(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+
+    backup_file = tmp_path / "velour-backup.json"
+    app = Workbench(tmp_path / "profile", isolated=True)
+    try:
+        app.execute("hello", {"protocol": 5})
+        app.execute(
+            "settings.save",
+            {"group": "notifications", "values": {"close_to_tray": False, "notify_on_tracking_new": False}},
+        )
+        exported = app.execute("settings.export-backup", {"path": str(backup_file)})
+        assert exported["path"] == str(backup_file)
+        assert backup_file.is_file()
+
+        # Mutate prefs then restore from backup
+        app.execute(
+            "settings.save",
+            {"group": "notifications", "values": {"close_to_tray": True, "notify_on_tracking_new": True}},
+        )
+        restored = app.execute("settings.import-backup", {"path": str(backup_file)})
+        assert restored["preferences"]["close_to_tray"] is False
+        assert restored["preferences"]["notify_on_tracking_new"] is False
+    finally:
+        app.execute("app.shutdown", {})

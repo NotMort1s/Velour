@@ -42,13 +42,11 @@ _stub_runtime_dependency('m3u8', _m3u8_stub)
 _stub_runtime_dependency('customtkinter', _customtkinter_stub)
 
 from velour.core import config, task_queue
-from velour.apps import browse as gui_modern
-from velour.apps.browse import (
+from velour.core import task_queue as gui_modern
+from velour.core.task_queue import (
     DownloadItem,
     DownloadManager,
-    _download_row_action,
     _select_persist,
-    _visible_window,
 )
 
 
@@ -413,42 +411,6 @@ def test_queue_round_trip_preserves_job_metadata_and_error(tmp_path):
     assert restored.updated_at == 456.0
 
 
-def test__visible_window_prioritizes_active():
-    items = [
-        _item('done', '已下載'),
-        _item('queued', '等待中'),
-        _item('cancelled', '已取消'),
-        _item('incomplete', '未完成'),
-        _item('active', '下載中'),
-    ]
-
-    visible = _visible_window(items, 3)
-
-    assert [item.state for item in visible] == ['下載中', '等待中', '未完成']
-
-
-def test_row_retry_resets_transient_fields_and_requeues():
-    manager = DownloadManager(subtitle_mode_getter=lambda: 'none')
-    item = manager.add_item(
-        'https://supjav.com/12345.html', state='未完成', dest=r'C:\Videos')
-    item.progress = 44
-    item.speed = '2 MB/s'
-    item.error = 'reset by peer'
-
-    started = []
-    manager._start_download_thread = started.append
-    app = gui_modern.ModernApp.__new__(gui_modern.ModernApp)
-    app._dlmgr = manager
-    app._dest_var = types.SimpleNamespace(get=lambda: r'C:\Fallback')
-
-    app._retry_download(item.url)
-
-    assert (item.progress, item.speed, item.error) == (0, '', '')
-    assert [(task.url, task.dest) for task in started] == [(item.url, r'C:\Videos')]
-    manager.cancel_all(cleanup=False)
-    assert manager.wait_stopped(timeout=1)
-
-
 def test_restart_active_download_cancels_then_requeues_same_item_first(
         monkeypatch, tmp_path):
     url = 'https://supjav.com/12345.html'
@@ -582,17 +544,6 @@ def test_cancel_all_after_restart_request_suppresses_replacement(
     assert manager.active_count == 0
     assert manager.pending_count == 0
     assert item.state == '已取消'
-
-
-def test_download_row_action_exposes_requeue_only_for_active_video_states():
-    assert _download_row_action(_item('preparing', '準備中')) == 'pause'
-    assert _download_row_action(_item('downloading', '下載中')) == 'pause'
-    assert _download_row_action(_item('failed', '未完成')) == 'retry'
-    assert _download_row_action(_item('blocked', '封鎖/解析失敗')) == 'retry'
-    assert _download_row_action(_item('cancelled', '已取消')) == 'retry'
-    assert _download_row_action(_item('queued', '等待中')) == 'pause'
-    assert _download_row_action(_item('paused', '已暫停')) == 'resume'
-    assert _download_row_action(_item('done', '已下載')) == ''
 
 
 def test_default_capacity_preserves_restored_history_beyond_one_thousand(tmp_path):

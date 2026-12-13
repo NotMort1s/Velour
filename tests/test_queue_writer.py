@@ -3,7 +3,7 @@ import threading
 
 import pytest
 
-from velour.apps.browse import DownloadManager
+from velour.core.task_queue import DownloadManager
 
 
 def test_queue_snapshot_does_not_follow_later_item_mutations(tmp_path):
@@ -124,45 +124,3 @@ def test_slow_replace_does_not_block_ui_submission(monkeypatch, tmp_path):
             thread.join(3)
         writer.close()
         assert writer.wait_closed(3)
-
-
-def test_close_polls_final_result_without_blocking_and_surfaces_failure(monkeypatch):
-    from concurrent.futures import Future
-    from types import SimpleNamespace
-    from velour.apps import browse
-    future = Future()
-    scheduled, closed, destroyed, prompts = [], [], [], []
-    app = SimpleNamespace(
-        _queue_writer=SimpleNamespace(close=lambda **kw: closed.append(kw)),
-        destroy=lambda: destroyed.append(True),
-        after=lambda delay, fn: scheduled.append(fn),
-    )
-    app._poll_close_save = browse.ModernApp._poll_close_save.__get__(app)
-    app._poll_close_save(future, float('inf'))
-    assert len(scheduled) == 1
-    assert not destroyed and not closed
-    future.set_exception(OSError('disk full'))
-    monkeypatch.setattr(browse.messagebox, 'askretrycancel',
-                        lambda *args: prompts.append(args) or False)
-    scheduled.pop()()
-    assert 'disk full' in prompts[0][1]
-    assert closed == [{'discard': True}] and destroyed == [True]
-
-
-def test_close_only_destroys_window_after_final_publication():
-    from concurrent.futures import Future
-    from types import SimpleNamespace
-    from velour.apps import browse
-    future = Future()
-    scheduled, actions = [], []
-    app = SimpleNamespace(
-        _queue_writer=SimpleNamespace(close=lambda: actions.append('close writer')),
-        destroy=lambda: actions.append('destroy'),
-        after=lambda delay, fn: scheduled.append(fn),
-    )
-    app._poll_close_save = browse.ModernApp._poll_close_save.__get__(app)
-    app._poll_close_save(future, float('inf'))
-    assert actions == []
-    future.set_result(True)
-    scheduled.pop()()
-    assert actions == ['close writer', 'destroy']

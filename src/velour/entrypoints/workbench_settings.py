@@ -1,5 +1,7 @@
 """Settings and update commands for the SpaceUI desktop."""
 
+import json
+import os
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 import webbrowser
@@ -97,6 +99,85 @@ class WorkbenchSettings:
                 self.app.language = result['lang']
                 set_lang(self.app.language)
             return self._public(result)
+        if method == 'settings.export-backup':
+            raw_path = params.get('path')
+            if not isinstance(raw_path, str) or not raw_path.strip() or not Path(raw_path).is_absolute():
+                raise ValueError('无效的备份导出路径。')
+            target = Path(raw_path)
+            prefs = self._public(self.service.submit('get_preferences').result())
+            for secret_meta in ('proxy_endpoint', 'proxy_has_credentials'):
+                prefs.pop(secret_meta, None)
+            if prefs.get('proxy_mode') == 'manual' and not prefs.get('proxy_url'):
+                prefs['proxy_mode'] = 'system'
+            authors = []
+            subscriber = getattr(self.service, 'subscriber', None)
+            if subscriber is not None:
+                for row in subscriber.view().get('authors', []):
+                    if row.get('name') and row.get('list') in ('white', 'black'):
+                        authors.append({
+                            'artist': row['name'],
+                            'artist_source': row.get('source_url') or row.get('artist_source') or '',
+                            'list': row['list'],
+                        })
+            payload = {
+                'schema': 'velour-backup-v1',
+                'version': metadata.VERSION,
+                'preferences': prefs,
+                'authors': authors,
+            }
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_suffix(target.suffix + '.tmp')
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            os.replace(tmp, target)
+            return {'path': str(target), 'authors': len(authors)}
+        if method == 'settings.import-backup':
+            raw_path = params.get('path')
+            if not isinstance(raw_path, str) or not raw_path.strip() or not Path(raw_path).is_file():
+                raise ValueError('找不到指定的备份文件。')
+            data = json.loads(Path(raw_path).read_text(encoding='utf-8'))
+            if not isinstance(data, dict) or data.get('schema') != 'velour-backup-v1':
+                raise ValueError('不支持的备份文件格式。')
+            allowed = frozenset().union(*GROUPS.values()) - {'download_directory', 'proxy_url'}
+            incoming = data.get('preferences')
+            filtered = {k: v for k, v in incoming.items() if k in allowed} if isinstance(incoming, dict) else {}
+            if filtered.get('proxy_mode') == 'manual':
+                filtered.pop('proxy_mode', None)
+            saved = (
+                self.service.submit('set_preferences', filtered).result()
+                if filtered else self.service.submit('get_preferences').result()
+            )
+            if 'theme' in filtered:
+                self.app.theme = saved['theme']
+            if 'lang' in filtered:
+                from velour.i18n.locales import set_lang
+                self.app.language = saved['lang']
+                set_lang(self.app.language)
+            if 'close_to_tray' in filtered:
+                self.app.close_to_tray = saved['close_to_tray']
+            if 'notify_on_tracking_new' in filtered:
+                self.app.notify_on_tracking_new = saved['notify_on_tracking_new']
+            tracking = getattr(self.app, 'tracking', None)
+            if tracking:
+                tracking.reload_settings()
+            restored_authors = 0
+            subscriber = getattr(self.service, 'subscriber', None)
+            raw_authors = data.get('authors')
+            if subscriber is not None and isinstance(raw_authors, list):
+                valid_rows = [
+                    {'artist': str(row['artist']).strip(),
+                     'artist_source': str(row.get('artist_source') or '').strip(),
+                     'list': row['list']}
+                    for row in raw_authors
+                    if isinstance(row, dict) and str(row.get('artist') or '').strip()
+                    and str(row.get('artist_source') or '').strip()
+                    and row.get('list') in ('white', 'black')
+                ]
+                if valid_rows:
+                    subscriber.apply(valid_rows)
+                    restored_authors = len(valid_rows)
+                    if tracking:
+                        tracking.creator_changed()
+            return {'preferences': self._public(saved), 'authors': restored_authors}
         if method == 'settings.system-proxy':
             value = self.service.submit('get_system_proxy').result()
             address, _ = _proxy_info(value['endpoint'])

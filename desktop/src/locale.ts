@@ -28,6 +28,9 @@ export function formatTaskTime(seconds: number, language: Language) {
 // Columns are Traditional Chinese, English, Japanese, and Thai.
 export type LocaleCatalog = Record<string, readonly [string, string, string, string]>;
 const labels: LocaleCatalog = {
+  "追踪发现 {n} 部新作品。": ["追蹤發現 {n} 部新作品。", "{n} new tracked work(s) found.", "フォロー中の作者に {n} 件の新着作品が見つかりました。", "พบผลงานใหม่จากผู้สร้างที่ติดตาม {n} รายการ"],
+  "查看追踪": ["檢視追蹤", "Open Tracking", "フォローを表示", "เปิดหน้าติดตาม"],
+  "Velour · {n} 个下载中": ["Velour · {n} 個下載中", "Velour · {n} downloading", "Velour · {n} 件ダウンロード中", "Velour · กำลังดาวน์โหลด {n} รายการ"],
   "识别创作者": ["辨識創作者","Identifying creators","作者を確認中","กำลังระบุผู้สร้าง"],
   "正在取消…": ["正在取消…","Cancelling…","キャンセル中…","กำลังยกเลิก…"],
   "应用逐项设置": ["套用逐項設定","Apply individual choices","個別設定を適用","ใช้การตั้งค่าแต่ละรายการ"],

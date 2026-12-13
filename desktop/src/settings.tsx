@@ -316,6 +316,27 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
               {selectField("theme", "主题", [["dark", "深色"], ["light", "浅色"], ["system", "跟随系统"]])}
               {selectField("lang", "界面语言", languages.map(([code, label]) => [code, label]))}
               <label className="settings-field">{t("数据目录")}<code>{profilePath}</code></label>
+              <div className="settings-field">
+                <span>{t("配置与名单备份")}</span>
+                <div className="settings-inline-actions">
+                  <Button type="button" disabled={disabled} onClick={() => void perform(async () => {
+                    const result = await invoke<{ path: string; authors: number } | null>("export_backup", { language });
+                    if (result) setFeedback({ text: t("已导出配置备份到 {path}。", { path: result.path }) });
+                  })}>{t("导出配置备份")}</Button>
+                  <Button type="button" disabled={disabled} onClick={() => void perform(async () => {
+                    const result = await invoke<{ preferences: Prefs; authors: number } | null>("import_backup", { language });
+                    if (result) {
+                      setPrefs(result.preferences);
+                      setDraft({});
+                      if (typeof result.preferences.theme === "string") onTheme(result.preferences.theme as Theme);
+                      if (typeof result.preferences.lang === "string") onLanguage(languageOf(result.preferences.lang));
+                      if (typeof result.preferences.close_to_tray === "boolean") onCloseToTray(result.preferences.close_to_tray);
+                      if (typeof result.preferences.notify_on_tracking_new === "boolean") onNotifyTrackingNew(result.preferences.notify_on_tracking_new);
+                      setFeedback({ text: t("已恢复配置与 {n} 位创作者记录。", { n: result.authors }) });
+                    }
+                  })}>{t("导入配置备份")}</Button>
+                </div>
+              </div>
             </>}
             {group === "notifications" && <>
               {toggle("close_to_tray", "关闭窗口时最小化到系统托盘")}
