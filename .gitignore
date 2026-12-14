@@ -23,6 +23,8 @@ uv.lock
 
 # local maintenance guide (machine-specific paths — auto-loads locally, don't publish)
 CLAUDE.md
+LOCAL_NOTES.md
+.local/
 # local tooling / runtime junk
 .claude/
 .wrangler/
