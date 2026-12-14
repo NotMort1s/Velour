@@ -503,3 +503,35 @@ def test_corrupt_saved_request_does_not_become_success(tmp_path):
     assert not is_completed_successfully(restored)
     with pytest.raises(ValueError):
         loaded.enqueue(URL, str(tmp_path))
+
+
+def test_load_csv_strips_utf8_bom_and_preserves_done_states(tmp_path):
+    manager = DownloadManager()
+    manager.add_item('https://example.test/done', state='已下載')
+    manager.add_item('https://example.test/nospeech', state='未偵測到日語語音')
+    path = tmp_path / 'bom-queue.csv'
+    manager.save_csv(str(path))
+    path.write_bytes(b'\xef\xbb\xbf' + path.read_bytes())
+
+    loaded = DownloadManager()
+    loaded.load_csv(str(path))
+    by_url = {item.url: item for item in loaded.get_items()}
+    assert by_url['https://example.test/done'].state == '已下載'
+    assert by_url['https://example.test/nospeech'].state == '未偵測到日語語音'
+
+
+def test_load_csv_recovers_finished_outcome_from_corrupted_unfinished_state(tmp_path):
+    path = tmp_path / 'corrupted.csv'
+    with path.open('w', encoding='utf-8', newline='') as handle:
+        writer = csv.writer(handle)
+        writer.writerow(['狀態', '名稱', '進度', '網址', '目標', '結果版本', '視頻結果', '字幕結果', '目前階段', '字幕模式'])
+        writer.writerow(['未完成', 'done-video', '100%', 'https://example.test/done', str(tmp_path), '1', 'succeeded', 'not_requested', 'finished', 'none'])
+        writer.writerow(['未完成', 'no-speech-video', '100%', 'https://example.test/nospeech', str(tmp_path), '1', 'succeeded', 'no_speech', 'finished', ''])
+        writer.writerow(['未完成', 'interrupted-video', '20%', 'https://example.test/unfinished', str(tmp_path), '1', 'interrupted', 'not_requested', 'video', 'none'])
+
+    loaded = DownloadManager()
+    loaded.load_csv(str(path))
+    by_url = {item.url: item for item in loaded.get_items()}
+    assert by_url['https://example.test/done'].state == '已下載'
+    assert by_url['https://example.test/nospeech'].state == '未偵測到日語語音'
+    assert by_url['https://example.test/unfinished'].state == '未完成'

@@ -31,7 +31,7 @@ def read_draft(path):
         return []
     if len(content) > _MAX_BYTES:
         raise ValueError('Browse draft is too large')
-    rows = csv.reader(StringIO(content.decode('utf-8'), newline=''), strict=True)
+    rows = csv.reader(StringIO(content.decode('utf-8-sig'), newline=''), strict=True)
     if tuple(next(rows, ())) not in _VALID_HEADERS:
         raise ValueError('Unknown browse draft format')
     picks = []

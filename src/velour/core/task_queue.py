@@ -23,7 +23,7 @@ from velour.core.queue_store import write_csv_snapshot
 from velour.core.transfer_info import TransferInfo
 from velour.core.video_dimensions import read_video_dimensions
 from velour.core.task_outcome import (
-    TaskOutcome, is_completed_successfully, legacy_outcome, restore_outcome,
+    SUCCESS, TaskOutcome, is_completed_successfully, legacy_outcome, restore_outcome,
     effective_outcome, persistent_problem, transition as outcome_transition,
 )
 from velour.core.download_storage import (
@@ -1601,7 +1601,7 @@ class DownloadManager:
         try:
             if not os.path.exists(path):
                 return
-            with open(path, 'r', encoding='utf-8', newline='') as f:
+            with open(path, 'r', encoding='utf-8-sig', newline='') as f:
                 if os.fstat(f.fileno()).st_size > LEGACY_RECOVERY_BYTES:
                     raise self._queue_recovery_error(path)
                 default_resolution = config.get_resolution_pref()
@@ -1703,6 +1703,18 @@ class DownloadManager:
                                     if (not item.error or restored.video != 'succeeded'
                                             or restored.phase != 'subtitle'):
                                         item.state = '未完成'
+                                elif (item.state in {'', '未完成'}
+                                        and not item.error
+                                        and restored.video == 'succeeded'
+                                        and restored.phase == 'finished'
+                                        and restored.subtitle in SUCCESS
+                                        and not (item.subtitle_mode in {'ja', 'en', 'zh', 'all'}
+                                                 and restored.subtitle == 'not_requested')):
+                                    # Recover finished items whose display state
+                                    # was lost (e.g. BOM-prefixed CSV header).
+                                    item.state = ('未偵測到日語語音'
+                                                  if restored.subtitle == 'no_speech'
+                                                  else '已下載')
                         if item.state not in _STATE_PRIORITY:
                             item.state = '未完成'
                         if mode not in {'', 'none', 'ja', 'en', 'zh', 'all'}:

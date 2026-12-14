@@ -120,7 +120,7 @@ def _isolate_queue(queue, staged, destination, default_resolution, stamps):
     history, urls, resumed, unavailable = set(), set(), set(), set()
 
     def records():
-        with queue.open(encoding='utf-8', newline='') as stream:
+        with queue.open(encoding='utf-8-sig', newline='') as stream:
             rows = csv.DictReader(stream, strict=True)
             if '網址' not in (rows.fieldnames or ()):
                 raise ValueError('这个 CSV 缺少旧版 Browser 队列的網址列。')
