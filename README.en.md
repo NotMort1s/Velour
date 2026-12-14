@@ -3,7 +3,7 @@
 <img src="docs/assets/hero-banner.svg" alt="Velour · Desktop Media Workbench" width="100%" />
 
 <p>
-  <a href="https://github.com/NotMort1s/Velour/releases"><img src="https://img.shields.io/badge/Release-v1.1.2-7c3aed?style=for-the-badge&logo=github" alt="Release v1.1.2" /></a>
+  <a href="https://github.com/NotMort1s/Velour/releases"><img src="https://img.shields.io/badge/Release-v1.1.3-7c3aed?style=for-the-badge&logo=github" alt="Release v1.1.3" /></a>
   <a href="https://github.com/NotMort1s/Velour/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/NotMort1s/Velour/ci.yml?branch=main&style=for-the-badge&logo=githubactions&label=CI" alt="Velour CI" /></a>
   <a href="https://github.com/NotMort1s/Velour/issues"><img src="https://img.shields.io/badge/Issues-Feedback%20%26%20Ideas-ec4899?style=for-the-badge&logo=github" alt="GitHub Issues" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20Docker-2563eb?style=for-the-badge&logo=windows11" alt="Windows x64 & Docker" />
@@ -116,8 +116,8 @@ Download the latest Windows x64 release from **[GitHub Releases](https://github.
 
 | Release Asset | Format | Description |
 | :--- | :--- | :--- |
-| `Velour-1.1.2-win-x64-setup.exe` | **Windows Installer (Recommended)** | Branded multi-language NSIS installer (EN / 简体中文 / 繁體中文 / 日本語) with **in-app Minisign-verified zero-click updates**. |
-| `Velour-1.1.2-win-x64-portable.zip` | Portable ZIP | Extract and run `Velour.exe` (keep `velour-core.exe` and `_internal/` in the same folder). |
+| `Velour-1.1.3-win-x64-setup.exe` | **Windows Installer (Recommended)** | Branded multi-language NSIS installer (EN / 简体中文 / 繁體中文 / 日本語) with **in-app Minisign-verified zero-click updates**. |
+| `Velour-1.1.3-win-x64-portable.zip` | Portable ZIP | Extract and run `Velour.exe` (keep `velour-core.exe` and `_internal/` in the same folder). |
 | `Velour_SHA256SUMS.txt` | Integrity Checksums | SHA-256 digests for verifying all Windows release assets. |
 
 - **Automatic Copy-Only Migration from Legacy `UAV Downloader` (`UAV_Browser.exe`)**: On first launch, Velour automatically copies your existing `download_queue.csv`, `ui_prefs.json`, credentials, discovery drafts, and SQLite `subscriber.sqlite3` from `%APPDATA%\UAV Downloader` into `%APPDATA%\Velour` without modifying or deleting the original files.
@@ -149,7 +149,7 @@ cd desktop && npm ci && npm run tauri -- dev
 Release version bumping & automated GitHub Release publishing:
 
 ```powershell
-python scripts/bump_version.py 1.1.2 --commit --tag --push
+python scripts/bump_version.py 1.1.3 --commit --tag --push
 ```
 
 ---
