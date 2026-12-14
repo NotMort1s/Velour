@@ -817,3 +817,21 @@ def test_alias_preserves_a_single_list_entry(workspace):
     assert [row['id'] for row in sub.view()['authors']] == [creator['id']]
     sub.apply([dict(label('Renamed Studio'), list='black')])
     assert sub.classifications([url(2)])[url(2)]['membership'] == 'black'
+
+
+def test_baselined_author_stops_on_page_one_when_no_unseen_works(workspace, monkeypatch):
+    sub, service, source, settings, dest = workspace
+    source.ids = [4, 3, 2, 1]
+    source.size = 2
+    sub.apply([dict(label('Studio'), list='white')])
+    sub.check(destination=str(dest))
+    pages_requested = []
+    original_page = source.page
+
+    def spy_page(link, number=1):
+        pages_requested.append(number)
+        return original_page(link, number)
+
+    monkeypatch.setattr(source, 'page', spy_page)
+    sub.check(destination=str(dest))
+    assert pages_requested == [1]

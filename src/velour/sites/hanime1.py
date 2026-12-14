@@ -78,7 +78,8 @@ def _retry_after(value):
 
 
 class _SubscriptionPacer:
-    interval = 0.5
+    interval = 0.22
+    max_interval = 1.0
     default_pause = 8
     max_inline_wait = 20
     circuit_pause = 30
@@ -87,6 +88,8 @@ class _SubscriptionPacer:
         self._lock = threading.Lock()
         self._next = self._until = 0
         self._deferred = False
+        self._current_interval = self.interval
+        self._clean_streak = 0
 
     def wait(self, stop):
         while True:
@@ -97,14 +100,23 @@ class _SubscriptionPacer:
                     raise Hanime1SubscriptionError('rate_limited', 429)
                 delay = max(self._next, self._until) - now
                 if delay <= 0:
-                    self._next = now + self.interval
+                    self._next = now + self._current_interval
                     self._deferred = False
                     return
             stop.wait(delay)
 
+    def record_success(self):
+        with self._lock:
+            self._clean_streak += 1
+            if self._clean_streak >= 12 and self._current_interval > self.interval:
+                self._current_interval = max(self.interval, round(self._current_interval * 0.85, 3))
+                self._clean_streak = 0
+
     def rate_limited(self, header, retried):
         delay = _retry_after(header) or self.default_pause
         with self._lock:
+            self._clean_streak = 0
+            self._current_interval = min(self.max_interval, max(self._current_interval * 2, 0.5))
             self._deferred = self._deferred or retried or delay > self.max_inline_wait
             if self._deferred:
                 delay = max(delay, self.circuit_pause)
@@ -808,6 +820,7 @@ class Hanime1SubscriptionSource:
             _subscription_pacer.wait(stop)
             try:
                 response = _request(Hanime1Browser._get_scraper(), url, timeout=10)
+                _subscription_pacer.record_success()
                 break
             except _Hanime1BlockedResponse as error:
                 if error.status == 429:

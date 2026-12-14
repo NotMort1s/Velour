@@ -489,3 +489,16 @@ def test_hanime1_all_browse_categories_have_four_language_labels():
         labels = site_i18n.CATEGORY_I18N[url]
         assert set(labels) == {'en', 'zh', 'zh-Hans', 'ja'}
         assert all(labels.values())
+
+
+def test_subscription_pacer_backs_off_on_429_and_recovers_gradually():
+    pacer = hanime_mod._SubscriptionPacer()
+    assert pacer._current_interval == pacer.interval
+    pacer.rate_limited('', retried=False)
+    backed_off = pacer._current_interval
+    assert backed_off >= 0.5
+    pacer.rate_limited('', retried=True)
+    assert pacer._current_interval == pacer.max_interval
+    for _ in range(12):
+        pacer.record_success()
+    assert pacer._current_interval < pacer.max_interval

@@ -228,10 +228,12 @@ class Subscriber:
                     if version not in (0, 1):
                         raise ValueError('Unsupported subscription database version')
                     connection.executescript(SCHEMA + 'PRAGMA user_version=1;')
+                    connection.execute('PRAGMA journal_mode=WAL')
                 self._ready = True
         with closing(sqlite3.connect(self.database, timeout=5)) as connection:
             connection.row_factory = sqlite3.Row
             connection.execute('PRAGMA foreign_keys=ON')
+            connection.execute('PRAGMA synchronous=NORMAL')
             with connection:
                 yield connection
 
@@ -665,7 +667,7 @@ class Subscriber:
                                       (source['author_id'], work_key(row['url']))).fetchone():
                         unseen.append(row)
                     self._discover(db, source, row, not source['baseline'])
-                done = not more or (source['baseline'] and page > 1 and not unseen and source['page'] == 1)
+                done = not more or (source['baseline'] and page >= 1 and bool(rows) and not unseen and source['page'] == 1)
                 db.execute('UPDATE sources SET baseline=?,page=?,anchor=? WHERE url=?',
                            (int(source['baseline'] or done), 1 if done else page + 1,
                             '' if done or not signature else signature[-1], source['url']))
