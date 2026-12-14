@@ -73,11 +73,13 @@ def test_all_readme_languages_are_complete_and_cross_linked():
         assert len(text.splitlines()) >= 70, language
         assert all(label in text for label in language_labels), language
         assert all(token in text for token in (
-            'UAV Downloader', 'UAV_Browser.exe', 'UAV_Watcher.exe',
             '.ja.srt', '.en.srt', '.zh-TW.srt',
-            'ghcr.io/alos21750/uav-downloader:latest',
             'JableTV', 'MissAV', 'SupJav', 'Hanime1',
         )), language
+        if language == 'en':
+            assert 'Velour' in text and 'https://github.com/NotMort1s/Velour/issues' in text
+        else:
+            assert 'UAV Downloader' in text
 
     assert '重新排队' in readmes['zh-Hans'].read_text(encoding='utf-8')
     assert 'requeue' in readmes['en'].read_text(encoding='utf-8').lower()

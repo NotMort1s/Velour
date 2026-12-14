@@ -3,25 +3,25 @@
 <img src="docs/assets/hero-banner.svg" alt="Velour · Desktop Media Workbench" width="100%" />
 
 <p>
-  <a href="https://github.com/NotMort1s/Velour/releases"><img src="https://img.shields.io/badge/Release-v1.0.0-7c3aed?style=for-the-badge&logo=github" alt="Release v1.0.0" /></a>
+  <a href="https://github.com/NotMort1s/Velour/releases"><img src="https://img.shields.io/badge/Release-v1.1.1-7c3aed?style=for-the-badge&logo=github" alt="Release v1.1.1" /></a>
   <a href="https://github.com/NotMort1s/Velour/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/NotMort1s/Velour/ci.yml?branch=main&style=for-the-badge&logo=githubactions&label=CI" alt="Velour CI" /></a>
+  <a href="https://github.com/NotMort1s/Velour/issues"><img src="https://img.shields.io/badge/Issues-欢迎反馈与建议-ec4899?style=for-the-badge&logo=github" alt="GitHub Issues" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20Docker-2563eb?style=for-the-badge&logo=windows11" alt="Windows x64 & Docker" />
-  <img src="https://img.shields.io/badge/UI-Tauri%20v2%20%2B%20SpaceUI-0ea5e9?style=for-the-badge&logo=tauri" alt="Tauri v2 + SpaceUI" />
-  <img src="https://img.shields.io/badge/Core-Python%203.12-10b981?style=for-the-badge&logo=python" alt="Python 3.12" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-f59e0b?style=for-the-badge" alt="Apache 2.0" /></a>
 </p>
 
 <p>
-  <strong>面向 Windows 与 Docker 的现代化多站点视频下载、创作者追踪与本机 AI 字幕桌面工作台</strong><br/>
-  衍生自 <a href="https://github.com/Alos21750/UAV-Downloader">Alos21750/UAV-Downloader</a> 深度重构 · 现以 <strong>Velour</strong> <code>v1.0.0</code> 全新演进并平滑兼容旧版数据
+  <strong>一站式多站点视频下载与 Hanime1 创作者自动追更桌面客户端</strong><br/>
+  支持 <strong>Hanime1 · JableTV · MissAV · SupJav · Huangguo · Pornhub</strong> · 多线程断点续传 · 本机离线 AI 字幕识别与翻译 · 系统托盘后台追更
 </p>
 
 <p>
-  <a href="https://github.com/NotMort1s/Velour/releases"><strong>下载 Windows 正式版</strong></a> ·
-  <a href="#-流畅交互演示">交互演示</a> ·
-  <a href="#-核心能力一览">核心能力</a> ·
+  <a href="https://github.com/NotMort1s/Velour/releases"><strong>⬇️ 下载 Windows 正式版</strong></a> ·
+  <a href="#-velour-能做什么">核心亮点</a> ·
+  <a href="#-hanime1-创作者追踪深度支持">Hanime1 追更</a> ·
+  <a href="#-流畅交互演示">界面演示</a> ·
   <a href="#-安装与无痛升级">安装与迁移</a> ·
-  <a href="#-从源码运行与构建">从源码构建</a> ·
+  <a href="https://github.com/NotMort1s/Velour/issues"><strong>💬 提交 Issue / 建议</strong></a> ·
   <a href="README.en.md">English</a> ·
   <a href="README.ja.md">日本語</a>
 </p>
@@ -30,14 +30,37 @@
 
 ---
 
-## ✨ 流畅交互演示
+## 🎯 Velour 能做什么？
 
-**Velour** 采用全新 **Tauri v2 + React SpaceUI** 桌面工作台，实现 **下载队列 → 可定制发现画廊 → 创作者追踪 → 统一设置 → 深浅主题瞬切** 的一体化高速交互，同时完整保留多线程下载内核与本地数据平滑迁移能力。
+**Velour** 是一款专为 Windows 桌面端（及 Docker / NAS）打造的**多站点视频发现、高速下载、Hanime1 创作者追踪与本机 AI 字幕工作台**。相比传统命令行工具或笨重的旧版下载器，它把**浏览挑片 → 创作者追更 → 并发下载 → 字幕生成**整合成一套极速、私密、开箱即用的现代桌面应用：
+
+| 核心场景 | Velour 提供的能力 |
+| :--- | :--- |
+| **🔥 Hanime1 深度追更与防雷** | 独创**创作者白名单 / 黑名单追踪系统**：支持定时自动查新（30 分钟 – 24 小时）、发现新作品桌面通知、从本地已有视频目录自动反查作者、别名归并、历史作品回补、黑名单自动拦截。 |
+| **🎬 6 大站点统一发现与批量下载** | 内置 **Hanime1、JableTV、MissAV、SupJav、Huangguo、Pornhub** 画廊浏览（站点顺序可自定义）；支持自由定制作品卡片大小与悬浮按钮、**跨页全选（最高 50 页 / 4000 项）**、剪贴板自动收集与文件拖放导入。 |
+| **⚡ 高可靠多线程断点续传** | 支持 HLS 分片与直连视频多线程并发下载、断点续传、低速自动重排、磁盘剩余空间不足自动暂停保护、安全退出落盘防损坏。 |
+| **🗣️ 本机离线 AI 语音识别与字幕翻译** | 下载后可自动调用本机离线日语 ASR 生成 `.ja.srt`，并支持本地模型或 OpenAI / Anthropic / Gemini / 兼容接口翻译中英字幕（详见 [AI 字幕文档](docs/ai-subtitles.md)）。 |
+| **🖥️ 现代桌面常驻体验** | 基于 Tauri v2 + React SpaceUI：支持**系统托盘最小化常驻**、防双开单实例唤醒、深/浅/跟随系统主题、5 语界面、配置与名单一键导出/导入备份，以及**应用内 Minisign 验签一键升级**。 |
+
+---
+
+## 🔥 Hanime1 创作者追踪（深度支持）
+
+针对 **Hanime1** 用户日常追更与整理痛点，Velour 做了专项深度增强：
+
+- **自动定时查新 & 后台托盘通知**：可开启「打开应用时自动检查」以及「定时自动检查订阅」（每 30 分钟 / 1h / 3h / 6h / 12h / 24h 可选）；最小化到系统托盘后后台静默巡检，一旦白名单作者发布新作品即弹出右下角通知，点击直达追踪列表。
+- **从本地硬盘反向建库**：已有大量旧藏视频？直接指定本地目录扫描，Velour 会自动匹配作品并识别对应创作者，支持「已识别 / 待确认」分栏审核与批量加入白名单或黑名单。
+- **精准筛选与全量回补**：支持 Hanime1 在线动态标签刷新与搜索、创作者别名关联归并、历史作品一键回补、新作品/白名单/黑名单全选批量操作（移库、暂停/恢复、移除、单独重试失败检查）。
+- **细粒度黑名单拦截策略**：已归入名单的作者受保护防误覆盖；可分别为**发现页单下 / 发现页批量 / 订阅下载 / 手动粘贴 / 文件导入 / 剪贴板 / 重试 / 继续任务**独立设置黑名单拦截，彻底告别误下雷作。
+
+---
+
+## ✨ 流畅交互演示
 
 <div align="center">
   <img src="docs/assets/velour-walkthrough.gif" alt="Velour 桌面工作台完整交互演示" width="96%" />
   <br/>
-  <sub>实机前端录制：实时多任务下载进度 → 多站点发现与悬浮操作卡 → Hanime1 创作者追踪与批量管理 → 设置与深/浅主题切换</sub>
+  <sub>实机录制：实时多任务下载队列 → 多站点发现画廊与可定制悬浮卡片 → Hanime1 创作者追踪与批量管理 → 统一设置与深/浅主题瞬切</sub>
 </div>
 
 <br/>
@@ -61,19 +84,19 @@
     <td width="50%" align="center">
       <img src="docs/assets/velour-discovery.png" alt="Velour 可定制发现页与卡片样式" width="100%" /><br/>
       <strong>发现画廊 · 索引加速 · 可定制卡片样式</strong><br/>
-      <sub>优先拉取封面与标题，渐进流式补全角标；内置「卡片样式」实时预览与拖拽滑块，支持悬浮标题/按钮与全图海报风</sub>
+      <sub>优先拉取封面与标题，渐进流式补全角标；内置「卡片样式」实时预览与拖拽滑块（160–380 px），支持悬浮标题/按钮与全图海报风</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/assets/velour-tracking.png" alt="Hanime1 创作者追踪" width="100%" /><br/>
-      <strong>Hanime1 创作者追踪 · 全选与批量名单管理</strong><br/>
+      <strong>Hanime1 创作者追踪 · 定时查新与批量名单</strong><br/>
       <sub>作品级创作者识别、别名归并、历史作品回补、全选批量移库/暂停/移除，以及本地目录扫描审核</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <img src="docs/assets/velour-settings.png" alt="Velour 统一设置工作台" width="100%" /><br/>
-      <strong>统一设置工作台 · 连接诊断 · 策略分组</strong><br/>
-      <sub>集中管理并发线程、磁盘剩余空间保护、系统代理检测、站点会话、本机字幕模型与分入口黑名单策略</sub>
+      <strong>统一设置工作台 · 连接诊断 · 一键备份</strong><br/>
+      <sub>集中管理并发线程、磁盘空间保护、系统代理检测、站点会话、本机字幕模型、分入口黑名单与配置导出/导入</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/assets/velour-downloads-light.png" alt="Velour 浅色主题下载工作台" width="100%" /><br/>
@@ -85,24 +108,40 @@
 
 ---
 
-## 🚀 核心能力一览
+## 🚀 更多核心细节
 
-### 1. 极速发现画廊与可定制作品卡片
-- **先出图文，渐进补角标**：SQLite 查询全面走索引批处理（`works` / `local_matches_url` / `authors_list`），列表秒出封面与标题，首屏封面高优加载，创作者角标后台流式逐卡补全并实时显示进度。
-- **自由定制卡片样式与实时预览**：点击「卡片样式」即可拖拽滑块调整卡片尺寸（`160 px – 380 px`）、一键切换 `沉浸悬浮 / 经典工作台 / 紧凑多列` 预设，自由配置作品名称与下载/浏览器按钮「图片下方 / 悬浮在图片上」，默认精简底部创作者按钮（右键作品卡或点击作者角标即可管理名单）。
-- **多站点统一入口与跨页全选**：支持 **JableTV、MissAV、SupJav、Hanime1、Huangguo、Pornhub**（站点顺序可自定义保存，Pornhub 范围见 [站点说明](docs/pornhub.md)）；支持跨页扫描筛选结果（最高 50 页 / 4000 项）、上次选择显式恢复、在线标签刷新搜索与详尽的 **连接诊断**（精准区分 Cloudflare 验证、限流、超时、代理、DNS 与 TLS 异常）。
-
-### 2. Hanime1 创作者追踪
-- **精准识别与名单保护**：从作品卡右键菜单、作者角标、作品链接或本地视频目录批量识别创作者；已归入名单的作者受归属保护，防止批量操作意外覆盖。
-- **全选与批量作者操作**：新作品页支持「全选本页 / 全选全部可下载」；白名单与黑名单均支持「全选 / 取消全选」后批量切换暂停/恢复、批量移库或批量移除；支持作者别名归并、历史作品回补与失败检查单独重试。
-- **精细下载与黑名单策略**：独立控制启动检查与「确认后下载 / 静默下载 / 停用订阅」，并可为发现、订阅、手动粘贴、剪贴板监听、文件导入分别配置黑名单拦截规则。
-
-### 3. 高可靠传输、本机 AI 字幕与无人值守
-- **稳健下载内核**：多线程 HLS / 直连断点续传、磁盘剩余空间自动暂停保护、低速重排、原生拖放文本/列表/视频、后台可中止分批导入、安全退出落盘确认。
-- **本机日语识别与字幕翻译**：内置离线语音识别与多引擎翻译（本地模型 / OpenAI / Anthropic / Gemini / 兼容接口），详见 [AI 字幕文档](docs/ai-subtitles.md)。
-- **追踪定时查新、系统托盘与 Docker / CLI**：内置追踪定时自动检查（30 分钟至 24 小时可调）、系统托盘常驻与桌面通知（下载完成 / 追踪发现新作品一键直达），同时保留无头 **Docker / CLI**（含可选 Web 队列），详见 [Docker / CLI 文档](docs/docker-cli.md)。
+- **极速发现画廊与连接诊断**：SQLite 全索引批处理查询，首屏封面优先加载、角标后台渐进补全；内置详尽的 **连接诊断**，精准区分 Cloudflare 验证、站点限流、超时、代理、DNS 与 TLS 异常（Pornhub 范围说明见 [docs/pornhub.md](docs/pornhub.md)）。
+- **Docker / CLI 无头部署**：除 Windows 桌面端外，同时提供多架构 Docker 镜像与命令行批量下载（含可选 Web 队列），详见 [Docker / CLI 文档](docs/docker-cli.md)。
 
 > 💡 **整理推荐**：建议搭配 [VideoCull](https://videocull.app/) 使用，在下载完成后快速预览与整理本地视频，找出重复或画面相似文件。
+
+---
+
+## 📦 安装与无痛升级
+
+前往 **[GitHub Releases](https://github.com/NotMort1s/Velour/releases)** 获取最新 Windows x64 构建：
+
+| 发布文件 | 形态 | 说明 |
+| :--- | :--- | :--- |
+| `Velour-1.1.1-win-x64-setup.exe` | **Windows 安装版（推荐）** | 定制品牌多语言 NSIS 安装向导（支持简/繁/英/日），后续支持**应用内自动检测、Minisign 验签与零点击极速升级**。 |
+| `Velour-1.1.1-win-x64-portable.zip` | 便携免安装版 | 解压后包含 `Velour.exe`、`velour-core.exe` 与 `_internal/`（需保持在同一目录），直接运行即可。 |
+| `Velour_SHA256SUMS.txt` | 完整性校验 | 核验同一 Release 下所有 Windows 发布文件的 SHA-256 摘要。 |
+
+### 🔄 从旧版 `UAV Downloader` / `UAV_Browser.exe` 平滑迁移
+
+- **全自动只复制迁移（不删原文件）**：首次启动 **Velour** 时，会自动将 `%APPDATA%\UAV Downloader` 中的 `download_queue.csv`、`ui_prefs.json`、站点与翻译凭据、发现页草稿（兼容 `UAV selection draft v1`）以及 SQLite 订阅库 `subscriber.sqlite3`（含 WAL 事务安全备份并自动映射至新路径作用域）平滑迁移至 `%APPDATA%\Velour`，本地字幕模型目录也会自动承接至 `%LOCALAPPDATA%\Velour\subtitle_tools`，历史任务保持完整可操作状态。
+- **隔离试跑模式**：如需在不触碰正式数据的情况下测试新功能，可通过命令行传入 `--preview-profile <独立目录>` 启动隔离环境。
+- **安全与校验**：Windows 发布文件内含 FFmpeg，下载后可参照 [Windows 安全与校验说明](WINDOWS_SECURITY.md) 核对 SHA-256 校验与 SmartScreen 提示。如果备用包也被检测，请停止运行并报告。版本标签采用 `v1.1.1` 格式，更新器读取本仓库最新正式 Release 并兼容旧版 `fork-vX.Y.Z` 标签。
+
+---
+
+## 💬 反馈建议与参与改进
+
+非常欢迎通过 **[GitHub Issues](https://github.com/NotMort1s/Velour/issues)** 提出任何问题或想法，帮助 Velour 越做越好：
+
+- **🐛 Bug 反馈**：遇到界面异常、下载失败、站点改版或代理/Cloudflare 兼容问题，欢迎附上版本号与错误提示提交 Issue。
+- **✨ 功能建议**：无论是 Hanime1 追踪体验优化、新站点适配、卡片样式定制还是交互细节改进，都非常欢迎留言讨论。
+- **🤝 欢迎 PR**：如果你想直接参与开发，随时 Fork 并提交 Pull Request。
 
 ---
 
@@ -111,8 +150,8 @@
 ```mermaid
 flowchart LR
   subgraph Desktop["Velour · Tauri v2 + SpaceUI 桌面端"]
-    UI["React + SpaceUI 前端\n(虚拟队列 · 可定制发现 · 追踪 · 设置)"]
-    Tauri["Tauri v2 Rust 壳\n(系统托盘 · 桌面通知 · 拖放 · 安全退出)"]
+    UI["React + SpaceUI 前端\n(虚拟队列 · 可定制发现 · Hanime1 追踪 · 设置)"]
+    Tauri["Tauri v2 Rust 壳\n(单实例 · 系统托盘 · 桌面通知 · 验签更新)"]
     UI <--> Tauri
   end
 
@@ -140,24 +179,6 @@ flowchart LR
 
 ---
 
-## 📦 安装与无痛升级
-
-前往 **[GitHub Releases](https://github.com/NotMort1s/Velour/releases)** 获取最新 Windows x64 构建：
-
-| 发布文件 | 形态 | 说明 |
-| :--- | :--- | :--- |
-| `Velour-1.1.1-win-x64-portable.zip` | 便携免安装版 | 解压后包含 `Velour.exe`、`velour-core.exe` 与 `_internal/`（需保持在同一目录），直接运行即可。 |
-| `Velour-1.1.1-win-x64-setup.exe` | Windows 安装版 | 标准 NSIS 安装向导，支持开始菜单快捷方式与常规升级。 |
-| `Velour_SHA256SUMS.txt` | 完整性校验 | 核验同一 Release 下所有 Windows 发布文件的 SHA-256 摘要。 |
-
-### 🔄 从旧版 `UAV Downloader` / `UAV_Browser.exe` 平滑迁移
-
-- **全自动只复制迁移（不删原文件）**：首次启动 **Velour** 时，会自动将 `%APPDATA%\UAV Downloader` 中的 `download_queue.csv`、`ui_prefs.json`、站点与翻译凭据、发现页草稿（兼容 `UAV selection draft v1`）以及 SQLite 订阅库 `subscriber.sqlite3`（含 WAL 事务安全备份并自动映射至新路径作用域）平滑迁移至 `%APPDATA%\Velour`，本地字幕模型目录也会自动承接至 `%LOCALAPPDATA%\Velour\subtitle_tools`，历史任务保持完整可操作状态。
-- **隔离试跑模式**：如需在不触碰正式数据的情况下测试新功能，可通过命令行传入 `--preview-profile <独立目录>` 启动隔离环境。
-- **安全与校验**：Windows 发布文件内含 FFmpeg，下载后可参照 [Windows 安全与校验说明](WINDOWS_SECURITY.md) 核对 SHA-256 校验与 SmartScreen 提示。如果备用包也被检测，请停止运行并报告。版本标签采用 `v1.1.1` 格式，更新器读取本仓库最新正式 Release 并兼容旧版 `fork-vX.Y.Z` 标签。
-
----
-
 ## 🛠️ 从源码运行与构建
 
 需要 **Python 3.12**、**Node.js 20+**、**Rust（MSVC 工具链）** 以及 **FFmpeg**：
@@ -177,7 +198,7 @@ npm run tauri -- dev
 # velour-cli --help
 
 # 4. 一键同步全仓版本号并触发自动发版（可选 --dry-run / --check）
-python scripts/bump_version.py 1.1.0 --commit --tag --push
+python scripts/bump_version.py 1.1.1 --commit --tag --push
 ```
 
 如需构建 Windows 发布包（`Velour.exe` + `velour-core.exe` + NSIS 安装程序），可运行 [desktop/build-preview.ps1](desktop/build-preview.ps1)，或直接使用自动化流水线 [Velour CI](.github/workflows/ci.yml) 与 [Velour Release](.github/workflows/release.yml)（推送 `velour-v*` / `v*` 标签即可自动编译便携版、安装版、校验和并发布 GitHub Release）。Docker / NAS 部署请参阅 [Docker / CLI 文档](docs/docker-cli.md)。
@@ -188,4 +209,4 @@ python scripts/bump_version.py 1.1.0 --commit --tag --push
 
 - 本项目衍生自 [Alos21750/UAV-Downloader](https://github.com/Alos21750/UAV-Downloader)，基于 [Apache License 2.0](LICENSE) 开源发布。
 - 第三方组件与开源许可声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-- [English](README.en.md) 与 [日本語](README.ja.md) 保留上游参考文档；Velour 的最新特性、桌面工作台说明与发布信息以本页为准。
+- 同步提供 [English README](README.en.md)；[日本語](README.ja.md) 保留上游参考文档。
