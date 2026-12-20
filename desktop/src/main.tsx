@@ -153,6 +153,7 @@ function App() {
   const [linkOptions, setLinkOptions] = useState<BatchOptions>({});
   const [allowUnknownLink, setAllowUnknownLink] = useState(false);
   const completionRequest = useRef(Promise.resolve());
+  const [taskOrigin, setTaskOrigin] = useState<"tracking" | "discovery">();
   const [taskFilter, setTaskFilter] = useState<Set<string>>();
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<TaskGroup>(() => {
@@ -434,6 +435,7 @@ function App() {
   }
 
   function showTasks(ids?: string[]) {
+    setTaskOrigin(tracking ? "tracking" : discovering ? "discovery" : undefined);
     rangeAnchor.current = null;
     setGroup("all");
     setQuery("");
@@ -447,6 +449,7 @@ function App() {
   }
 
   function openCompletedTasks(ids: string[]) {
+    setTaskOrigin(undefined);
     rangeAnchor.current = null;
     setSelected(new Set());
     setDetail("");
@@ -600,6 +603,7 @@ function App() {
   }
 
   function changeScope(change: () => void) {
+    setTaskOrigin(undefined);
     rangeAnchor.current = null;
     change();
     virtual.scrollToOffset(0);
@@ -1103,6 +1107,7 @@ function App() {
         <div><h1>{t("下载")}</h1><p role="status">{filtered || rows.length !== snapshot.rows.length
           ? t("显示 {n} 项，共 {total} 项", { n: rows.length, total: snapshot.rows.length })
           : t("{n} 条任务", { n: snapshot.rows.length })}</p></div>
+        {taskOrigin && <Button onClick={() => navigate(taskOrigin)}>{t(taskOrigin === "tracking" ? "返回追踪" : "返回发现")}</Button>}
         {filtered && rows.length > 0 && !taskFilter && <Button className="clear-filters" onClick={clearFilters}>{t("清除筛选")}</Button>}
         <Button ref={addTrigger} aria-keyshortcuts="Control+L" className="primary" disabled={!hello || busy} onClick={() => adding ? closeAdd() : openAdd()}><Plus size={17} /> {t("添加链接")}</Button>
       </header>

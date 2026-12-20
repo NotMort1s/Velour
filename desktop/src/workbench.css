@@ -256,6 +256,13 @@ h2 { margin: 0; font-weight: 600; }
 .discover-filters { align-items: end; }
 .discover-filters select[multiple] { min-width: 140px; height: 66px; }
 .discover-actions { color: var(--muted); }
+.selection-count { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.discovery { overflow-y: auto; }
+.discovery .discover-body { min-height: 160px; }
+@media (max-height: 560px) {
+  .discovery .page-header { padding-block: 8px; }
+  .discovery .discover-tools, .discovery .discover-actions { gap: 5px; padding-bottom: 6px; }
+}
 .discover-body { flex: 1; min-height: 0; overflow: auto; }
 .discover-grid {
   display: grid;

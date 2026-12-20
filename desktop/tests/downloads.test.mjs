@@ -16,12 +16,41 @@ async function openDownloads(t) {
   });
   await page.addInitScript(() => {
     window.submissions = [];
+    window.batches = [];
+    let pageNumber = 1;
+    let query = "";
+    const tasks = new Set();
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
       transformCallback: () => 1,
       invoke: async (command, args) => {
         if (command !== "core_request") return null;
         if (args.method === "hello") return { lang: "zh-Hans", destination: "D:/Downloads" };
+        if (args.method === "settings.get") return { minimum_free_gb: 10, download_directory: "D:/Downloads" };
+        if (args.method === "browse.options") return {
+          sites: ["JableTV"], site: "JableTV", filters: {}, draft: [], current: [],
+          skipDownloaded: true, skipBlacklist: true,
+        };
+        if (args.method === "browse.load") {
+          pageNumber = args.params.page;
+          query = args.params.query;
+          return { revision: pageNumber };
+        }
+        if (args.method === "browse.status") return {
+          status: "ready", page: pageNumber, hasNext: pageNumber < 3, categories: [],
+          videos: Array.from({ length: 4 }, (_, i) => {
+            const key = (query || "item") + "-" + pageNumber + "-" + i;
+            return { key, title: key, url: "https://example.com/" + key, thumbnail: "", duration: "", version: "" };
+          }),
+        };
+        if (args.method === "browse.submit") {
+          window.batches.push(args.params);
+          return args.params.keys.map(key => {
+            const status = key === "item-1-0" ? "duplicate" : key === "item-1-1" ? "queue_capacity" : "accepted";
+            if (status !== "queue_capacity") tasks.add(key);
+            return { key, status };
+          });
+        }
         if (args.method === "tasks.submit-draft") {
           const { urls } = args.params;
           window.submissions.push(urls);
@@ -36,11 +65,15 @@ async function openDownloads(t) {
         if (args.method !== "tasks.snapshot") return {};
         return {
           cursor: "1", notices: [], paused: false,
-          rows: Array.from({ length: 80 }, (_, i) => ({
+          rows: [...Array.from(tasks, key => ({
+            id: key, title: key, workKey: key, state: "等待中", category: "queued",
+            source: "manual", url: "https://example.com/" + key, action: "start",
+            destination: "D:/Downloads", progress: 0,
+          })), ...Array.from({ length: 80 }, (_, i) => ({
             id: String(i), title: "Sample " + i, state: "等待中", category: "queued",
             source: "manual", url: "https://example.com/" + i, action: "start",
             destination: "D:/Downloads", progress: 0,
-          })),
+          }))],
         };
       },
     };
@@ -131,4 +164,67 @@ test("editing one failed link preserves the other error and its selection", asyn
   await page.keyboard.insertText("https://example.com/new");
   await edits.click();
   assert.equal(await input.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), "invalid2");
+});
+
+test("discovery retains cross-page picks through search, undo, submission and task navigation", async t => {
+  const page = await openDownloads(t);
+  const click = name => page.getByRole("button", { name, exact: true }).click();
+  await click("发现");
+  const cards = page.locator(".video-pick");
+  await cards.first().click();
+  await cards.nth(2).click({ modifiers: ["Shift"] });
+  await click("下一页");
+  await page.getByText("item-2-0", { exact: true }).first().waitFor();
+  await click("全选本页");
+  await page.locator(".discover-actions").getByText("本页 4 项 · 其他页面 3 项").waitFor();
+  await click("取消本页选择");
+  await cards.first().click();
+  await click("清除全部选择");
+  await click("撤销清空（4）");
+  await page.getByLabel("搜索作品", { exact: true }).fill("other");
+  await click("搜索");
+  await page.getByText("other-1-0", { exact: true }).first().waitFor();
+  await page.setViewportSize({ width: 640, height: 460 });
+  await click("审核选择 · 4");
+  const dialog = page.locator("dialog[open]");
+  assert.equal(await dialog.getByText("不在当前页").count(), 4);
+  await dialog.locator("footer .primary").click();
+  await dialog.getByText("下载队列已满").waitFor();
+  assert.equal(await dialog.locator("li").count(), 2);
+  await click("查看本批任务");
+  await page.locator(".downloads-main .task-row").first().waitFor();
+  assert.equal(await page.locator(".downloads-main .task-row").count(), 3);
+  await click("返回发现");
+  await click("审核选择 · 2");
+  await click("取消选择已有任务（1）");
+  assert.equal(await dialog.locator("li").count(), 1);
+  const batches = await page.evaluate(() => window.batches);
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].start, true);
+  assert.deepEqual(batches[0].keys, ["item-1-0", "item-1-1", "item-1-2", "item-2-0"]);
+});
+
+test("tracking keeps search context and settings protect unsaved changes", async t => {
+  const page = await openDownloads(t);
+  const click = name => page.getByRole("button", { name, exact: true }).click();
+  await click("追踪");
+  const search = page.getByLabel("搜索订阅作品");
+  await search.fill("sample");
+  await click("查看订阅任务");
+  await click("返回追踪");
+  assert.equal(await search.inputValue(), "sample");
+  await click("设置");
+  const input = page.getByLabel("最低剩余空间（GiB）");
+  await input.fill("12");
+  await page.locator(".preferences .page-header").getByText("设置有未保存的修改").waitFor();
+  await page.locator(".rail").getByRole("button", { name: "下载", exact: true }).click();
+  await click("继续编辑");
+  assert.equal(await input.inputValue(), "12");
+  await input.fill("10");
+  await page.locator(".preferences .page-header").getByText("Velour").waitFor();
+  await input.fill("14");
+  await page.locator(".rail").getByRole("button", { name: "下载", exact: true }).click();
+  await click("放弃修改并离开");
+  await click("设置");
+  assert.equal(await input.inputValue(), "10");
 });

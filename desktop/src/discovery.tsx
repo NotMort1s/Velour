@@ -130,6 +130,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
   const [jumpPage, setJumpPage] = useState("");
   const [selected, setSelected] = useState(new Map<string, Video>());
   const picks = useRef(selected);
+  const anchor = useRef<string | undefined>(undefined);
+  const [cleared, setCleared] = useState<Map<string, Video>>();
   const write = useRef(Promise.resolve());
   const [single, setSingle] = useState<Video>();
   const [singleOptions, setSingleOptions] = useState<BatchOptions>({});
@@ -180,6 +182,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
   async function load(next: Scope) {
     const current = ++serial.current;
     let listingReady = false;
+    anchor.current = undefined;
     setScope(next);
     setJumpPage("");
     setLoading(true);
@@ -298,6 +301,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
       setOptions(value);
       picks.current = new Map((value.current ?? []).map(video => [video.key, video]));
       setSelected(picks.current);
+      setCleared(undefined);
+      anchor.current = undefined;
       previousDialog.current?.close();
     } catch (problem) {
       previousDialog.current?.close();
@@ -359,8 +364,12 @@ export function Discovery({ language, active, connected, connectionError, reconn
     finally { setScanning(""); scanDialog.current?.close(); }
   }
 
-  function select(next: Map<string, Video>) {
+  function select(next: Map<string, Video>, undo?: Map<string, Video>) {
     if (next.size > 4000) { setMessage(t("已达 4000 项选择上限")); return; }
+    anchor.current = undefined;
+    setCleared(undo);
+    setReceipts(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => next.has(key))));
+    setMessage("");
     setAllowUnknown(false);
     setSubmittedKeys([]);
     picks.current = next;
@@ -372,19 +381,34 @@ export function Discovery({ language, active, connected, connectionError, reconn
     void operation.catch(error => setMessage(String(error)));
   }
 
-  function toggle(video: Video) {
+  function toggle(video: Video, extend = false) {
     const next = new Map(picks.current);
-    if (next.has(video.key)) next.delete(video.key); else next.set(video.key, video);
+    const from = extend ? videos.findIndex(item => item.key === anchor.current) : -1;
+    const to = videos.indexOf(video);
+    const range = from < 0 || to < 0 ? [video] : videos.slice(Math.min(from, to), Math.max(from, to) + 1);
+    const remove = next.has(video.key);
+    let skipped = 0;
+    for (const item of range) {
+      if (remove) next.delete(item.key);
+      else if (range.length === 1 || !skipBulk(item)) next.set(item.key, item);
+      else skipped++;
+    }
     select(next);
+    if (skipped && next.size <= 4000) setMessage(t("本页跳过 {n} 项，已保留之前的选择。", { n: skipped }));
+    anchor.current = review ? undefined : from < 0 ? video.key : videos[from].key;
+  }
+
+  function skipBulk(video: Video) {
+    const mark = marks[video.key];
+    return (options?.skipDownloaded && (history.get(video.key) === "past" || mark?.local))
+      || (options?.skipBlacklist && (mark?.membership === "black" || (creditsIncomplete && !mark?.checked)));
   }
 
   function selectPage() {
     const next = new Map(picks.current);
     let skipped = 0;
     for (const video of listing?.videos ?? []) {
-      if ((options?.skipDownloaded && (history.get(video.key) === "past" || marks[video.key]?.local))
-          || (options?.skipBlacklist && (marks[video.key]?.membership === "black"
-            || (creditsIncomplete && !marks[video.key]?.checked)))) {
+      if (skipBulk(video)) {
         skipped++;
       } else {
         next.set(video.key, video);
@@ -396,6 +420,8 @@ export function Discovery({ language, active, connected, connectionError, reconn
   }
 
   async function submit(start: boolean) {
+    setCleared(undefined);
+    anchor.current = undefined;
     setSubmitting(true);
     setSubmittedKeys([]);
     setMessage("");
@@ -446,12 +472,16 @@ export function Discovery({ language, active, connected, connectionError, reconn
     } catch (error) { decision.current?.close(); setMessage(String(error)); }
   }
 
-  const videos = listing?.videos ?? [];
+  const videos = loading || failure || listingCancelled ? [] : listing?.videos ?? [];
+  const pageKeys = new Set(videos.map(video => video.key));
+  const here = [...pageKeys].filter(key => selected.has(key)).length;
+  const selectionSummary = t("本页 {here} 项 · 其他页面 {other} 项", { here, other: selected.size - here });
+  const duplicates = [...selected.keys()].filter(key => receipts[key] === "duplicate");
   const choiceReady = connected && !loading && !listingCancelled && !failure && (!checking || !options?.skipBlacklist);
   return <main className="main discovery" hidden={!active}>
     <header className="page-header">
       <div><h1>{t("发现")}</h1><p>{scope?.site ? `${scope.site} · ${t("第 {page} 页", { page: scope.page })}` : t("选择站点查看作品")}</p></div>
-      <Button className="primary" disabled={!selected.size || !connected} onClick={() => { setReceipts({}); setReview(true); }}>
+      <Button className="primary" disabled={!selected.size || !connected} onClick={() => { setMessage(""); setSubmittedKeys([]); setReview(true); }}>
         {t("审核选择")}{selected.size ? ` · ${selected.size}` : ""}
       </Button>
     </header>
@@ -619,13 +649,15 @@ export function Discovery({ language, active, connected, connectionError, reconn
       {!!(options?.draft.length || options?.unavailable?.length) &&
         <Button onClick={() => previousDialog.current?.showModal()}>{t("上次选择")} ({(options?.draft.length ?? 0) + (options?.unavailable?.length ?? 0)})</Button>}
       <Button disabled={!choiceReady || !videos.length} onClick={() => void selectResults()}>{t("全选筛选结果")}</Button>
-      <Button disabled={!selected.size || !connected} onClick={() => select(new Map())}>{t("清除全部选择")}</Button>
+      {!!selected.size && <span className="selection-count" role="status">{selectionSummary}</span>}
       <Button disabled={!choiceReady || !videos.length} onClick={selectPage}>{t("全选本页")}</Button>
       <Button disabled={loading || !!failure || listingCancelled || !videos.some(video => selected.has(video.key))} onClick={() => {
         const next = new Map(picks.current);
         videos.forEach(video => next.delete(video.key));
         select(next);
       }}>{t("取消本页选择")}</Button>
+      {cleared ? <Button disabled={!connected} onClick={() => select(cleared)}>{t("撤销清空（{n}）", { n: cleared.size })}</Button>
+        : <Button disabled={!selected.size || !connected} onClick={() => select(new Map(), picks.current)}>{t("清除全部选择")}</Button>}
       {loading && <Button onClick={() => cancelLoad(false)}>{t("停止加载")}</Button>}
       {checking && <>
         <span role="status" className="discover-credit-status">
@@ -692,7 +724,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
           }}>
           <div className="video-media-wrap">
             <button type="button" className="video-pick" aria-pressed={selected.has(video.key)}
-              aria-label={t("选择 {title}", { title: video.title })} onClick={() => toggle(video)} disabled={!connected}>
+              aria-label={t("选择 {title}", { title: video.title })} title={t("按住 Shift 点击可连续选择")} onClick={event => toggle(video, event.shiftKey && choiceReady)} disabled={!connected}>
               <div className="video-cover"><Cover key={video.thumbnail} video={video} eager={index < 12} />
                 <div className="video-marks">
                   {status && <span className={status === "incomplete" ? "mark-incomplete" : "mark-download"}>{t(status === "incomplete" ? "未完成" : status === "past" ? "下载过" : "下载中")}</span>}
@@ -720,7 +752,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
             {cardStyle.actionsPosition === "overlay" && <div className="video-actions is-overlay">{actionButtons}</div>}
           </div>
           {cardStyle.titlePosition === "below" && (
-            <button type="button" className="video-title-pick" onClick={() => toggle(video)} disabled={!connected}>
+            <button type="button" className="video-title-pick" title={t("按住 Shift 点击可连续选择")} onClick={event => toggle(video, event.shiftKey && choiceReady)} disabled={!connected}>
               <span className="video-title" title={video.title}>{video.title}</span>
             </button>
           )}
@@ -781,13 +813,24 @@ export function Discovery({ language, active, connected, connectionError, reconn
     }} onClose={() => { setReview(false); setSingle(undefined); setAllowUnknown(false); }}>
       <header><h2 id="review-title">{t("审核下载 · {n} 项", { n: single ? 1 : selected.size })}</h2>
         <Button aria-label={t("关闭审核")} disabled={submitting} onClick={() => dialog.current?.close()}><X size={17} /></Button></header>
+      {review && !single && <div className="actions">
+        <span className="selection-count">{selectionSummary}</span>
+        {!!duplicates.length && <Button disabled={submitting} onClick={() => {
+          const next = new Map(picks.current);
+          duplicates.forEach(key => next.delete(key));
+          select(next);
+          setMessage("");
+          if (!next.size) dialog.current?.close();
+        }}>{t("取消选择已有任务（{n}）", { n: duplicates.length })}</Button>}
+      </div>}
       <BatchOptionsPanel language={language} value={single ? singleOptions : batchOptions} onChange={single ? setSingleOptions : setBatchOptions}
         disabled={submitting} folder={single ? { value: singleFolder, onChange: setSingleFolder } : { value: batchDestination, onChange: setBatchDestination }} />
-      <ul>{(single ? [single] : [...selected.values()]).map(video => <li key={video.key}><div>{video.title}
+      <ul>{review && (single ? [single] : [...selected.values()]).map(video => <li key={video.key}><div>{video.title}
+        {!single && !pageKeys.has(video.key) && <small>{t("不在当前页")}</small>}
         {receipts[video.key] && <small>{t(labels[receipts[video.key]] || "暂未提交")}</small>}</div>
         {!single && <Button disabled={submitting} aria-label={t("移除 {title}", { title: video.title })} onClick={() => toggle(video)}><X size={15} /></Button>}
       </li>)}</ul>
-      {Object.values(receipts).includes("confirm_creator") && <label>
+      {(single ? [single] : [...selected.values()]).some(video => receipts[video.key] === "confirm_creator") && <label>
         <input type="checkbox" checked={allowUnknown} onChange={event => setAllowUnknown(event.target.checked)} /> {t("确认继续下载创作者待确认的作品")}
       </label>}
       {review && message && <p role="status">{message}

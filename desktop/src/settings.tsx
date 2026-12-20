@@ -170,7 +170,9 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
   function edit(key: string, value: PrefValue) {
     setDraft(previous => {
       const next = { ...previous, [key]: value };
-      if (Object.is(value, prefs?.[key])) delete next[key];
+      const saved = prefs?.[key];
+      if (Object.is(value, saved) || (typeof saved === "number" && typeof value === "string"
+        && value.trim() !== "" && Number(value) === saved)) delete next[key];
       return next;
     });
   }
@@ -216,7 +218,7 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
   const updateOffer = update?.status === "available" || update?.status === "download_failed";
 
   return <main className="main preferences" hidden={!active}>
-    <header className="page-header"><div><h1>{t("设置")}</h1><p>Velour</p></div></header>
+    <header className="page-header"><div><h1>{t("设置")}</h1><p role="status">{dirty ? t("设置有未保存的修改") : "Velour"}</p></div></header>
     <nav aria-label={t("设置分组")} className="tracking-tabs">
       {groups.map(([id, title]) => <Button key={id} aria-current={group === id ? "page" : undefined}
         disabled={busy} onClick={() => change(id)}>{t(title)}</Button>)}
@@ -435,7 +437,7 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
             {update?.status === "downloading" && <Button disabled={disabled} onClick={() => void perform(async () =>
               setUpdate(await request<Update>("updates.cancel")))}>{t("取消下载")}</Button>}
             {canInstall && update?.status === "ready" && <Button className="primary" disabled={disabled || dirty} onClick={() => {
-              if (window.confirm(t("保存下载队列并退出 Browser，打开更新安装程序？进行中的下载将停止。"))) {
+              if (window.confirm(t("保存下载队列并退出 Velour，打开更新安装程序？进行中的下载将停止。"))) {
                 void perform(async () => { await invoke("desktop_update_install"); });
               }
             }}>{t("退出并安装")}</Button>}
