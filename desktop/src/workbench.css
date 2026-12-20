@@ -719,6 +719,7 @@ button.mark-artist:hover { background: var(--accent); color: var(--accent-ink); 
 
 /* Phase 0 & Phase 1 Design System Primitives */
 .velour-confirm-dialog {
+  margin: auto;
   width: min(430px, calc(100vw - 32px));
   padding: 20px;
   border-radius: 14px;
@@ -754,7 +755,8 @@ button.mark-artist:hover { background: var(--accent); color: var(--accent-ink); 
 .v-setting-row + .v-setting-row { border-top: 1px solid var(--line-subtle); }
 .v-setting-row[data-disabled="true"] { opacity: .52; }
 .v-setting-row[data-indent="true"] { padding-left: 30px; }
-.v-setting-row[data-stacked="true"] { flex-direction: column; align-items: stretch; gap: 8px; }
+.v-setting-row[data-stacked="true"] { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; }
+.v-setting-row[data-stacked="true"] .v-setting-row-copy { flex: 0 0 auto; }
 .v-setting-row[data-stacked="true"] .v-setting-row-control { width: 100%; justify-content: flex-start; }
 .v-setting-row-copy { flex: 1 1 200px; }
 .v-setting-row-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--ink); min-width: 0; }
@@ -865,11 +867,12 @@ button.mark-artist:hover { background: var(--accent); color: var(--accent-ink); 
 }
 .v-toast {
   display: inline-flex; align-items: center; gap: 8px;
-  max-width: min(360px, calc(100vw - 32px));
+  max-width: min(460px, calc(100vw - 32px));
   padding: 9px 13px; border-radius: 10px;
   background: var(--elevated); color: var(--ink);
   border: 1px solid var(--line); box-shadow: var(--popover-shadow);
-  font-size: 12px; font-weight: 500;
+  font-size: 12px; font-weight: 500; line-height: 1.45;
 }
 .v-toast-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--success); flex-shrink: 0; }
+.v-toast[data-tone="info"] .v-toast-dot { background: var(--accent); }
 .v-toast[data-tone="error"] .v-toast-dot { background: var(--warning); }

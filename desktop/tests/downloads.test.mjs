@@ -311,8 +311,11 @@ test("discovery errors open global proxy controls and separate domain credential
   await click("发现");
   await page.getByText("DNS lookup failed").waitFor();
   await click("打开代理设置");
+  const headBefore = await page.locator(".settings-group-head").boundingBox();
   await click("检测系统代理");
-  await page.getByText(/TUN 不提供代理地址/).waitFor();
+  await page.locator(".v-toast-viewport").getByText(/TUN 不提供代理地址/).first().waitFor();
+  const headAfter = await page.locator(".settings-group-head").boundingBox();
+  assert(Math.abs(headAfter.y - headBefore.y) < 1, `Settings heading shifted after notice: ${headBefore.y} -> ${headAfter.y}`);
   await page.getByRole("group", { name: "代理模式" }).getByRole("button", { name: "手动代理" }).click();
   const address = page.getByLabel("手动代理地址");
   await address.fill("127.0.0.1:7890");
@@ -447,7 +450,7 @@ test("discovery settings save across groups, site cookies normalize whitespace a
   await cookie.fill("  CF_CLEARANCE=example  ");
   assert(await saveSite.isEnabled());
   await saveSite.click();
-  await page.locator(".preferences .notice").getByText("站点访问设置已保存。").waitFor();
+  await page.locator(".v-toast-viewport").getByText("站点访问设置已保存。").first().waitFor();
   assert.deepEqual(await page.evaluate(() => window.siteSaves), [{ host: "example.com", ua: "", cookie: "example" }]);
 });
 
@@ -496,6 +499,10 @@ test("dirty settings group switch uses in-app ConfirmDialog instead of browser w
   await page.locator(".tracking-tabs").getByText("连接", { exact: true }).click();
   const modal = page.locator("dialog.velour-confirm-dialog[open]");
   await modal.waitFor();
+  const modalBox = await modal.boundingBox();
+  const viewport = page.viewportSize();
+  assert(Math.abs((modalBox.x + modalBox.width / 2) - viewport.width / 2) < 24, `ConfirmDialog not horizontally centered: ${JSON.stringify(modalBox)} vs ${JSON.stringify(viewport)}`);
+  assert(Math.abs((modalBox.y + modalBox.height / 2) - viewport.height / 2) < 24, `ConfirmDialog not vertically centered: ${JSON.stringify(modalBox)} vs ${JSON.stringify(viewport)}`);
   await modal.getByRole("button", { name: "取消" }).click();
   assert.equal(await input.inputValue(), "15");
   await page.locator(".tracking-tabs").getByText("连接", { exact: true }).click();
@@ -511,6 +518,8 @@ test("settings uses grouped cards, instant-save switches/segmented controls with
   const prefsPane = page.locator(".preferences");
   assert(await prefsPane.locator(".v-setting-card").count() >= 3);
   assert.equal(await prefsPane.locator('input[type="checkbox"]').count(), 0);
+  const dirRowBox = await prefsPane.locator('.v-setting-row[data-stacked="true"]').first().boundingBox();
+  assert(dirRowBox && dirRowBox.height < 120, `Stacked setting row unexpectedly tall: ${dirRowBox?.height}px`);
 
   const tipBtn = prefsPane.locator("button.v-helptip-btn").first();
   await tipBtn.click();

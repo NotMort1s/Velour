@@ -131,6 +131,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
     try {
       const values = await request<Prefs>("settings.get");
       if (read !== readID.current) return;
+      setFeedback(undefined);
       lastCommitted.current = values;
       setPrefs(Object.keys(pendingInstant.current).length ? { ...values, ...pendingInstant.current } : values);
       if (next === "subtitles") await loadProfile(undefined, read);
@@ -168,7 +169,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
       setProfile(value);
       setTranslationDraft({ base_url: value.base_url, model: value.model, api_key: "" });
     } catch (error) {
-      if (read === readID.current) setFeedback({ text: String(error), error: true });
+      if (read === readID.current) toast(String(error), "error");
     }
   }
 
@@ -178,24 +179,18 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
       if (read !== readID.current) return;
       setSite(value); setAgent(value.ua); setCookie("");
     } catch (error) {
-      if (read === readID.current) setFeedback({ text: String(error), error: true });
+      if (read === readID.current) toast(String(error), "error");
     }
   }
 
   async function perform(work: () => Promise<void>, success?: string) {
     if (!connected || busy) return;
     setBusy(true);
-    setFeedback(undefined);
     try {
       await work();
-      if (success) {
-        setFeedback({ text: success });
-        toast(success);
-      }
+      if (success) toast(success);
     } catch (error) {
-      const message = String(error);
-      setFeedback({ text: message, error: true });
-      toast(message, "error");
+      toast(String(error), "error");
     } finally { setBusy(false); }
   }
 
@@ -255,7 +250,6 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
       return next;
     });
     if (key === "theme") onTheme(payloadValue as Theme);
-    setFeedback(undefined);
 
     saveQueue.current = saveQueue.current.then(async () => {
       try {
@@ -291,9 +285,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
           });
           if (key === "theme" && typeof fallback === "string") onTheme(fallback as Theme);
         }
-        const message = String(error);
-        setFeedback({ text: message, error: true });
-        toast(message, "error");
+        toast(String(error), "error");
       }
     });
   }
@@ -327,13 +319,9 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
       if (Object.hasOwn(values, "lang")) {
         const savedLanguage = languageOf(saved.lang);
         onLanguage(savedLanguage);
-        const msg = translator(savedLanguage)("设置已保存。");
-        setFeedback({ text: msg });
-        toast(msg);
+        toast(translator(savedLanguage)("设置已保存。"));
       } else {
-        const msg = t("设置已保存。");
-        setFeedback({ text: msg });
-        toast(msg);
+        toast(t("设置已保存。"));
       }
     });
   }
@@ -376,14 +364,13 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
       </Button>)}
     </nav>
     <div className="settings-content">
-    {(onCloseError || feedback) && <div className={`notice ${onCloseError || feedback?.error ? "danger" : ""}`}
-      role={onCloseError || feedback?.error ? "alert" : "status"}>
-      {onCloseError || feedback?.text}
-      {onCloseError && <Button onClick={() => void reconnect()}>{t("重新连接")}</Button>}
-      {!onCloseError && feedback?.error && !prefs && <Button onClick={() => void load()}>{t("重试读取")}</Button>}
-    </div>}
     <div className="settings-scroll">
       <div className="settings-body-inner">
+        {(onCloseError || (!prefs && feedback?.error)) && <div className="notice danger" role="alert">
+          {onCloseError || feedback?.text}
+          {onCloseError && <Button onClick={() => void reconnect()}>{t("重新连接")}</Button>}
+          {!onCloseError && feedback?.error && !prefs && <Button onClick={() => void load()}>{t("重试读取")}</Button>}
+        </div>}
         <div className="settings-group-head">
           <ActiveGroupIcon size={18} aria-hidden="true" />
           <h2>{t(activeGroupMeta[1])}</h2>
@@ -570,9 +557,10 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
                   const detected = await invoke<boolean | null>("active_tun").catch(() => null);
                   setTun(detected);
                   const result = await request<{ status: string; endpoint: string }>("settings.system-proxy");
-                  setFeedback({ text: result.endpoint ? t("系统代理 {endpoint}", { endpoint: result.endpoint })
+                  const msg = result.endpoint ? t("系统代理 {endpoint}", { endpoint: result.endpoint })
                     : detected && result.status === "disabled" ? t("未配置系统 HTTP 代理。TUN 不提供代理地址。")
-                    : t(proxyStatusLabels[result.status] ?? "系统代理未返回可用地址（{status}）", { status: result.status }) });
+                    : t(proxyStatusLabels[result.status] ?? "系统代理未返回可用地址（{status}）", { status: result.status });
+                  toast(msg, "info");
                 })}>{t("检测系统代理")}</Button>
               </SettingRow>
             </SettingSection>
@@ -1030,9 +1018,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
               <Button type="button" disabled={disabled} onClick={() => void perform(async () => {
                 const result = await invoke<{ path: string; authors: number } | null>("export_backup", { language });
                 if (result) {
-                  const msg = t("已导出配置备份到 {path}。", { path: result.path });
-                  setFeedback({ text: msg });
-                  toast(msg);
+                  toast(t("已导出配置备份到 {path}。", { path: result.path }));
                 }
               })}>{t("导出配置备份")}</Button>
               <Button type="button" disabled={disabled} onClick={() => void perform(async () => {
@@ -1045,9 +1031,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
                   if (typeof result.preferences.lang === "string") onLanguage(languageOf(result.preferences.lang));
                   if (typeof result.preferences.close_to_tray === "boolean") onCloseToTray(result.preferences.close_to_tray);
                   if (typeof result.preferences.notify_on_tracking_new === "boolean") onNotifyTrackingNew(result.preferences.notify_on_tracking_new);
-                  const msg = t("已恢复配置与 {n} 位创作者记录。", { n: result.authors });
-                  setFeedback({ text: msg });
-                  toast(msg);
+                  toast(t("已恢复配置与 {n} 位创作者记录。", { n: result.authors }));
                 }
               })}>{t("导入配置备份")}</Button>
             </SettingRow>

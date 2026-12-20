@@ -101,8 +101,9 @@ export function useConfirm(): ConfirmFn {
   return ctx;
 }
 
-type ToastItem = { id: number; text: string; tone?: "default" | "error" };
-type ToastFn = (text: string, tone?: "default" | "error") => void;
+type ToastTone = "default" | "info" | "error";
+type ToastItem = { id: number; text: string; tone?: ToastTone };
+type ToastFn = (text: string, tone?: ToastTone) => void;
 
 const ToastContext = createContext<ToastFn>(() => {});
 
@@ -115,7 +116,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setItems((prev) => [...prev.slice(-2), { id, text, tone }]);
     window.setTimeout(() => {
       setItems((prev) => prev.filter((item) => item.id !== id));
-    }, 2400);
+    }, tone === "default" ? 2800 : 4200);
   }, []);
 
   return (
