@@ -592,3 +592,37 @@ test("downloads uses Add Links modal, floating bulk dock without list shift, and
   const dockBox = await dock.boundingBox();
   assert(dockBox && dockBox.x >= 0 && dockBox.x + dockBox.width <= 640, `Floating dock clipped at 640x460: ${JSON.stringify(dockBox)}`);
 });
+
+test("discovery uses floating popovers and bottom selection dock without shifting grid, tracking renders card lists", async t => {
+  const page = await openDownloads(t);
+  await page.locator('.rail [aria-label="发现"]').click();
+  const grid = page.locator(".discover-grid");
+  await grid.waitFor();
+  const gridBefore = await grid.boundingBox();
+
+  await page.getByRole("button", { name: "卡片样式" }).click();
+  const studio = page.locator(".card-studio.v-popover-panel");
+  await studio.waitFor();
+  const gridWithStudio = await grid.boundingBox();
+  assert(Math.abs(gridWithStudio.y - gridBefore.y) < 1, `Discovery grid shifted when card studio popover opened: ${gridBefore.y} -> ${gridWithStudio.y}`);
+  await page.keyboard.press("Escape");
+  await studio.waitFor({ state: "hidden" });
+
+  await page.locator(".video-pick").first().click();
+  const discDock = page.locator(".discover-actions.v-floating-dock");
+  await discDock.waitFor();
+  await discDock.getByRole("button", { name: "审核选择 · 1" }).waitFor();
+  const gridWithDock = await grid.boundingBox();
+  assert(Math.abs(gridWithDock.y - gridBefore.y) < 1, `Discovery grid shifted when selection dock appeared: ${gridBefore.y} -> ${gridWithDock.y}`);
+
+  await page.setViewportSize({ width: 640, height: 460 });
+  const discDockBox = await discDock.boundingBox();
+  assert(discDockBox && discDockBox.x >= 0 && discDockBox.x + discDockBox.width <= 640, `Discovery selection dock clipped at 640x460: ${JSON.stringify(discDockBox)}`);
+
+  await page.locator('.rail [aria-label="追踪"]').click();
+  await page.locator(".tracking-tabs .v-seg").waitFor();
+  await page.locator(".tracking-tabs").getByRole("button", { name: "本地识别" }).click();
+  await page.locator(".tracking .v-setting-card").first().waitFor();
+  const trackingOverflow = await page.locator(".tracking-scroll").evaluate(el => el.scrollWidth - el.clientWidth);
+  assert(trackingOverflow <= 1, `Unexpected horizontal overflow in tracking-scroll at 640x460: ${trackingOverflow}px`);
+});
