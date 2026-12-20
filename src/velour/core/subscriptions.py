@@ -30,6 +30,7 @@ from velour.sites.hanime1 import (
 
 VIDEO_EXTENSIONS = frozenset({'.mp4', '.mkv', '.ts', '.mov', '.m4v', '.webm', '.avi'})
 CREDIT_TTL = 7 * 86400
+ARTIST_PARSER_VERSION = 2
 PAGES_PER_CHECK = 8
 LOCAL_WORKERS = 6
 CHECK_WORKERS = 4
@@ -274,23 +275,36 @@ class Subscriber:
         finally:
             lock.release()
 
+    @staticmethod
+    def _credit_fresh(data, checked, override, now):
+        if override:
+            return True
+        if checked + CREDIT_TTL <= now:
+            return False
+        if not data.get('artist') and data.get('_artist_v', 0) < ARTIST_PARSER_VERSION:
+            return False
+        return True
+
     def _lookup(self, url, force, *, credit_only):
         with self._db() as db:
             prior, checked, override = self._work_row(db, url)
-            if not force and checked + CREDIT_TTL > time.time() and (credit_only or not prior.get('_credit_only')):
+            if (not force and self._credit_fresh(prior, checked, override, time.time())
+                    and (credit_only or not prior.get('_credit_only'))):
                 return prior
         read_credit = getattr(self.source, 'credit', None) if credit_only else None
         with stop_scope(current_stop_context() or self.stop):
             data = (read_credit or self.source.work)(url)
         if read_credit:
             data['_credit_only'] = True
+        data['_artist_v'] = ARTIST_PARSER_VERSION
         for field in ('title', 'thumbnail'):
             data[field] = data.get(field) or prior.get(field, '')
         with self._db() as db:
             if read_credit:
                 db.execute('BEGIN IMMEDIATE')
-                current, checked, _ = self._work_row(db, url)
-                if checked + CREDIT_TTL > time.time() and not current.get('_credit_only'):
+                current, checked, current_override = self._work_row(db, url)
+                if (self._credit_fresh(current, checked, current_override, time.time())
+                        and not current.get('_credit_only')):
                     return current
             self._save_work(db, url, data, time.time())
         return data
@@ -359,7 +373,7 @@ class Subscriber:
             results[url] = {
                 'artist': owner['name'] if override and owner else data.get('artist', ''),
                 'membership': owner['list'] if owner else '',
-                'checked': bool(override or checked + CREDIT_TTL > now),
+                'checked': self._credit_fresh(data, checked, override, now),
             }
             if key in local:
                 results[url]['local'] = True

@@ -499,6 +499,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
   const here = [...pageKeys].filter(key => selected.has(key)).length;
   const selectionSummary = t("本页 {here} 项 · 其他页面 {other} 项", { here, other: selected.size - here });
   const duplicates = [...selected.keys()].filter(key => receipts[key] === "duplicate");
+  const blacklisted = [...selected.keys()].filter(key => receipts[key] === "blacklist");
   const choiceReady = connected && !loading && !listingCancelled && !failure && (!checking || !options?.skipBlacklist);
   const marquee = useMarquee(active && choiceReady && !!videos.length && !review,
     indices => selectPage(indices.map(index => videos[index])));
@@ -889,6 +890,13 @@ export function Discovery({ language, active, connected, connectionError, reconn
           setMessage("");
           if (!next.size) dialog.current?.close();
         }}>{t("取消选择已有任务（{n}）", { n: duplicates.length })}</Button>}
+        {!!blacklisted.length && <Button disabled={submitting} onClick={() => {
+          const next = new Map(picks.current);
+          blacklisted.forEach(key => next.delete(key));
+          select(next);
+          setMessage("");
+          if (!next.size) dialog.current?.close();
+        }}>{t("取消选择黑名单项（{n}）", { n: blacklisted.length })}</Button>}
       </div>}
       <BatchOptionsPanel language={language} value={single ? singleOptions : batchOptions} onChange={single ? setSingleOptions : setBatchOptions}
         disabled={submitting} folder={single ? { value: singleFolder, onChange: setSingleFolder } : { value: batchDestination, onChange: setBatchDestination }} />
@@ -900,6 +908,9 @@ export function Discovery({ language, active, connected, connectionError, reconn
       {(single ? [single] : [...selected.values()]).some(video => receipts[video.key] === "confirm_creator") && <label>
         <input type="checkbox" checked={allowUnknown} onChange={event => setAllowUnknown(event.target.checked)} /> {t("确认继续下载创作者待确认的作品")}
       </label>}
+      {(single ? [single] : [...selected.values()]).some(video => receipts[video.key] === "unknown_creator") && <p role="note">
+        {t("部分作品暂无法识别创作者，已按「设置 → 追踪 → 无法识别创作者时：暂不提交」拦下；无需关闭黑名单拦截，可改为「询问后提交」以按次放行。")}
+      </p>}
       {review && message && <p role="status">{message}
         {!!batchIds.length && <Button disabled={submitting} onClick={() => {
           dialog.current?.close(); onTasks(batchIds);

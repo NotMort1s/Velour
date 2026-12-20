@@ -1130,6 +1130,9 @@ function App() {
             <input type="checkbox" disabled={busy} checked={allowUnknownLink}
               onChange={event => setAllowUnknownLink(event.target.checked)} /> {t("确认本批中创作者待确认的作品")}
           </label>}
+          {unresolved.some(item => item.status === "unknown_creator") && <p role="note">
+            {t("部分作品暂无法识别创作者，已按「设置 → 追踪 → 无法识别创作者时：暂不提交」拦下；无需关闭黑名单拦截，可改为「询问后提交」以按次放行。")}
+          </p>}
           <div className="actions">
             <Button disabled={!hello || busy} onClick={() => void invoke("pick_files", { language }).catch(error => setNotice(String(error)))}>
               {t("添加文件")}</Button>

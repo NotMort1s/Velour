@@ -835,3 +835,84 @@ def test_baselined_author_stops_on_page_one_when_no_unseen_works(workspace, monk
     monkeypatch.setattr(source, 'page', spy_page)
     sub.check(destination=str(dest))
     assert pages_requested == [1]
+
+
+def test_parse_artist_and_creator_search_preserve_reserved_characters(workspace):
+    sub, _service, _source, _settings, _dest = workspace
+
+    def artist_html(display, href):
+        return f'<a id="video-artist-name" href="{href}">{display}</a>'
+
+    # Unencoded '&' without and with genre filter
+    credit = parse_artist(BeautifulSoup(
+        artist_html('Lacey&amp;Xitzal', 'https://hanime1.me/search?query=Lacey&Xitzal'), 'html.parser'))
+    assert credit['artist'] == 'Lacey&Xitzal'
+    assert 'query=Lacey%26Xitzal' in credit['artist_source']
+    assert creator_search(credit['artist_source']) == ('Lacey&Xitzal', credit['artist_source'])
+
+    credit_genre = parse_artist(BeautifulSoup(
+        artist_html('Lacey&amp;Xitzal', '/search?query=Lacey&Xitzal&genre=裏番'), 'html.parser'))
+    assert credit_genre['artist'] == 'Lacey&Xitzal'
+    assert 'query=Lacey%26Xitzal' in credit_genre['artist_source']
+    assert 'genre=' in credit_genre['artist_source']
+
+    # Unencoded '+', '#', and percent-encoded space
+    for display, href in [
+        ('A+B', 'https://hanime1.me/search?query=A+B'),
+        ('Studio #1', 'https://hanime1.me/search?query=Studio #1'),
+        ('100%20Pure', 'https://hanime1.me/search?query=100%20Pure'),
+    ]:
+        parsed = parse_artist(BeautifulSoup(artist_html(display, href), 'html.parser'))
+        assert parsed['artist'] == display
+        assert creator_search(parsed['artist_source'])[0] == display
+
+    # Reject mismatched query or foreign host
+    assert parse_artist(BeautifulSoup(
+        artist_html('Lacey&amp;Xitzal', '/search?query=Uploader'), 'html.parser')) == {}
+    assert parse_artist(BeautifulSoup(
+        artist_html('Lacey&amp;Xitzal', 'https://invalid.test/search?query=Lacey&Xitzal'), 'html.parser')) == {}
+
+    # Subscriber.apply accepts the canonicalized source URL with '&'
+    applied = sub.apply([dict(credit, list='white')])['authors']
+    assert applied and applied[0]['name'] == 'Lacey&Xitzal'
+
+
+def test_stale_empty_artist_cache_refreshes_once_on_parser_upgrade(workspace, monkeypatch):
+    import json
+    import time
+
+    sub, _service, source, _settings, _dest = workspace
+    now = time.time()
+    # Seed a legacy row cached without _artist_v and empty artist
+    with sub._db() as db:
+        db.execute(
+            'INSERT INTO works(url, metadata, checked, override_id) VALUES(?, ?, ?, ?)',
+            (url(2), json.dumps({'url': url(2), 'title': 'Example 2'}), now, ''),
+        )
+        db.execute(
+            'INSERT INTO works(url, metadata, checked, override_id) VALUES(?, ?, ?, ?)',
+            (url(4), json.dumps({'url': url(4), 'title': 'Example 4'}), now, ''),
+        )
+
+    assert sub.classifications([url(2), url(4)])[url(2)]['checked'] is False
+    assert sub.classifications([url(2), url(4)])[url(4)]['checked'] is False
+
+    calls = []
+    original_work = source.work
+
+    def spy_work(link):
+        calls.append(link)
+        return original_work(link)
+
+    monkeypatch.setattr(source, 'work', spy_work)
+
+    # url(2) gets reparsed and gains its artist
+    refreshed = sub.lookup(url(2), credit_only=True)
+    assert refreshed['artist'] == 'Studio'
+    assert sub.classifications([url(2)])[url(2)]['checked'] is True
+
+    # url(4) truly has no artist; after one re-lookup stamped with _artist_v, it stays cached
+    assert not sub.lookup(url(4), credit_only=True).get('artist')
+    assert sub.classifications([url(4)])[url(4)]['checked'] is True
+    assert not sub.lookup(url(4), credit_only=True).get('artist')
+    assert calls == [url(2), url(4)]

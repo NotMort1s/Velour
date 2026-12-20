@@ -691,3 +691,52 @@ test("polish checks: light-theme card artist contrast, downloads pill actions, r
   await page.locator(".video-pick").first().click();
   await page.locator(".video-check-badge").first().waitFor();
 });
+
+test("discovery review offers one-click blacklist deselection and unknown-creator hint", async t => {
+  const page = await openDownloads(t);
+  await page.addInitScript(() => {
+    const origInvoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "core_request" && args.method === "browse.options") {
+        return {
+          sites: ["Hanime1"], site: "Hanime1", filters: { genres: [], tags: [], sorts: [], years: [], months: [] },
+          draft: [], current: [], skipDownloaded: false, skipBlacklist: false,
+        };
+      }
+      if (command === "core_request" && args.method === "browse.status" && !window.failDiscovery) {
+        return {
+          status: "ready", page: 1, hasNext: false, categories: [],
+          videos: [
+            { key: "h-u", title: "Unknown Creator Work", url: "https://hanime1.me/watch?v=101", thumbnail: "", duration: "10:00", version: "" },
+            { key: "h-b", title: "Blocked Creator Work", url: "https://hanime1.me/watch?v=102", thumbnail: "", duration: "12:00", version: "" },
+          ],
+          marks: {
+            "h-u": { artist: "", membership: "", checked: true },
+            "h-b": { artist: "Blocked", membership: "black", checked: true },
+          },
+        };
+      }
+      if (command === "core_request" && args.method === "browse.submit") {
+        return [
+          { key: "h-u", status: "unknown_creator" },
+          { key: "h-b", status: "blacklist" },
+        ];
+      }
+      return origInvoke(command, args);
+    };
+  });
+  await page.goto("http://localhost/");
+  await page.locator('.rail [aria-label="发现"]').click();
+  await page.locator(".video-pick").first().waitFor();
+  await page.getByRole("button", { name: "全选本页" }).click();
+  await page.getByRole("button", { name: /审核选择/ }).click();
+  const dialog = page.locator("#review-title").locator("..");
+  await dialog.waitFor();
+  await page.locator("dialog[open]").getByRole("button", { name: "开始下载" }).click();
+  await page.locator("dialog[open]").getByRole("note").waitFor();
+  const noteText = await page.locator("dialog[open]").getByRole("note").textContent();
+  assert(noteText.includes("无法识别创作者时：暂不提交"));
+  await page.locator("dialog[open]").getByRole("button", { name: "取消选择黑名单项（1）" }).click();
+  assert.equal(await page.locator("dialog[open] li").count(), 1);
+  assert(await page.locator("dialog[open]").getByText("Unknown Creator Work").isVisible());
+});
