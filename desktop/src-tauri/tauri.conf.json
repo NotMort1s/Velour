@@ -1,7 +1,7 @@
 {
   "productName": "Velour",
   "mainBinaryName": "Velour",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "identifier": "io.github.velour.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
