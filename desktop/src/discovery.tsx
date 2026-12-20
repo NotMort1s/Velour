@@ -1,12 +1,13 @@
 import { useMarquee } from "./marquee";
 import { Button, SearchInput } from "@spacedrive/primitives";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronLeft, ChevronRight, Download, ExternalLink, Film, SquareDashedMousePointer, LayoutGrid, RefreshCw, SlidersHorizontal, Tags, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Download, ExternalLink, Film, SquareDashedMousePointer, LayoutGrid, RefreshCw, SlidersHorizontal, Tags, X } from "lucide-react";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 
 import { BatchOptionsPanel, batchPayload, type BatchOptions } from "./batch-options";
 import { discoveryLabels } from "./discovery-locale";
 import { translator, type Language } from "./locale";
+import { ToggleSwitch, useConfirm } from "./ui/primitives";
 
 type Video = { key: string; url: string; title: string; thumbnail: string; duration: string; version: string };
 type CreatorAction = "white" | "black" | "remove_white" | "remove_black" | "remove";
@@ -101,6 +102,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
   { language: Language; active: boolean; connected: boolean; connectionError: string; reconnect: () => Promise<void>;
     onProxy: () => void; onTasks: (ids: string[]) => void; rows: QueueRow[]; downloadChanged: () => Promise<void>; paused: boolean }) {
   const t = translator(language, discoveryLabels);
+  const confirm = useConfirm();
   const previousDialog = useRef<HTMLDialogElement>(null);
   const scanDialog = useRef<HTMLDialogElement>(null);
   const past = useRef(new Set<string>());
@@ -121,6 +123,18 @@ export function Discovery({ language, active, connected, connectionError, reconn
   const [draftFilters, setDraftFilters] = useState<Scope["filters"]>({});
   const [filterOpen, setFilterOpen] = useState(false);
   const [cardStudioOpen, setCardStudioOpen] = useState(false);
+  useEffect(() => {
+    if (!active || (!filterOpen && !cardStudioOpen)) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
+        event.preventDefault();
+        setFilterOpen(false);
+        setCardStudioOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, filterOpen, cardStudioOpen]);
   const [cardStyle, setCardStyle] = useState<CardStyle>(loadCardStyle);
   const updateCardStyle = (patch: Partial<CardStyle>) => {
     setCardStyle(prev => {
@@ -297,7 +311,12 @@ export function Discovery({ language, active, connected, connectionError, reconn
   }, [menu]);
 
   async function restore(action: "restore" | "discard") {
-    if (action === "discard" && !window.confirm(t("丢弃上次选择，包括暂不可用的作品？"))) return;
+    if (action === "discard" && !(await confirm({
+      title: t("丢弃上次选择"),
+      description: t("丢弃上次选择，包括暂不可用的作品？"),
+      confirmLabel: t("丢弃上次选择"),
+      danger: true,
+    }))) return;
     try {
       await write.current;
       const value = await request<Options>("previous", { action });
@@ -487,17 +506,14 @@ export function Discovery({ language, active, connected, connectionError, reconn
   return <main className="main discovery" hidden={!active}>
     <header className="page-header">
       <div><h1>{t("发现")}</h1><p>{scope?.site ? `${scope.site} · ${t("第 {page} 页", { page: scope.page })}` : t("选择站点查看作品")}</p></div>
-      <Button className="primary" disabled={!selected.size || !connected} onClick={() => { setMessage(""); setSubmittedKeys([]); setReview(true); }}>
-        {t("审核选择")}{selected.size ? ` · ${selected.size}` : ""}
-      </Button>
     </header>
     <form className="discover-tools" onSubmit={event => {
       event.preventDefault();
       if (scope && connected) void load({ ...scope, page: 1, category: "", query: text,
         filters: scope.site === "JableTV" ? {} : scope.filters });
     }}>
-      <select aria-label={t("站点")} value={scope?.site ?? ""} disabled={!options || !connected} onChange={event => {
-        setText(""); setListing(undefined); setFilterOpen(false);
+      <select className="v-select" aria-label={t("站点")} value={scope?.site ?? ""} disabled={!options || !connected} onChange={event => {
+        setText(""); setListing(undefined); setFilterOpen(false); setCardStudioOpen(false);
         void load({ site: event.target.value, page: 1, category: "", query: "", filters: {} });
       }}>
         {!options && <option value="">{t("站点")}</option>}
@@ -505,29 +521,64 @@ export function Discovery({ language, active, connected, connectionError, reconn
       </select>
       <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索作品")} placeholder={t("搜索作品")} value={text} onChange={event => setText(event.target.value)} />
       <Button type="submit" disabled={!scope || !connected}>{t("搜索")}</Button>
-      {!!listing?.categories.length && <select aria-label={t("作品分类")} value={scope?.category ?? ""} disabled={!connected || loading} onChange={event => {
+      {!!listing?.categories.length && <select className="v-select" aria-label={t("作品分类")} value={scope?.category ?? ""} disabled={!connected || loading} onChange={event => {
         if (!scope) return;
-        setText(""); setFilterOpen(false);
+        setText(""); setFilterOpen(false); setCardStudioOpen(false);
         void load({ ...scope, page: 1, category: event.target.value, query: "",
           filters: scope.site === "Pornhub" ? scope.filters : {} });
       }}>
         <option value="">{t("默认分类")}</option>
         {listing.categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
       </select>}
-      {(scope?.site === "Hanime1" || scope?.site === "Pornhub") && <Button type="button" aria-expanded={filterOpen} onClick={() => {
-        if (!filterOpen && scope.site === "Hanime1") void refreshFilters();
-        setTagSearch(""); setDraftFilters(scope.filters); setFilterOpen(!filterOpen);
-      }}><SlidersHorizontal size={16} /> {t(filtersActive ? "筛选已启用" : "筛选")}</Button>}
+      {(scope?.site === "Hanime1" || scope?.site === "Pornhub") && <Button type="button" aria-expanded={filterOpen} aria-pressed={filterOpen || filtersActive} onClick={() => {
+        const next = !filterOpen;
+        if (next && scope.site === "Hanime1") void refreshFilters();
+        if (next) setCardStudioOpen(false);
+        setTagSearch(""); setDraftFilters(scope.filters); setFilterOpen(next);
+      }}><SlidersHorizontal size={15} aria-hidden="true" /> {t(filtersActive ? "筛选已启用" : "筛选")}</Button>}
       {scope?.site === "JableTV" && tags.length > 0 && <Button type="button" aria-label={t("按标签浏览")} disabled={!connected}
         aria-haspopup="dialog" onClick={() => { setTagQuery(""); tagDialog.current?.showModal(); }}>
-        <Tags size={16} /> {currentTag?.name || t("按标签浏览")}
+        <Tags size={15} aria-hidden="true" /> {currentTag?.name || t("按标签浏览")}
       </Button>}
       {scope && <Button type="button" aria-label={t("刷新当前页")} title={t("刷新当前页")}
-        disabled={!connected || loading} onClick={() => void load(scope)}><RefreshCw size={16} /></Button>}
+        disabled={!connected || loading} onClick={() => void load(scope)}><RefreshCw size={15} aria-hidden="true" /></Button>}
       <Button type="button" aria-expanded={cardStudioOpen} aria-pressed={cardStudioOpen}
-        onClick={() => setCardStudioOpen(open => !open)}><LayoutGrid size={16} /> {t("卡片样式")}</Button>
+        onClick={() => {
+          const next = !cardStudioOpen;
+          if (next) setFilterOpen(false);
+          setCardStudioOpen(next);
+        }}><LayoutGrid size={15} aria-hidden="true" /> {t("卡片样式")}</Button>
     </form>
-    {cardStudioOpen && <section className="card-studio" aria-label={t("作品卡片设置")}>
+    <div className="discover-subbar">
+      {!!(options?.draft.length || options?.unavailable?.length) &&
+        <Button onClick={() => previousDialog.current?.showModal()}>{t("上次选择")} ({(options?.draft.length ?? 0) + (options?.unavailable?.length ?? 0)})</Button>}
+      <Button disabled={!choiceReady || !videos.length} onClick={() => void selectResults()}>{t("全选筛选结果")}</Button>
+      <Button disabled={!choiceReady || !videos.length} onClick={() => selectPage()}>{t("全选本页")}</Button>
+      {loading && <Button onClick={() => cancelLoad(false)}>{t("停止加载")}</Button>}
+      {checking && <>
+        <span role="status" className="discover-credit-status">
+          {creditProgress ? t("正在补全创作者 {done}/{total}…", creditProgress) : t("正在识别本页创作者…")}
+        </span>
+        <Button onClick={() => cancelLoad(true)}>{t("停止识别")}</Button>
+      </>}
+    </div>
+    {connectionError && <div className="notice danger" role="alert">{connectionError}
+      <Button onClick={() => void reconnect()}>{t("重新连接")}</Button>
+    </div>}
+    {options?.draftError && <div className="notice" role="status">{t("上次选择无法读取。草稿文件已保留。")}</div>}
+    {message && !review && <div className="downloads-notice-float" role="status">
+      <span className="v-toast-dot" aria-hidden="true" />
+      <span className="downloads-notice-text">{message}</span>
+      {!!batchIds.length && <Button onClick={() => onTasks(batchIds)}>{t("查看本批任务")}</Button>}
+      <Button aria-label={t("关闭提示")} onClick={() => setMessage("")}><X size={14} aria-hidden="true" /></Button>
+    </div>}
+    <div className="discover-stage" data-has-selection={(selected.size > 0 || !!cleared) ? "true" : undefined}>
+    {cardStudioOpen && <section className="card-studio v-popover-panel" aria-label={t("作品卡片设置")}>
+      <div className="v-popover-head">
+        <strong>{t("作品卡片设置")}</strong>
+        <Button type="button" aria-label={t("关闭")} onClick={() => setCardStudioOpen(false)}><X size={14} aria-hidden="true" /></Button>
+      </div>
+      <div className="card-studio-grid">
       <div className="card-studio-controls">
         <div className="card-studio-row">
           <span className="card-studio-label">{t("预设方案")}</span>
@@ -570,12 +621,15 @@ export function Discovery({ language, active, connected, connectionError, reconn
               onClick={() => updateCardStyle({ actionsPosition: "overlay" })}>{t("悬浮在图片上")}</Button>
           </div>
         </div>
-        <label className="card-studio-toggle">
-          <input type="checkbox" checked={cardStyle.showCreatorButton}
-            onChange={event => updateCardStyle({ showCreatorButton: event.target.checked })} />
+        <div className="card-studio-toggle">
+          <ToggleSwitch
+            label={t("显示底部创作者按钮")}
+            checked={cardStyle.showCreatorButton}
+            onChange={checked => updateCardStyle({ showCreatorButton: checked })}
+          />
           <span>{t("显示底部创作者按钮")}</span>
           <small>{t("默认隐藏，右键作品卡或点击作者角标即可管理名单")}</small>
-        </label>
+        </div>
       </div>
       <div className="card-studio-preview">
         <span className="card-studio-preview-label">{t("实时预览")} · {cardStyle.size} px</span>
@@ -623,62 +677,43 @@ export function Discovery({ language, active, connected, connectionError, reconn
           </article>
         </div>
       </div>
+      </div>
     </section>}
-    {filterOpen && scope && <section className="discover-filters"
+    {filterOpen && scope && <section className="discover-filters v-popover-panel"
       aria-label={scope.site === "Hanime1" ? t("Hanime1 筛选") : `${scope.site} · ${t("筛选")}`}>
+      <div className="v-popover-head">
+        <strong>{scope.site === "Hanime1" ? t("Hanime1 筛选") : `${scope.site} · ${t("筛选")}`}</strong>
+        <Button type="button" aria-label={t("关闭")} onClick={() => setFilterOpen(false)}><X size={14} aria-hidden="true" /></Button>
+      </div>
+      <div className="discover-filters-grid">
       {scope.site === "Hanime1" ? <>
-        {filters.map(([key, catalog, name]) => <label key={key}>{t(name)}<select
+        {filters.map(([key, catalog, name]) => <label key={key}>{t(name)}<select className="v-select"
           value={String(draftFilters[key] ?? "")} onChange={event => setDraftFilters({ ...draftFilters, [key]: event.target.value })}>
           <option value="">{t("不限")}</option>
           {options?.filters[catalog].filter(Boolean).map(value => <option key={value}>{value}</option>)}
         </select></label>)}
-        <label>{t("搜索标签")}<input type="search" value={tagSearch} onChange={event => setTagSearch(event.target.value)} /></label>
-        <label>{t("标签")}<select multiple value={(draftFilters.tags as string[] | undefined) ?? []}
+        <label>{t("搜索标签")}<input className="v-input" type="search" value={tagSearch} onChange={event => setTagSearch(event.target.value)} /></label>
+        <label>{t("标签")}<select className="v-select" multiple value={(draftFilters.tags as string[] | undefined) ?? []}
           onChange={event => setDraftFilters({ ...draftFilters, tags: Array.from(event.target.selectedOptions, item => item.value) })}>
           {options?.filters.tags.map(value => <option key={value}
             hidden={!value.toLocaleLowerCase().includes(tagSearch.trim().toLocaleLowerCase()) && !draftFilters.tags?.includes(value)}>{value}</option>)}
         </select></label>
-      </> : pornhubFields.map(([key, name]) => <label key={key}>{t(name)}<select
+      </> : pornhubFields.map(([key, name]) => <label key={key}>{t(name)}<select className="v-select"
         value={String(draftFilters[key] ?? "")} onChange={event => setDraftFilters({ ...draftFilters, [key]: event.target.value })}>
         {options?.pornhubFilters?.[key]?.map(choice =>
           <option key={choice.value} value={choice.value}>{t(choice.label)}</option>)}
       </select></label>)}
-      <Button onClick={() => setDraftFilters({})}>{t("重置筛选")}</Button>
-      <Button onClick={() => {
-        setFilterOpen(false);
-        const query = text.trim();
-        void load({ ...scope, page: 1, category: scope.site === "Pornhub" && !query ? scope.category : "",
-          query, filters: draftFilters });
-      }}>{t("应用筛选")}</Button>
+      </div>
+      <div className="v-popover-foot">
+        <Button onClick={() => setDraftFilters({})}>{t("重置筛选")}</Button>
+        <Button className="primary" onClick={() => {
+          setFilterOpen(false);
+          const query = text.trim();
+          void load({ ...scope, page: 1, category: scope.site === "Pornhub" && !query ? scope.category : "",
+            query, filters: draftFilters });
+        }}>{t("应用筛选")}</Button>
+      </div>
     </section>}
-    <div className="discover-actions">
-      {!!(options?.draft.length || options?.unavailable?.length) &&
-        <Button onClick={() => previousDialog.current?.showModal()}>{t("上次选择")} ({(options?.draft.length ?? 0) + (options?.unavailable?.length ?? 0)})</Button>}
-      <Button disabled={!choiceReady || !videos.length} onClick={() => void selectResults()}>{t("全选筛选结果")}</Button>
-      {!!selected.size && <span className="selection-count" role="status">{selectionSummary}</span>}
-      <Button disabled={!choiceReady || !videos.length} onClick={() => selectPage()}>{t("全选本页")}</Button>
-      <Button disabled={loading || !!failure || listingCancelled || !videos.some(video => selected.has(video.key))} onClick={() => {
-        const next = new Map(picks.current);
-        videos.forEach(video => next.delete(video.key));
-        select(next);
-      }}>{t("取消本页选择")}</Button>
-      {cleared ? <Button disabled={!connected} onClick={() => select(cleared)}>{t("撤销清空（{n}）", { n: cleared.size })}</Button>
-        : <Button disabled={!selected.size || !connected} onClick={() => select(new Map(), picks.current)}>{t("清除全部选择")}</Button>}
-      {loading && <Button onClick={() => cancelLoad(false)}>{t("停止加载")}</Button>}
-      {checking && <>
-        <span role="status" className="discover-credit-status">
-          {creditProgress ? t("正在补全创作者 {done}/{total}…", creditProgress) : t("正在识别本页创作者…")}
-        </span>
-        <Button onClick={() => cancelLoad(true)}>{t("停止识别")}</Button>
-      </>}
-    </div>
-    {connectionError && <div className="notice danger" role="alert">{connectionError}
-      <Button onClick={() => void reconnect()}>{t("重新连接")}</Button>
-    </div>}
-    {message && !review && <div className="notice" role="status">{message}
-      {!!batchIds.length && <Button onClick={() => onTasks(batchIds)}>{t("查看本批任务")}</Button>}
-    </div>}
-    {options?.draftError && <div className="notice" role="status">{t("上次选择无法读取。草稿文件已保留。")}</div>}
     <div className="discover-body" ref={grid} {...marquee.handlers} data-marquee={marquee.shift} aria-busy={loading}>
       {marquee.shift && <span role="status" className="marquee-mode"><SquareDashedMousePointer size={16}/>Shift · {t("拖动框选")}</span>}
       {marquee.box && <div className="marquee-box" style={marquee.box} />}
@@ -757,6 +792,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
                 )}
               </div>
             </button>
+            {selected.has(video.key) && <span className="video-check-badge" aria-hidden="true"><Check size={12} strokeWidth={3} /></span>}
             {mark?.artist && (scope?.site === "Hanime1" ? (
               <button type="button" className="mark-artist"
                 title={`${mark.artist} · ${t("右键或点击管理名单")}`}
@@ -776,6 +812,22 @@ export function Discovery({ language, active, connected, connectionError, reconn
       })}</div> : <section className="discover-state"><Film size={26} /><h2>{t(scope ? "这一页没有作品" : connected ? "正在加载站点" : "正在等待下载服务")}</h2>
         {scope && <p>{t(scope.page > 1 ? "可返回上一页继续查看。" : "换一个搜索词或分类试试。")}</p>}
       </section>}
+    </div>
+    {(selected.size > 0 || !!cleared) && <div className="discover-actions v-floating-dock" role="region" aria-label={t("批量操作")}>
+      {selected.size > 0 ? <>
+        <span className="selection-count v-dock-count" role="status">{selectionSummary}</span>
+        <span className="v-dock-sep" aria-hidden="true" />
+        <Button disabled={loading || !!failure || listingCancelled || !videos.some(video => selected.has(video.key))} onClick={() => {
+          const next = new Map(picks.current);
+          videos.forEach(video => next.delete(video.key));
+          select(next);
+        }}>{t("取消本页选择")}</Button>
+        <Button disabled={!connected} onClick={() => select(new Map(), picks.current)}>{t("清除全部选择")}</Button>
+        <Button className="primary" disabled={!connected} onClick={() => { setMessage(""); setSubmittedKeys([]); setReview(true); }}>
+          {t("审核选择")} · {selected.size}
+        </Button>
+      </> : cleared && <Button disabled={!connected} onClick={() => select(cleared)}>{t("撤销清空（{n}）", { n: cleared.size })}</Button>}
+    </div>}
     </div>
     {scope && <footer className="discover-pagination">
       <Button disabled={!connected || loading || scope.page <= 1} onClick={() => void load({ ...scope, page: scope.page - 1 })}><ChevronLeft size={16} /> {t("上一页")}</Button>

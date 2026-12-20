@@ -1,10 +1,11 @@
 import { Button, SearchInput } from "@spacedrive/primitives";
 import { invoke } from "@tauri-apps/api/core";
-import { CircleHelp, Play, RefreshCw, X } from "lucide-react";
+import { Ban, CheckCircle2, CircleHelp, FolderSearch, Play, RefreshCw, Settings2, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { translator, type Language } from "./locale";
 import { trackingLabels } from "./tracking-locale";
+import { ToggleSwitch } from "./ui/primitives";
 
 type Author = { id: string; name: string; list: "white" | "black"; paused: number; baselined: number; scan_page?: number; error_code?: string; http_status?: number };
 type Work = { url: string; author_id: string; author: string; title: string; state: string; ready: boolean; known: boolean; local?: boolean; error_code?: string; job_url: string };
@@ -256,6 +257,15 @@ export function Tracking({ language, active, connected, error, reconnect, refres
     return `${interval} · ${hh}:${mm}`;
   }, [autoMinutes, view?.nextAutoCheckAt]);
 
+  const hasDock = (tab === "works" && picked.length > 0)
+    || ((tab === "white" || tab === "black") && pickedAuthors.length > 0);
+  const trackingTabs = [
+    ["works", "新作品", Sparkles],
+    ["white", "白名单", CheckCircle2],
+    ["black", "黑名单", Ban],
+    ["review", "本地识别", FolderSearch],
+  ] as const;
+
   return <main className="main tracking" hidden={!active}>
     <header className="page-header">
       <div><h1>{t("追踪")}</h1><p>{t("Hanime1 创作者订阅")}{nextAutoLabel ? ` · ${t("定时查新")} ${nextAutoLabel}` : ""}</p></div>
@@ -265,10 +275,15 @@ export function Tracking({ language, active, connected, error, reconnect, refres
       </div>
     </header>
     <nav className="tracking-tabs" aria-label={t("追踪视图")}>
-      {([["works", "新作品"], ["white", "白名单"], ["black", "黑名单"], ["review", "本地识别"]] as const).map(([id, name]) =>
-        <Button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { setTab(id); if (query) setSelection(new Set()); setSelectedAuthors(new Set()); setQuery(""); setPage(0); }}>{t(name)}
-          {(id === "white" || id === "black") && view && ` (${view.authors.filter(row => row.list === id).length})`}</Button>)}
-      <Button onClick={onSettings}>{t("追踪设置")}</Button>
+      <div className="v-seg">
+        {trackingTabs.map(([id, name, Icon]) =>
+          <Button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { setTab(id); if (query) setSelection(new Set()); setSelectedAuthors(new Set()); setQuery(""); setPage(0); }}>
+            <Icon size={14} aria-hidden="true" />
+            <span>{t(name)}</span>
+            {(id === "white" || id === "black") && view && <span className="task-group-count">{view.authors.filter(row => row.list === id).length}</span>}
+          </Button>)}
+      </div>
+      <Button className="tracking-settings-btn" onClick={onSettings}><Settings2 size={14} aria-hidden="true" /> {t("追踪设置")}</Button>
     </nav>
     {(error || view?.error || message) && <div className="notice danger" role="alert">{error || view?.error || message}
       {error && <Button onClick={() => void reconnect()}>{t("重新连接")}</Button>}
@@ -295,17 +310,21 @@ export function Tracking({ language, active, connected, error, reconnect, refres
       {view?.busy && <Button disabled={view.cancelling} onClick={() => void command("cancel")}>{t("取消当前操作")}</Button>}
     </div>}
     {!!view?.retryWait && <div className="notice" role="status">{t("站点限流，距离下一次请求约 {n} 秒。", { n: view.retryWait })}</div>}
+    <div className="tracking-stage" data-has-selection={hasDock ? "true" : undefined}>
     <div className="tracking-scroll">
       {tab === "works" && <>
         <div className="tracking-tools">
           <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索订阅作品")} placeholder={t("搜索作品或作者")} value={query} onChange={event => { setPage(0); setSelection(new Set()); setQuery(event.target.value); }} />
-          <select aria-label={t("作品状态")} value={filter} onChange={event => { setPage(0); setSelection(new Set()); setFilter(event.target.value); }}>
+          <select className="v-select" aria-label={t("作品状态")} value={filter} onChange={event => { setPage(0); setSelection(new Set()); setFilter(event.target.value); }}>
             <option value="pending">{t("未处理")}</option><option value="ready">{t("可下载")}</option><option value="queue">{t("已有任务或本地文件")}</option>
             <option value="ignored">{t("已忽略")}</option><option value="all">{t("全部")}</option>
           </select>
-          <label><input type="checkbox" checked={backfill} onChange={event => {
-            setBackfill(event.target.checked); setPage(0); setSelection(new Set());
-          }} />{t("包含历史作品")}</label>
+          <span className="tracking-toggle-pill">
+            <ToggleSwitch label={t("包含历史作品")} checked={backfill} onChange={checked => {
+              setBackfill(checked); setPage(0); setSelection(new Set());
+            }} />
+            <span>{t("包含历史作品")}</span>
+          </span>
           <Button onClick={() => onTasks()}>{t("查看订阅任务")}</Button>
           <Button disabled={locked} onClick={() => void command("check", { retry: true })}>{t("重试失败检查")}</Button>
         </div>
@@ -324,23 +343,15 @@ export function Tracking({ language, active, connected, error, reconnect, refres
           }}>{t(allPageSelected ? "取消全选本页" : "全选本页")}</Button>
           <Button disabled={!selectable.length} onClick={() => setSelection(new Set(selectable.slice(0, 1000).map(keyFor)))}>
             {t(selectable.length > 1000 ? "全选前 1000 项" : "全选全部可下载")}</Button>
-          <span className="tabular-count">{t("已选 {n} 项", { n: picked.length })}</span>
-          {picked.length > 1000 && <span role="alert">{t("每批最多选择 1000 项")}</span>}
-          {!!picked.length && <Button onClick={() => setSelection(new Set())}>{t("清除选择")}</Button>}
-          <Button disabled={submitLocked} onClick={() => void workAction("submit", picked)}>{t("存入待下载")}</Button>
-          <Button className="primary" disabled={submitLocked}
-            onClick={() => void workAction("submit", picked, { start: true })}><Play size={15} /> {t(paused ? "恢复全局调度并下载" : "开始下载")}</Button>
-        </div>
-        <div className="tracking-tools">
           <span className="tracking-destination" title={view?.destination}>{t("下载目录")} · {view?.destination}</span>
-          {mode === "off" && <span>{t("禁用订阅作品下载")}</span>}
+          {mode === "off" && <span className="v-status-pill" data-tone="warn">{t("禁用订阅作品下载")}</span>}
           {pages > 1 && <>
             <Button disabled={!current} onClick={() => setPage(current - 1)}>{t("上一页")}</Button>
             <span role="status">{current + 1} / {pages} · {works.length}</span>
             <Button disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>{t("下一页")}</Button>
           </>}
         </div>
-        {view?.receipt.requested !== undefined && <div className="notice" role="status">
+        {view?.receipt.requested !== undefined && <div className="notice tracking-inline-notice" role="status">
           {t("已请求 {asked} 项，新增 {added}，已有 {duplicate}，开始 {started}。", {
             asked: view.receipt.requested, added: view.receipt.added ?? 0,
             duplicate: view.receipt.duplicates ?? 0, started: view.receipt.started ?? 0,
@@ -353,15 +364,19 @@ export function Tracking({ language, active, connected, error, reconnect, refres
           </details>}
           {!!batchIds.length && <Button onClick={() => onTasks(batchIds)}>{t("查看本批任务")}</Button>}
         </div>}
-        <ul className="tracking-list" aria-label={t("订阅作品")}>{works.slice(first, first + pageSize).map(row => {
+        {works.length > 0 ? <div className="v-setting-card tracking-card"><ul className="tracking-list" aria-label={t("订阅作品")}>{works.slice(first, first + pageSize).map(row => {
           const task = queue.get(row.job_url || row.url);
           const key = keyFor(row);
           const cause = view?.receipt.skipped?.[row.url] || row.error_code;
+          const badgeTone = cause && !row.local && !already(row) ? "error"
+            : row.local || already(row) ? "ok"
+            : row.ready ? "active"
+            : row.state === "ignored" ? "muted" : "default";
           return <li key={key}>
             <input type="checkbox" aria-label={t("选择 {title}", { title: row.title })} disabled={!downloadable(row)}
               checked={selection.has(key) && downloadable(row)} onChange={event => setSelection(toggle(selection, key, event.target.checked))} />
             <div className="tracking-description"><strong>{row.title}</strong><small>{row.author}</small></div>
-            <span className="tracking-status">{cause && !row.local && !already(row) ? reasonText(cause)
+            <span className="task-status-badge" data-tone={badgeTone}>{cause && !row.local && !already(row) ? reasonText(cause)
               : t(row.local ? "已有本地文件" : already(row) ? "已有任务" : row.ready ? "可下载" : stateLabels[row.state] || "待核对")}</span>
             {task && <Button onClick={() => onTasks([task])}>{t("查看任务")}</Button>}
             {!already(row) && <div className="actions">
@@ -372,8 +387,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
                 {t(row.state === "ignored" ? "恢复追踪" : "忽略")}</Button>
             </div>}
           </li>;
-        })}</ul>
-        {!works.length && <p className="tracking-empty">{t("当前筛选中没有作品。")}</p>}
+        })}</ul></div> : <p className="tracking-empty">{t("当前筛选中没有作品。")}</p>}
       </>}
       {(tab === "white" || tab === "black") && <>
         <div className="tracking-tools">
@@ -382,34 +396,19 @@ export function Tracking({ language, active, connected, error, reconnect, refres
             setSelectedAuthors(allAuthorsSelected ? new Set() : new Set(authors.map(row => row.id)));
           }}>{t(allAuthorsSelected ? "取消全选" : "全选")}</Button>
           {tab === "white" && <>
-            <label><input type="checkbox" checked={incompleteOnly} onChange={event => { setSelectedAuthors(new Set()); setIncompleteOnly(event.target.checked); }} />
-              {t("仅看未完成检查")} ({incomplete.length})</label>
+            <span className="tracking-toggle-pill">
+              <ToggleSwitch label={t("仅看未完成检查")} checked={incompleteOnly} onChange={checked => {
+                setSelectedAuthors(new Set()); setIncompleteOnly(checked);
+              }} />
+              <span>{t("仅看未完成检查")} ({incomplete.length})</span>
+            </span>
             <Button disabled={locked || !incomplete.length} onClick={() => void command("check", { retry: true })}>{t("重试失败检查")}</Button>
           </>}
-          <Button disabled={locked || !view?.authors.some(row => row.list === tab)} onClick={() => {
+          <Button className="velour-btn-danger-soft" disabled={locked || !view?.authors.some(row => row.list === tab)} onClick={() => {
             setClearList(tab); clear.current?.showModal();
-          }}>{t(tab === "white" ? "清空白名单" : "清空黑名单")}</Button>
+          }}><Trash2 size={13} aria-hidden="true" /> {t(tab === "white" ? "清空白名单" : "清空黑名单")}</Button>
         </div>
-        {!!pickedAuthors.length && <div className="tracking-tools tracking-batch-bar">
-          <span className="tabular-count">{t("已选 {n} 位作者", { n: pickedAuthors.length })}</span>
-          <Button onClick={() => setSelectedAuthors(new Set())}>{t("清除选择")}</Button>
-          {tab === "white" && <Button disabled={locked} onClick={() => {
-            const ids = pickedAuthors.map(row => row.id);
-            setSelectedAuthors(new Set());
-            void command("author", { authors: ids, action: "pause" });
-          }}>{t("切换暂停/恢复")}</Button>}
-          <Button disabled={locked} onClick={() => {
-            const ids = pickedAuthors.map(row => row.id);
-            setSelectedAuthors(new Set());
-            void command("author", { authors: ids, action: tab === "white" ? "black" : "white" });
-          }}>{t(tab === "white" ? "批量移到黑名单" : "批量移到白名单")}</Button>
-          <Button disabled={locked} onClick={() => {
-            const ids = pickedAuthors.map(row => row.id);
-            setSelectedAuthors(new Set());
-            void command("author", { authors: ids, action: "remove" });
-          }}>{t("批量移除")}</Button>
-        </div>}
-        <ul className="tracking-list" aria-label={t("作者名单")}>{authors.map(row => {
+        {authors.length > 0 ? <div className="v-setting-card tracking-card"><ul className="tracking-list" aria-label={t("作者名单")}>{authors.map(row => {
           const step = view?.authorProgress[row.id];
           const action = (value: string) => void command("author", { author: row.id, action: value });
           return <li key={row.id}>
@@ -429,36 +428,46 @@ export function Tracking({ language, active, connected, error, reconnect, refres
               <Button disabled={locked} onClick={() => action("remove")}>{t("移除")}</Button>
             </div>
           </li>;
-        })}</ul>
-        {!authors.length && <p className="tracking-empty">{t("没有符合条件的作者。可在发现页或本地识别中添加。")}</p>}
+        })}</ul></div> : <p className="tracking-empty">{t("没有符合条件的作者。可在发现页或本地识别中添加。")}</p>}
       </>}
       {tab === "review" && <>
-        <form className="tracking-tools" onSubmit={event => {
-          event.preventDefault(); resetReview(); void command("scan", { directory, recursive });
-        }}>
-          <input aria-label={t("作品目录")} placeholder={t("输入本地作品目录")} value={directory} onChange={event => {
-            directoryEdited.current = true; setDirectory(event.target.value);
-          }} />
-          <Button type="button" disabled={locked} onClick={() => void chooseDirectory()}>{t("选择目录")}</Button>
-          <label><input type="checkbox" checked={recursive} onChange={event => setRecursive(event.target.checked)} /> {t("包含子目录")}</label>
-          <Button type="submit" disabled={locked || !directory.trim()}>{t("从本地作品找作者")}</Button>
-        </form>
-        <form className="tracking-tools" onSubmit={event => {
-          event.preventDefault(); resetReview(); void command("identify", { url: link });
-        }}>
-          <input ref={authorLinkInput} aria-label={t("Hanime1 作品链接")} placeholder={t("输入 Hanime1 作品链接")} value={link} onChange={event => setLink(event.target.value)} />
-          <Button type="submit" disabled={locked || !link.trim()}>{t("识别链接作者")}</Button>
-        </form>
+        <div className="v-setting-card tracking-review-card">
+          <form className="v-setting-row" onSubmit={event => {
+            event.preventDefault(); resetReview(); void command("scan", { directory, recursive });
+          }}>
+            <div className="v-setting-row-control tracking-review-form">
+              <input className="v-input v-input-wide" aria-label={t("作品目录")} placeholder={t("输入本地作品目录")} value={directory} onChange={event => {
+                directoryEdited.current = true; setDirectory(event.target.value);
+              }} />
+              <Button type="button" disabled={locked} onClick={() => void chooseDirectory()}>{t("选择目录")}</Button>
+              <span className="tracking-toggle-pill">
+                <ToggleSwitch label={t("包含子目录")} checked={recursive} onChange={setRecursive} />
+                <span>{t("包含子目录")}</span>
+              </span>
+              <Button className="primary" type="submit" disabled={locked || !directory.trim()}>{t("从本地作品找作者")}</Button>
+            </div>
+          </form>
+          <form className="v-setting-row" onSubmit={event => {
+            event.preventDefault(); resetReview(); void command("identify", { url: link });
+          }}>
+            <div className="v-setting-row-control tracking-review-form">
+              <input className="v-input v-input-wide" ref={authorLinkInput} aria-label={t("Hanime1 作品链接")} placeholder={t("输入 Hanime1 作品链接")} value={link} onChange={event => setLink(event.target.value)} />
+              <Button type="submit" disabled={locked || !link.trim()}>{t("识别链接作者")}</Button>
+            </div>
+          </form>
+        </div>
         <section className="tracking-review">
           <div className="tracking-tools">
-            <Button aria-pressed={showConfirmed} disabled={!confirmed.length} onClick={() => setReviewFilter("confirmed")}>
-              {t("已识别 · {n}", { n: confirmed.length })}</Button>
-            <Button aria-pressed={!showConfirmed && !!unresolved.length} disabled={!unresolved.length} onClick={() => setReviewFilter("unresolved")}>
-              {t("待确认 · {n}", { n: unresolved.length })}</Button>
+            <div className="v-seg">
+              <Button aria-pressed={showConfirmed} disabled={!confirmed.length} onClick={() => setReviewFilter("confirmed")}>
+                {t("已识别 · {n}", { n: confirmed.length })}</Button>
+              <Button aria-pressed={!showConfirmed && !!unresolved.length} disabled={!unresolved.length} onClick={() => setReviewFilter("unresolved")}>
+                {t("待确认 · {n}", { n: unresolved.length })}</Button>
+            </div>
             <SearchInput aria-label={t("搜索作品或作者")} placeholder={t("搜索作品或作者")} value={reviewSearch}
               onChange={event => setReviewSearch(event.target.value)} />
           </div>
-          {showConfirmed && <div className="actions">
+          {showConfirmed && <div className="actions tracking-review-actions">
             <Button onClick={() => setCandidates(new Set(eligible.map(row => row.candidate)))}>{t("全选已识别")}</Button>
             <Button disabled={locked || !Object.keys(decisions).length}
               onClick={() => void command("apply", { choices: decisions })}>{t("应用逐项设置")} ({Object.keys(decisions).length})</Button>
@@ -470,14 +479,14 @@ export function Tracking({ language, active, connected, error, reconnect, refres
               target: "black", candidates: reviewPicked.map(row => row.candidate),
             })}>{t("加入黑名单 · {n}", { n: reviewPicked.length })}</Button>
           </div>}
-          {showConfirmed ? <ul className="tracking-list">{visibleConfirmed.map(row => <li key={row.candidate}>
+          {showConfirmed ? (visibleConfirmed.length > 0 && <div className="v-setting-card tracking-card"><ul className="tracking-list">{visibleConfirmed.map(row => <li key={row.candidate}>
             <input type="checkbox" aria-label={t("选择 {title}", { title: row.artist ?? "" })} disabled={!!row.membership || !!choices[row.candidate]} checked={!row.membership && !choices[row.candidate] && candidates.has(row.candidate)}
               onChange={event => setCandidates(toggle(candidates, row.candidate, event.target.checked))}/>
             <div className="tracking-description"><strong>{row.artist}</strong>
               <small title={row.files?.join("\n")}>{row.file || row.title || row.url}{row.files && row.files.length > 1 ? t(" 等 {n} 个文件", { n: row.files.length }) : ""}</small>
             </div>
-            {row.membership ? <span>{t(row.membership === "white" ? "白名单" : "黑名单")}</span> :
-              <select disabled={locked} aria-label={t("逐项设置") + " · " + row.artist}
+            {row.membership ? <span className="task-status-badge" data-tone={row.membership === "white" ? "ok" : "error"}>{t(row.membership === "white" ? "白名单" : "黑名单")}</span> :
+              <select className="v-select" disabled={locked} aria-label={t("逐项设置") + " · " + row.artist}
                 value={choices[row.candidate] ?? ""} onChange={event =>
                   setChoices({ ...choices, [row.candidate]: event.target.value })}>
                 <option value="">{t("跟随批量选择")}</option>
@@ -488,14 +497,44 @@ export function Tracking({ language, active, connected, error, reconnect, refres
                     {author.name} · {t(author.list === "white" ? "白名单" : "黑名单")}</option>)}
                 </optgroup>
               </select>}
-          </li>)}</ul> :
-          <ul className="tracking-list">{visibleUnresolved.map(row => <li key={row.candidate}>
+          </li>)}</ul></div>) :
+          (visibleUnresolved.length > 0 && <div className="v-setting-card tracking-card"><ul className="tracking-list">{visibleUnresolved.map(row => <li key={row.candidate}>
             <div className="tracking-description"><strong>{row.file || row.title || row.url || t("未知作品")}</strong>
               <small>{reasonText(row.reason || "unknown_creator")}</small></div>
             {row.file && <Button disabled={locked} onClick={() => { setResolve(row); setMatchLink(""); merge.current?.showModal(); }}>{t("关联作品链接")}</Button>}
-          </li>)}</ul>}
+          </li>)}</ul></div>)}
         </section>
       </>}
+    </div>
+    {tab === "works" && picked.length > 0 && <div className="tracking-dock v-floating-dock" role="region" aria-label={t("批量操作")}>
+      <span className="v-dock-count tabular-count">{t("已选 {n} 项", { n: picked.length })}</span>
+      {picked.length > 1000 && <span className="task-error" role="alert">{t("每批最多选择 1000 项")}</span>}
+      <span className="v-dock-sep" aria-hidden="true" />
+      <Button disabled={submitLocked} onClick={() => void workAction("submit", picked)}>{t("存入待下载")}</Button>
+      <Button className="primary" disabled={submitLocked}
+        onClick={() => void workAction("submit", picked, { start: true })}><Play size={14} /> {t(paused ? "恢复全局调度并下载" : "开始下载")}</Button>
+      <Button onClick={() => setSelection(new Set())}>{t("清除选择")}</Button>
+    </div>}
+    {(tab === "white" || tab === "black") && pickedAuthors.length > 0 && <div className="tracking-dock v-floating-dock" role="region" aria-label={t("批量操作")}>
+      <span className="v-dock-count tabular-count">{t("已选 {n} 位作者", { n: pickedAuthors.length })}</span>
+      <span className="v-dock-sep" aria-hidden="true" />
+      {tab === "white" && <Button disabled={locked} onClick={() => {
+        const ids = pickedAuthors.map(row => row.id);
+        setSelectedAuthors(new Set());
+        void command("author", { authors: ids, action: "pause" });
+      }}>{t("切换暂停/恢复")}</Button>}
+      <Button disabled={locked} onClick={() => {
+        const ids = pickedAuthors.map(row => row.id);
+        setSelectedAuthors(new Set());
+        void command("author", { authors: ids, action: tab === "white" ? "black" : "white" });
+      }}>{t(tab === "white" ? "批量移到黑名单" : "批量移到白名单")}</Button>
+      <Button className="velour-btn-danger-soft" disabled={locked} onClick={() => {
+        const ids = pickedAuthors.map(row => row.id);
+        setSelectedAuthors(new Set());
+        void command("author", { authors: ids, action: "remove" });
+      }}><Trash2 size={13} aria-hidden="true" /> {t("批量移除")}</Button>
+      <Button onClick={() => setSelectedAuthors(new Set())}>{t("清除选择")}</Button>
+    </div>}
     </div>
     <dialog className="discover-dialog" ref={help} aria-labelledby="tracking-help">
       <header><h2 id="tracking-help">{t("追踪使用说明")}</h2><Button aria-label={t("关闭说明")} onClick={() => help.current?.close()}><X size={16} /></Button></header>
@@ -507,7 +546,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
       <h2 id="tracking-clear">{t(clearList === "white" ? "清空白名单？" : "清空黑名单？")}</h2>
       <p>{t("此操作会移除该名单中的全部作者。")}</p>
       <footer className="actions"><Button onClick={() => clear.current?.close()}>{t("取消")}</Button>
-        <Button onClick={() => { clear.current?.close(); if (clearList) void command("clear", { target: clearList }); }}>{t("确认清空名单")}</Button></footer>
+        <Button className="velour-btn-danger" onClick={() => { clear.current?.close(); if (clearList) void command("clear", { target: clearList }); }}>{t("确认清空名单")}</Button></footer>
     </dialog>
     <dialog className="discover-dialog" ref={merge} aria-labelledby="tracking-link">
       <form onSubmit={event => {
@@ -516,9 +555,9 @@ export function Tracking({ language, active, connected, error, reconnect, refres
         merge.current?.close(); void command("resolve", { candidate: resolve.candidate, url: matchLink });
       }}>
         <h2 id="tracking-link">{t("关联 Hanime1 作品")}</h2><p>{resolve?.file}</p>
-        <input aria-label={t("匹配的作品链接")} value={matchLink} onChange={event => setMatchLink(event.target.value)} />
+        <input className="v-input v-input-full" aria-label={t("匹配的作品链接")} value={matchLink} onChange={event => setMatchLink(event.target.value)} />
         <footer className="actions"><Button type="button" onClick={() => merge.current?.close()}>{t("取消")}</Button>
-          <Button type="submit" disabled={!matchLink.trim() || locked}>{t("确认关联")}</Button></footer>
+          <Button className="primary" type="submit" disabled={!matchLink.trim() || locked}>{t("确认关联")}</Button></footer>
       </form>
     </dialog>
     <dialog className="discover-dialog" ref={assign} aria-labelledby="tracking-assign">
@@ -529,12 +568,12 @@ export function Tracking({ language, active, connected, error, reconnect, refres
         void command("assign", { author: assignedAuthor, work: { author: confirmWork.author_id, url: confirmWork.url } });
       }}>
         <h2 id="tracking-assign">{t("确认作品创作者")}</h2><p>{confirmWork?.title}</p>
-        <select aria-label={t("关联白名单作者")} value={assignedAuthor} onChange={event => setAssignedAuthor(event.target.value)}>
+        <select className="v-select" aria-label={t("关联白名单作者")} value={assignedAuthor} onChange={event => setAssignedAuthor(event.target.value)}>
           <option value="">{t("请选择作者")}</option>
           {view?.authors.filter(row => row.list === "white").map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
         </select>
         <footer className="actions"><Button type="button" onClick={() => assign.current?.close()}>{t("取消")}</Button>
-          <Button type="submit" disabled={!assignedAuthor || locked}>{t("确认关联")}</Button></footer>
+          <Button className="primary" type="submit" disabled={!assignedAuthor || locked}>{t("确认关联")}</Button></footer>
       </form>
     </dialog>
   </main>;

@@ -486,6 +486,67 @@ fn take_startup_draft(draft: tauri::State<'_, StartupDraft>) -> Option<Value> {
     draft.0.lock().ok()?.take()
 }
 
+#[tauri::command]
+fn app_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+#[tauri::command]
+fn window_minimize(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != "main" {
+        return Ok(());
+    }
+    window.minimize().map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn window_toggle_maximize(window: tauri::WebviewWindow) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Ok(false);
+    }
+    let next = !window.is_maximized().unwrap_or(false);
+    if next {
+        window.maximize().map_err(|err| err.to_string())?;
+    } else {
+        window.unmaximize().map_err(|err| err.to_string())?;
+    }
+    Ok(next)
+}
+
+#[tauri::command]
+fn window_is_maximized(window: tauri::WebviewWindow) -> bool {
+    window.label() == "main" && window.is_maximized().unwrap_or(false)
+}
+
+#[tauri::command]
+fn window_start_drag(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != "main" {
+        return Ok(());
+    }
+    window.start_dragging().map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn window_close(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != "main" {
+        return Ok(());
+    }
+    window.close().map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), String> {
+    if window.label() != "main" {
+        return Ok(());
+    }
+    let target = match theme.as_str() {
+        "light" => Some(tauri::Theme::Light),
+        "dark" => Some(tauri::Theme::Dark),
+        _ => None,
+    };
+    window.set_theme(target).map_err(|err| err.to_string())
+}
+
 fn main() {
     let launch::LaunchOptions { profile, url, destination } = launch::LaunchOptions::parse(std::env::args_os().skip(1));
     let Some(_instance_guard) = single_instance::acquire(profile.as_deref()) else {
@@ -509,6 +570,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             network::active_tun,
+            app_version, window_minimize, window_toggle_maximize, window_is_maximized,
+            window_start_drag, window_close, set_window_theme,
             file_review::pick_files, file_review::finish_files,
             core_request, choose_download_folder, choose_migration_queue, export_queue, export_backup, import_backup, read_link_files, subtitle_local_files,
             resolve_close, take_startup_draft,
@@ -519,17 +582,24 @@ fn main() {
             tray::set_close_to_tray, tray::update_tray_locale, tray::update_tray_status, tray::quit_app,
         ])
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" {
-                    api.prevent_close();
-                    let app = window.app_handle();
-                    if app.state::<tray::TrayState>().should_hide_to_tray()
-                        && !app.state::<Core>().closing.load(Ordering::Acquire)
-                    {
-                        let _ = window.hide();
-                    } else {
-                        request_close(app.clone());
+            if window.label() == "main" {
+                match event {
+                    tauri::WindowEvent::Resized(_) => {
+                        let maximized = window.is_maximized().unwrap_or(false);
+                        let _ = window.emit("velour-window-maximized", maximized);
                     }
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        let app = window.app_handle();
+                        if app.state::<tray::TrayState>().should_hide_to_tray()
+                            && !app.state::<Core>().closing.load(Ordering::Acquire)
+                        {
+                            let _ = window.hide();
+                        } else {
+                            request_close(app.clone());
+                        }
+                    }
+                    _ => {}
                 }
             }
         })

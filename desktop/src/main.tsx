@@ -2,17 +2,19 @@ import { Button, DropdownMenu, SearchInput, TextArea } from "@spacedrive/primiti
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { CircleHelp, Compass, Download, Ellipsis, Info, ListFilter, MessageSquare, Plus, Radio, Settings2, X } from "lucide-react";
+import { CheckSquare, CircleHelp, Compass, Download, Ellipsis, FolderOpen, Info, ListFilter, MessageSquare, Pause, Play, Plus, Radio, Settings2, SlidersHorizontal, Square, Trash2, X } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BatchOptionsPanel, batchPayload, type BatchOptions } from "./batch-options";
 import { CompletionToast, DesktopCompletionToast, type Completion } from "./completion";
 import { Discovery } from "./discovery";
 import { Tracking } from "./tracking";
-import { SettingsPanel, type Theme } from "./settings";
+import { SettingsPanel, type Density, type Theme } from "./settings";
 import { ShortcutsDialog } from "./shortcuts";
 import { TaskMessagesDialog, useTaskMessages } from "./task-messages";
 import { formatTaskTime, languageOf, translator, type Language } from "./locale";
+import { ConfirmProvider, ToastProvider } from "./ui/primitives";
+import { Titlebar } from "./ui/titlebar";
 import "./workbench.css";
 
 type Row = {
@@ -103,6 +105,13 @@ const taskGroups: { id: TaskGroup; name: string }[] = [
 ];
 const hasHistory = (row: Row) => row.complete || row.hasVideo || row.video === "succeeded";
 const activeStates = new Set(["準備中", "下載中", "字幕準備中", "字幕模型準備中", "字幕辨識中", "字幕翻譯中"]);
+function statusTone(row: Row): "active" | "ok" | "error" | "muted" | "default" {
+  if (row.error || row.state === "封鎖/解析失敗" || row.category === "failed" || (row.state === "已下載" && row.subtitle === "failed")) return "error";
+  if (activeStates.has(row.state)) return "active";
+  if (row.complete || row.video === "succeeded") return "ok";
+  if (["已暫停", "已取消", "取消中", "停止中"].includes(row.state)) return "muted";
+  return "default";
+}
 const activeRefreshInterval = 200;
 const idleRefreshInterval = 500;
 const detailMinWidth = 260;
@@ -203,6 +212,15 @@ function App() {
     const saved = localStorage.getItem("uav-preview-theme");
     return saved === "light" || saved === "system" ? saved : "dark";
   });
+  const [effectiveTheme, setEffectiveTheme] = useState<"dark" | "light">(() => {
+    if (theme === "light") return "light";
+    if (theme === "dark") return "dark";
+    return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  });
+  const [railCollapsed, setRailCollapsed] = useState(() => localStorage.getItem("velour-rail-collapsed") === "true");
+  const [density, setDensity] = useState<Density>(() => localStorage.getItem("velour-ui-density") === "compact" ? "compact" : "standard");
+  const [settingsGroupLabel, setSettingsGroupLabel] = useState("下载");
+  const [appVersion, setAppVersion] = useState("");
   const [proxyRequest, setProxyRequest] = useState(0);
   const [trackingSettingsRequest, setTrackingSettingsRequest] = useState(0);
   const [dirtySettings, setDirtySettings] = useState(false);
@@ -225,6 +243,7 @@ function App() {
   const [fileReview, setFileReview] = useState<FileReview>();
   const fileDialog = useRef<HTMLDialogElement>(null);
   const taskDialog = useRef<HTMLDialogElement>(null);
+  const addDialog = useRef<HTMLDialogElement>(null);
   const linkReviewDialog = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
@@ -290,6 +309,16 @@ function App() {
   useLayoutEffect(() => {
     detailPanel.current?.focus({ preventScroll: true });
   }, [inspectedID, page]);
+  useLayoutEffect(() => {
+    const dialog = addDialog.current;
+    if (!dialog) return;
+    if (adding && !dialog.open) {
+      dialog.showModal();
+      requestAnimationFrame(() => linkInput.current?.focus());
+    } else if (!adding && dialog.open) {
+      dialog.close();
+    }
+  }, [adding]);
   useEffect(() => {
     localStorage.setItem(detailWidthKey, String(detailWidth));
   }, [detailWidth]);
@@ -299,7 +328,7 @@ function App() {
     return () => clearTimeout(expiry);
   }, [completion]);
   const virtual = useVirtualizer({
-    count: rows.length, getScrollElement: () => scroll.current, estimateSize: () => 58,
+    count: rows.length, getScrollElement: () => scroll.current, estimateSize: () => (density === "compact" ? 50 : 60),
     getItemKey: index => rows[index].id, overscan: 9,
   });
 
@@ -380,11 +409,26 @@ function App() {
     localStorage.setItem("uav-preview-page", page);
   }, [page]);
   useEffect(() => {
+    void invoke<string>("app_version").then(setAppVersion).catch(() => {});
+  }, []);
+  useEffect(() => {
+    localStorage.setItem("velour-rail-collapsed", String(railCollapsed));
+  }, [railCollapsed]);
+  useEffect(() => {
+    document.documentElement.dataset.density = density;
+    localStorage.setItem("velour-ui-density", density);
+    virtual.measure();
+  }, [density]);
+  useEffect(() => {
     const preference = window.matchMedia("(prefers-color-scheme: light)");
     const apply = () => {
       const light = theme === "light" || (theme === "system" && preference.matches);
-      document.documentElement.dataset.theme = light ? "light" : "dark";
+      const effective = light ? "light" : "dark";
+      setEffectiveTheme(effective);
+      document.documentElement.dataset.theme = effective;
       document.documentElement.classList.toggle("dark", !light);
+      document.documentElement.classList.toggle("light", light);
+      void invoke("set_window_theme", { theme: effective }).catch(() => {});
     };
     apply();
     preference.addEventListener("change", apply);
@@ -811,7 +855,7 @@ function App() {
           requestAnimationFrame(() => {
             const field = linkInput.current;
             field?.focus({ preventScroll: true });
-            field?.closest(".composer")?.scrollTo(0, 0);
+            field?.closest(".composer-body, .composer")?.scrollTo(0, 0);
           });
         }
       }
@@ -922,8 +966,31 @@ function App() {
 
   const allChecked = rows.length > 0 && chosen.length === rows.length;
   const bulkActions = [...new Set(chosen.map(row => row.action).filter(Boolean))];
+  const filteredStartIds = rows.filter(row => row.action === "start").map(row => row.id);
+  const filteredResumeIds = rows.filter(row => row.action === "resume").map(row => row.id);
 
-  return <div className="workspace">
+  function toggleQuickTheme() {
+    const next: Theme = effectiveTheme === "dark" ? "light" : "dark";
+    setTheme(next);
+    localStorage.setItem("uav-preview-theme", next);
+    if (hello && !closing) {
+      void request("settings.save", { group: "appearance", values: { theme: next } }).catch(() => {});
+    }
+  }
+
+  const pageLabel = settings
+    ? `${t("设置")} · ${t(settingsGroupLabel)}`
+    : t(discovering ? "发现" : tracking ? "追踪" : "下载");
+  return <ConfirmProvider language={language}><ToastProvider><div className="app-shell">
+    <Titlebar
+      language={language}
+      pageLabel={pageLabel}
+      collapsed={railCollapsed}
+      onToggleCollapse={() => setRailCollapsed(value => !value)}
+      effectiveTheme={effectiveTheme}
+      onToggleTheme={toggleQuickTheme}
+    />
+    <div className="workspace">
     <dialog className="discover-dialog" ref={closeDialog} aria-labelledby="close-failure-heading" onCancel={event => {
       event.preventDefault();
       if (!closeActionPending) setConfirmAbandon(false);
@@ -940,7 +1007,7 @@ function App() {
         <footer className="actions">
           {confirmAbandon ? <>
             <Button ref={closeSafeAction} disabled={closeActionPending} onClick={() => setConfirmAbandon(false)}>{t("返回")}</Button>
-            <Button disabled={closeActionPending} onClick={() => resolveClose(true)}>{t("强制退出")}</Button>
+            <Button className="velour-btn-danger" disabled={closeActionPending} onClick={() => resolveClose(true)}>{t("强制退出")}</Button>
           </> : <>
             <Button ref={closeSafeAction} className="primary" disabled={closeActionPending} onClick={() => resolveClose(false)}>
               {t(closeFailure.saved || closeFailure.waiting ? "继续等待" : "重试保存并退出")}</Button>
@@ -949,11 +1016,13 @@ function App() {
         </footer>
       </>}
     </dialog>
-    <aside className="rail" aria-label={t("工作区")}>
-      <div className="brand"><span className="brand-icon"><Download size={19} /></span><span>Velour<small>{t("桌面工作台")}</small></span></div>
+    <aside className="rail" aria-label={t("工作区")} data-collapsed={railCollapsed}>
       <nav>
         <Button className="nav-button" aria-label={t("发现")} title={t("发现")} aria-current={discovering ? "page" : undefined} onClick={() => navigate("discovery")}><Compass size={17} /> <span className="nav-label">{t("发现")}</span></Button>
-        <Button className="nav-button" aria-label={t("下载")} title={t("下载")} aria-current={page === "downloads" ? "page" : undefined} onClick={() => navigate("downloads")}><Download size={17} /> <span className="nav-label">{t("下载")}</span></Button>
+        <Button className="nav-button" aria-label={t("下载")} title={t("下载")} aria-describedby={groupViews.pending.length > 0 ? "downloads-nav-count" : undefined} aria-current={page === "downloads" ? "page" : undefined} onClick={() => navigate("downloads")}>
+          <Download size={17} /> <span className="nav-label">{t("下载")}</span>
+          {groupViews.pending.length > 0 && <small id="downloads-nav-count" className="tracking-nav-count" aria-label={t("{n} 项待处理任务", { n: groupViews.pending.length })} title={t("{n} 项待处理任务", { n: groupViews.pending.length })}>{groupViews.pending.length}</small>}
+        </Button>
         <Button className="nav-button" aria-label={t("追踪")} title={t("追踪")} aria-describedby={pendingWorks > 0 ? "tracking-nav-count" : undefined} aria-current={tracking ? "page" : undefined} onClick={() => navigate("tracking")}>
           <Radio size={17} /> <span className="nav-label">{t("追踪")}</span>{pendingWorks > 0 && <small id="tracking-nav-count" className="tracking-nav-count" aria-label={t("{n} 项新作品待确认", { n: pendingWorks })} title={t("{n} 项新作品待确认", { n: pendingWorks })}>{pendingWorks}</small>}
         </Button>
@@ -971,7 +1040,8 @@ function App() {
           <CircleHelp size={17} /><span className="nav-label">{t("快捷键")}</span>
         </Button>
       </div>
-      <div className="service"><span className={hello ? "health ready" : "health"} />{t(hello ? "下载服务已连接" : "下载服务未连接")}</div>
+      <div className="service" title={t(hello ? "下载服务已连接" : "下载服务未连接")}><span className={hello ? "health ready" : "health"} /><span className="service-label">{t(hello ? "下载服务已连接" : "下载服务未连接")}</span></div>
+      {appVersion && <div className="rail-version">Velour v{appVersion}</div>}
     </aside>
     <TaskMessagesDialog dialog={messagesDialog} messages={taskMessages} language={language} onClear={clearTaskMessages} />
     <ShortcutsDialog dialog={shortcutsDialog} language={language} />
@@ -997,14 +1067,14 @@ function App() {
       onDisableCompletion={() => setCompletion(undefined)}
       onCloseToTray={enabled => void invoke("set_close_to_tray", { enabled }).catch(() => {})}
       onNotifyTrackingNew={setNotifyTrackingNew}
-      theme={theme} onTheme={setTheme} onDirty={setDirtySettings} resetSignal={resetSettings}
+      theme={theme} onTheme={setTheme} density={density} onDensity={setDensity} onGroupChange={setSettingsGroupLabel} onDirty={setDirtySettings} resetSignal={resetSettings}
       onUpdate={setNewRelease} onCloseError={error} reconnect={connect} />
     <dialog className="discover-dialog" ref={discardDialog} aria-labelledby="discard-settings">
       <h2 id="discard-settings">{t("设置有未保存的修改")}</h2>
       <p>{t("切换页面后，本次没有保存的修改将被放弃。")}</p>
       <footer className="actions">
         <Button onClick={() => discardDialog.current?.close()}>{t("继续编辑")}</Button>
-        <Button onClick={() => {
+        <Button className="velour-btn-danger" onClick={() => {
           setResetSettings(resetSettings + 1);
           if (nextPage) {
             setPage(nextPage.page);
@@ -1013,6 +1083,74 @@ function App() {
           discardDialog.current?.close();
         }}>{t("放弃修改并离开")}</Button>
       </footer>
+    </dialog>
+    <dialog className="discover-dialog composer" ref={addDialog} aria-label={t("添加链接")}
+      onCancel={event => { event.preventDefault(); if (!busy) closeAdd(); }}
+      onClick={event => { if (event.target === addDialog.current && !busy) closeAdd(); }}>
+      {adding && <>
+        <header className="composer-head">
+          <h2>{t("添加链接")}</h2>
+          <Button type="button" aria-label={t("关闭")} disabled={busy} onClick={closeAdd}><X size={16} aria-hidden="true" /></Button>
+        </header>
+        <div className="composer-body">
+          <div className="draft-heading">
+            <label htmlFor="links">{t("作品链接")}</label>
+            {!!processed.length ? <strong role="status">{t("已处理 {done} 条，待处理 {left} 条", {
+              done: processed.length, left: draftCounts.unique,
+            })}</strong> : draftCounts.unique > 0 && <span>{t("本批输入 · {n} 项", { n: draftCounts.unique })}</span>}
+            {draftCounts.duplicates > 0 && <span>{t("已合并 {n} 条重复链接", { n: draftCounts.duplicates })}</span>}
+          </div>
+          <TextArea ref={linkInput} id="links" autoFocus rows={3} value={draft} readOnly={busy} onChange={event => {
+            const remaining = new Set(linkInputs(event.target.value));
+            importedLinks.current = new Set([...importedLinks.current].filter(url => remaining.has(url)));
+            setDraft(event.target.value);
+            setAddResult(previous => previous.filter(item => !item.consumed && remaining.has(item.input)));
+            setAllowUnknownLink(false);
+          }} placeholder={t("粘贴作品链接，每行一条")} />
+          {!!unresolved.length && <ul className="results">{unresolved.map(item =>
+            <li key={item.input}>
+              <span>{t(addStatus[item.status] ?? "暂未提交")} · {item.input}</span>
+              <Button disabled={busy} onClick={() => editLink(item.input)}>{t("修改链接")}</Button>
+              {item.status !== "unsupported" &&
+                <Button disabled={busy || !hello} onClick={() => reviewLinks(item.input)}>{t("单独审核并下载")}</Button>}
+            </li>)}</ul>}
+          {!!processed.length && <details className="processed-links" open={!draftCounts.unique}>
+            <summary>{t("查看已处理的链接（{n}）", { n: processed.length })}</summary>
+            <ul className="results">{processed.map(item =>
+              <li key={item.input} data-accepted={addedStatuses.has(item.status)}>
+                <span>{t(addStatus[item.status] ?? "暂未提交")} · {item.input}</span>
+                {item.jobId && <Button disabled={busy} onClick={() => {
+                  addReturn.current = null;
+                  setAdding(false);
+                  showTasks([item.jobId]);
+                }}>{t("查看任务")}</Button>}
+              </li>)}</ul>
+          </details>}
+          {unresolved.some(item => item.status === "confirm_creator") && <label className="composer-check">
+            <input type="checkbox" disabled={busy} checked={allowUnknownLink}
+              onChange={event => setAllowUnknownLink(event.target.checked)} /> {t("确认本批中创作者待确认的作品")}
+          </label>}
+          <div className="actions">
+            <Button disabled={!hello || busy} onClick={() => void invoke("pick_files", { language }).catch(error => setNotice(String(error)))}>
+              {t("添加文件")}</Button>
+            <Button disabled={!hello || busy} onClick={readLinkFiles}>{t("从文件读入链接")}</Button>
+            <Button disabled={!hello || busy} onClick={selectDownloadFolder}><FolderOpen size={14} aria-hidden="true" /> {t("选择本批下载目录")}</Button>
+            {draftDestination && <Button disabled={busy} onClick={() => setDraftDestination(undefined)}>{t("使用默认目录")}</Button>}
+          </div>
+          <label className="settings-field">{t("下载目录")}
+            <input className="v-input" value={draftDestination ?? defaultDestination} placeholder={defaultDestination}
+              disabled={busy} onChange={event => setDraftDestination(event.target.value)} />
+          </label>
+          <BatchOptionsPanel language={language} value={linkOptions} onChange={setLinkOptions} disabled={busy} />
+          {submittingLinks && <p role="status">{submittingLinks}</p>}
+        </div>
+        <footer className="composer-footer">
+          <Button onClick={closeAdd}>{t("关闭")}</Button>
+          <Button disabled={!draft.trim() || busy} onClick={() => add(false)}>{t("存入待下载")}</Button>
+          <Button className="primary" disabled={!draft.trim() || busy} onClick={() => reviewLinks()}>
+            {t("审核并下载")}</Button>
+        </footer>
+      </>}
     </dialog>
     <dialog className="discover-dialog link-review" ref={linkReviewDialog} aria-labelledby="link-review-title"
       onClose={() => setLinkReview(undefined)}>
@@ -1065,7 +1203,7 @@ function App() {
       {taskDecision?.action === "remove" && (taskDecision.ids.length > 1) &&
         <p>{t("批量移除无法撤销。")}</p>}
       <footer className="actions"><Button onClick={() => taskDialog.current?.close()}>{t("返回")}</Button>
-        <Button onClick={() => {
+        <Button className="velour-btn-danger" onClick={() => {
           taskDialog.current?.close();
           if (taskDecision) act(taskDecision.action, taskDecision.ids);
         }}>{t(taskDecision?.action === "clear_all" ? "清空全部任务记录" : taskDecision?.action === "remove" ? "移除记录" : "确认取消任务")}</Button></footer>
@@ -1119,7 +1257,7 @@ function App() {
       </header>
       {error && <div role="alert" className="notice danger">{error}<Button disabled={connecting} onClick={() => void connect()}>{t("重新连接")}</Button></div>}
       {closing ? <div role="status" className="notice">{t("正在保存下载队列…")}</div>
-        : notice && <div role="status" className="notice"><Info size={17}/><span>{notice}</span><Button aria-label={t("关闭提示")} onClick={() => setNotice("")}><X size={16}/></Button></div>}
+        : notice && <div role="status" className="downloads-notice-float"><span className="v-toast-dot" aria-hidden="true" /><span className="downloads-notice-text">{notice}</span><Button aria-label={t("关闭提示")} onClick={() => setNotice("")}><X size={14} aria-hidden="true" /></Button></div>}
       {question && <div className="notice" role="alert">
         <span>{t("创作者待确认，是否仅本次继续？")} · {question.url}</span>
         <Button disabled={!hello || busy} onClick={() => answerCreator(false)}>{t("跳过")}</Button>
@@ -1131,72 +1269,16 @@ function App() {
         setNotice(t(result.restored ? "任务记录已恢复。" : "当前记录无法恢复。"));
       })}>{t("撤销移除")}</Button></div>}
       <>
-        {adding && <section className="composer" aria-label={t("添加链接")}>
-          <div className="draft-heading">
-            <label htmlFor="links">{t("作品链接")}</label>
-            {!!processed.length ? <strong role="status">{t("已处理 {done} 条，待处理 {left} 条", {
-              done: processed.length, left: draftCounts.unique,
-            })}</strong> : draftCounts.unique > 0 && <span>{t("本批输入 · {n} 项", { n: draftCounts.unique })}</span>}
-            {draftCounts.duplicates > 0 && <span>{t("已合并 {n} 条重复链接", { n: draftCounts.duplicates })}</span>}
-          </div>
-          <TextArea ref={linkInput} id="links" autoFocus rows={3} value={draft} readOnly={busy} onChange={event => {
-            const remaining = new Set(linkInputs(event.target.value));
-            importedLinks.current = new Set([...importedLinks.current].filter(url => remaining.has(url)));
-            setDraft(event.target.value);
-            setAddResult(previous => previous.filter(item => !item.consumed && remaining.has(item.input)));
-            setAllowUnknownLink(false);
-          }} placeholder={t("粘贴作品链接，每行一条")} />
-          {!!unresolved.length && <ul className="results">{unresolved.map(item =>
-            <li key={item.input}>
-              <span>{t(addStatus[item.status] ?? "暂未提交")} · {item.input}</span>
-              <Button disabled={busy} onClick={() => editLink(item.input)}>{t("修改链接")}</Button>
-              {item.status !== "unsupported" &&
-                <Button disabled={busy || !hello} onClick={() => reviewLinks(item.input)}>{t("单独审核并下载")}</Button>}
-            </li>)}</ul>}
-          {!!processed.length && <details className="processed-links" open={!draftCounts.unique}>
-            <summary>{t("查看已处理的链接（{n}）", { n: processed.length })}</summary>
-            <ul className="results">{processed.map(item =>
-              <li key={item.input} data-accepted={addedStatuses.has(item.status)}>
-                <span>{t(addStatus[item.status] ?? "暂未提交")} · {item.input}</span>
-                {item.jobId && <Button disabled={busy} onClick={() => {
-                  addReturn.current = null;
-                  setAdding(false);
-                  showTasks([item.jobId]);
-                }}>{t("查看任务")}</Button>}
-              </li>)}</ul>
-          </details>}
-          {unresolved.some(item => item.status === "confirm_creator") && <label>
-            <input type="checkbox" disabled={busy} checked={allowUnknownLink}
-              onChange={event => setAllowUnknownLink(event.target.checked)} /> {t("确认本批中创作者待确认的作品")}
-          </label>}
-          <div className="actions">
-            <Button disabled={!hello || busy} onClick={() => void invoke("pick_files", { language }).catch(error => setNotice(String(error)))}>
-              {t("添加文件")}</Button>
-            <Button disabled={!hello || busy} onClick={readLinkFiles}>{t("从文件读入链接")}</Button>
-            <Button disabled={!hello || busy} onClick={selectDownloadFolder}>{t("选择本批下载目录")}</Button>
-            {draftDestination && <Button disabled={busy} onClick={() => setDraftDestination(undefined)}>{t("使用默认目录")}</Button>}
-          </div>
-          <label className="settings-field">{t("下载目录")}
-            <input value={draftDestination ?? defaultDestination} placeholder={defaultDestination}
-              disabled={busy} onChange={event => setDraftDestination(event.target.value)} />
-          </label>
-          <BatchOptionsPanel language={language} value={linkOptions} onChange={setLinkOptions} disabled={busy} />
-          {submittingLinks && <p role="status">{submittingLinks}</p>}
-          <div className="actions"><Button disabled={!draft.trim() || busy} onClick={() => add(false)}>{t("存入待下载")}</Button>
-            <Button className="primary" disabled={!draft.trim() || busy} onClick={() => reviewLinks()}>
-              {t("审核并下载")}</Button>
-            <Button onClick={closeAdd}>{t("关闭")}</Button></div>
-        </section>}
         <div className="toolbar">
           <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索任务")} placeholder={t("搜索任务")} value={query} onChange={event => changeScope(() => setQuery(event.target.value))} />
-          <div className="filters" role="group" aria-label={t("任务分组")}><ListFilter size={16} />{taskGroups.map(item =>
+          <div className="filters v-seg" role="group" aria-label={t("任务分组")}><ListFilter size={15} aria-hidden="true" />{taskGroups.map(item =>
             <Button key={item.id} aria-pressed={group === item.id} onClick={() => changeScope(() => {
               setGroup(item.id);
               setStatusFilter("");
               setTaskFilter(undefined);
               localStorage.setItem("uav-preview-task-group", item.id);
             })}>{t(item.name)} <span className="task-group-count">{groupViews[item.id].length}</span></Button>)}</div>
-          {group !== "history" && <select className="task-status-filter" aria-label={t("状态")} value={statusFilter}
+          {group !== "history" && <select className="task-status-filter v-select" aria-label={t("状态")} value={statusFilter}
             onChange={event => changeScope(() => setStatusFilter(event.target.value))}>
             <option value="">{t("全部状态")}</option>
             <option value="active">{t("进行中")}</option>
@@ -1204,11 +1286,34 @@ function App() {
             <option value="failed">{t("失败")}</option>
             <option value="paused">{t("暂停或取消")}</option>
           </select>}
-          <Button aria-pressed={subscriptionOnly} className="task-source-filter"
+          <Button aria-pressed={subscriptionOnly} className="task-source-filter v-pill-btn"
             onClick={() => changeScope(() => setSubscriptionOnly(!subscriptionOnly))}>{t("仅订阅下载")}</Button>
+          <div className="v-pill-group">
+            <Button className="v-pill-btn" aria-pressed={allChecked} disabled={!rows.length} title="Ctrl+A"
+              onClick={() => {
+                rangeAnchor.current = null;
+                setSelected(allChecked ? new Set() : new Set(visibleIds));
+              }}>
+              {allChecked ? <CheckSquare size={13} aria-hidden="true" /> : <Square size={13} aria-hidden="true" />}
+              {t(allChecked ? "取消全选" : "全选当前")}
+            </Button>
+            {rows.length > 0 && (filteredStartIds.length > 0 ? (
+              <Button className="v-pill-btn" disabled={busy || !hello} onClick={() => act("start", filteredStartIds)}>
+                <Play size={13} aria-hidden="true" /> {t("开始全部")}
+              </Button>
+            ) : filteredResumeIds.length > 0 ? (
+              <Button className="v-pill-btn" disabled={busy || !hello} onClick={() => act("resume", filteredResumeIds)}>
+                <Play size={13} aria-hidden="true" /> {t("继续全部")}
+              </Button>
+            ) : (
+              <Button className="v-pill-btn" disabled>
+                <Play size={13} aria-hidden="true" /> {t("开始全部")}
+              </Button>
+            ))}
+          </div>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild disabled={!hello || busy}>
-              <Button>{t("任务管理")}</Button>
+              <Button className="v-pill-btn"><SlidersHorizontal size={13} aria-hidden="true" /> {t("任务管理")}</Button>
             </DropdownMenu.Trigger>
             <DropdownMenu.Content align="end" sideOffset={5} collisionPadding={10}>
               <DropdownMenu.Item disabled={!queueActions.start.length} onSelect={() => act("start", queueActions.start)}>
@@ -1231,9 +1336,10 @@ function App() {
                 onSelect={() => requestAnimationFrame(() => confirmTaskAction("clear_all", []))}>{t("清空全部任务记录")}</DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Root>
-          {(snapshot.paused || snapshot.rows.length > 0) && <Button className="queue-action" disabled={busy || !hello}
+          {(snapshot.paused || snapshot.rows.length > 0) && <Button className="queue-action v-pill-btn" data-paused={snapshot.paused ? "true" : undefined} disabled={busy || !hello}
             title={t(snapshot.paused ? "恢复调度后，已暂停的任务仍需手动继续。" : "暂停所有运行中和已入队的任务，并停止调度新任务。")}
             onClick={() => act(snapshot.paused ? "resume_dispatch" : "pause_all", [])}>
+            {snapshot.paused ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
             {t(snapshot.paused ? "恢复队列调度" : "全局暂停下载")}</Button>}
         </div>
         {snapshot.paused && <div className="notice" role="status">{t("队列调度已暂停。新任务会等待。恢复调度后，已暂停的任务仍需手动继续。")}</div>}
@@ -1255,15 +1361,7 @@ function App() {
           <Button onClick={() => receiptDialog.current?.showModal()}>{t("查看批量结果")}</Button>
           <Button aria-label={t("关闭提示")} onClick={() => setReceipt(undefined)}><X size={16} /></Button>
         </div>}
-        {chosen.length > 0 && <div className="batch"><span>{t("已选 {n} 项").replace("{n}", String(chosen.length))}</span>{bulkActions.map(action =>
-          <Button key={action} disabled={busy || !hello} onClick={() => act(action, chosen.filter(row => row.action === action).map(row => row.id))}>
-            {t("{action} {n} 项", { action: t(actionNames[action]), n: chosen.filter(row => row.action === action).length })}</Button>)}
-          {chosen.some(row => row.canCancel) && <Button disabled={busy || !hello}
-            onClick={() => confirmTaskAction("cancel", chosen.filter(row => row.canCancel).map(row => row.id))}>{t("取消所选任务")}</Button>}
-          {removable.length > 0 && <Button disabled={busy || !hello}
-            onClick={() => confirmTaskAction("remove", removable.map(row => row.id))}>
-            {t("移除 {n} 条记录", { n: removable.length })}</Button>}
-          <Button onClick={() => { rangeAnchor.current = null; setSelected(new Set()); }}>{t("清除选择")}</Button></div>}
+        <div className="downloads-stage" data-has-selection={chosen.length > 0 ? "true" : undefined}>
         <div className="list-header row-grid">
           <input type="checkbox" aria-keyshortcuts="Control+A" aria-label={t("选择当前筛选的全部任务")} checked={allChecked} disabled={!rows.length}
             ref={input => { if (input) input.indeterminate = chosen.length > 0 && !allChecked; }}
@@ -1294,6 +1392,7 @@ function App() {
               const due = row.state === "已排程" ? row.scheduledAt : row.state === "等待重試" ? row.retryAt : 0;
               const dueTime = due > 0 ? formatTime(due) : "";
               const status = row.state === "已下載" && row.subtitle === "failed" ? t("字幕失败") : stateLabel(row);
+              const tone = statusTone(row);
               const options = taskOptions.filter(option => option.available(row));
               return <div key={row.id} className="task-row row-grid" style={{ transform: `translateY(${start}px)` }} data-selected={selected.has(row.id)}>
                 <input type="checkbox" aria-label={t("选择 {title}", { title: row.title })} checked={selected.has(row.id)} title={t("按住 Shift 点击可连续选择")}
@@ -1303,7 +1402,7 @@ function App() {
                   setDetail(row.id);
                 }}><strong>{row.title}</strong><span>{row.destination}</span></button>
                 <div className="task-status" title={status}>
-                  <span className={row.error ? "task-error" : ""}>{status}</span>
+                  <span className="task-status-badge" data-tone={tone}>{status}</span>
                   {dueTime && <span className="task-due" title={dueTime}>{dueTime}</span>}
                 </div>
                 {group === "history" ? <span className="history-date">{row.updatedAt ? formatTime(row.updatedAt) : "—"}</span> : <div className="transfer">
@@ -1330,6 +1429,20 @@ function App() {
               </div>;
             })}
           </div>}
+        </div>
+        {chosen.length > 0 && <div className="batch v-floating-dock" role="region" aria-label={t("批量操作")}>
+          <span className="v-dock-count">{t("已选 {n} 项").replace("{n}", String(chosen.length))}</span>
+          <span className="v-dock-sep" aria-hidden="true" />
+          {bulkActions.map(action =>
+            <Button key={action} disabled={busy || !hello} onClick={() => act(action, chosen.filter(row => row.action === action).map(row => row.id))}>
+              {t("{action} {n} 项", { action: t(actionNames[action]), n: chosen.filter(row => row.action === action).length })}</Button>)}
+          {chosen.some(row => row.canCancel) && <Button disabled={busy || !hello}
+            onClick={() => confirmTaskAction("cancel", chosen.filter(row => row.canCancel).map(row => row.id))}>{t("取消所选任务")}</Button>}
+          {removable.length > 0 && <Button className="velour-btn-danger-soft" disabled={busy || !hello}
+            onClick={() => confirmTaskAction("remove", removable.map(row => row.id))}>
+            <Trash2 size={13} aria-hidden="true" /> {t("移除 {n} 条记录", { n: removable.length })}</Button>}
+          <Button onClick={() => { rangeAnchor.current = null; setSelected(new Set()); }}>{t("清除选择")}</Button>
+        </div>}
         </div>
       </>
     </main>
@@ -1364,43 +1477,50 @@ function App() {
     <aside ref={detailPanel} id="task-inspector" tabIndex={-1} className="inspector" style={{ flexBasis: detailWidth }}
       aria-label={t("任务详情")} onKeyDown={event => { if (event.key === "Escape") closeDetails(); }}>
       <header><h2>{t("任务详情")}</h2><Button aria-label={t("关闭详情")} onClick={closeDetails}><X size={17}/></Button></header>
-      <h3>{inspector.title}</h3>
-      <div className="actions">
-        {taskOptions.filter(option => option.available(inspector) && (
-          (option.id !== "watch" && option.id !== "subtitles") || !inspection || inspection.status === "available"
-        )).map(option =>
-          <Button key={option.id} disabled={busy || !hello} onClick={() => taskOption(option.id, inspector)}>{t(option.label)}</Button>)}
+      <div className="inspector-card">
+        <h3>{inspector.title}</h3>
+        <div className="inspector-status-row">
+          <span className="task-status-badge" data-tone={statusTone(inspector)}>{stateLabel(inspector)}</span>
+        </div>
+        <div className="actions">
+          {taskOptions.filter(option => option.available(inspector) && (
+            (option.id !== "watch" && option.id !== "subtitles") || !inspection || inspection.status === "available"
+          )).map(option =>
+            <Button key={option.id} disabled={busy || !hello} onClick={() => taskOption(option.id, inspector)}>{t(option.label)}</Button>)}
+        </div>
       </div>
-      <dl><dt>{t("状态")}</dt><dd>{stateLabel(inspector)}</dd>
-        <dt>{t("保存位置")}</dt><dd>{inspector.destination || "—"}</dd><dt>{t("来源")}</dt><dd>{inspector.url}</dd>
-        {inspector.readOnly && <><dt>{t("迁移")}</dt><dd>{t("旧版成品保留在原目录，可只读查看。")}</dd></>}
-        {inspector.source === "subscription" && <><dt>{t("追踪")}</dt><dd>{t("订阅下载")}{inspector.creator && ` · ${inspector.creator}`}</dd></>}
-        <dt>{t("视频")}</dt><dd>{t(outcomeLabels[inspector.video] || inspector.video)}</dd>
-        <dt>{t("字幕")}</dt><dd>{t(outcomeLabels[inspector.subtitle] || inspector.subtitle)}</dd>
-        {products && products.id === inspector.id && <>
-          <dt>{t("文件核对")}</dt>
-          <dd>{products.value ? t(productLabels[products.value.status]) : t("暂时无法核对文件。")}</dd>
-          {!!products.value?.subtitles.length && <>
-            <dt>{t("同名字幕文件")}</dt><dd>{products.value.subtitles.map(language => t(subtitleFileLabels[language] || language)).join(" · ")}</dd>
+      <div className="inspector-card">
+        <dl className="inspector-meta"><dt>{t("状态")}</dt><dd>{stateLabel(inspector)}</dd>
+          <dt>{t("保存位置")}</dt><dd>{inspector.destination || "—"}</dd><dt>{t("来源")}</dt><dd>{inspector.url}</dd>
+          {inspector.readOnly && <><dt>{t("迁移")}</dt><dd>{t("旧版成品保留在原目录，可只读查看。")}</dd></>}
+          {inspector.source === "subscription" && <><dt>{t("追踪")}</dt><dd>{t("订阅下载")}{inspector.creator && ` · ${inspector.creator}`}</dd></>}
+          <dt>{t("视频")}</dt><dd>{t(outcomeLabels[inspector.video] || inspector.video || "—")}</dd>
+          <dt>{t("字幕")}</dt><dd>{t(outcomeLabels[inspector.subtitle] || inspector.subtitle || "—")}</dd>
+          {products && products.id === inspector.id && <>
+            <dt>{t("文件核对")}</dt>
+            <dd>{products.value ? t(productLabels[products.value.status]) : t("暂时无法核对文件。")}</dd>
+            {!!products.value?.subtitles.length && <>
+              <dt>{t("同名字幕文件")}</dt><dd>{products.value.subtitles.map(language => t(subtitleFileLabels[language] || language)).join(" · ")}</dd>
+            </>}
           </>}
-        </>}
-        {!!inspector.updatedAt && <><dt>{t("最近更新")}</dt><dd>{formatTime(inspector.updatedAt)}</dd></>}
-        {resumeLabels[inspector.resume] && <><dt>{t("续传")}</dt><dd>{t(resumeLabels[inspector.resume])}</dd></>}
-        {inspector.scheduledAt > 0 && <><dt>{t("计划开始")}</dt><dd>{formatTime(inspector.scheduledAt)}</dd></>}
-        {inspector.retryAt > 0 && <><dt>{t("下次重试")}</dt><dd>{formatTime(inspector.retryAt)}</dd></>}
-        {inspector.eta && <><dt>{t("预计剩余")}</dt><dd>{inspector.eta}</dd></>}
-        {inspector.error && <><dt>{t("错误详情")}</dt><dd className="task-error">
-          {inspector.errorCode && taskDiagnostics[inspector.errorCode] ? t(taskDiagnostics[inspector.errorCode]) : inspector.error}
-        </dd></>}
-        {inspector.errorCode && <><dt>{t("错误代码")}</dt><dd><code>{inspector.errorCode}</code></dd></>}
-      </dl>
+          {!!inspector.updatedAt && <><dt>{t("最近更新")}</dt><dd>{formatTime(inspector.updatedAt)}</dd></>}
+          {resumeLabels[inspector.resume] && <><dt>{t("续传")}</dt><dd>{t(resumeLabels[inspector.resume])}</dd></>}
+          {inspector.scheduledAt > 0 && <><dt>{t("计划开始")}</dt><dd>{formatTime(inspector.scheduledAt)}</dd></>}
+          {inspector.retryAt > 0 && <><dt>{t("下次重试")}</dt><dd>{formatTime(inspector.retryAt)}</dd></>}
+          {inspector.eta && <><dt>{t("预计剩余")}</dt><dd>{inspector.eta}</dd></>}
+          {inspector.error && <><dt>{t("错误详情")}</dt><dd className="task-error">
+            {inspector.errorCode && taskDiagnostics[inspector.errorCode] ? t(taskDiagnostics[inspector.errorCode]) : inspector.error}
+          </dd></>}
+          {inspector.errorCode && <><dt>{t("错误代码")}</dt><dd><code className="v-code-pill">{inspector.errorCode}</code></dd></>}
+        </dl>
+      </div>
       {inspector.errorCode && <div className="actions">
         <Button onClick={() => void copyTaskDiagnostic(inspector)}>{t("复制任务诊断")}</Button>
         {copiedDiagnostic?.id === inspector.id && copiedDiagnostic?.code === inspector.errorCode &&
           <span role="status">{t(copiedDiagnostic.message)}</span>}
       </div>}
     </aside></>}
-  </div>;
+  </div></div></ToastProvider></ConfirmProvider>;
 }
 
 createRoot(document.getElementById("root")!).render(

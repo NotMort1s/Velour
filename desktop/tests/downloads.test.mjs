@@ -19,6 +19,7 @@ async function openDownloads(t) {
     window.batches = [];
     window.settingsSaves = [];
     window.siteSaves = [];
+    window.windowCalls = [];
     let pageNumber = 1;
     let query = "";
     let selectedKeys = [];
@@ -27,6 +28,16 @@ async function openDownloads(t) {
       metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
       transformCallback: () => 1,
       invoke: async (command, args) => {
+        if (command === "app_version") return "1.1.4";
+        if (command === "window_is_maximized") return false;
+        if (["window_minimize", "window_close", "window_start_drag", "set_window_theme"].includes(command)) {
+          window.windowCalls.push({ command, args });
+          return null;
+        }
+        if (command === "window_toggle_maximize") {
+          window.windowCalls.push({ command, args });
+          return true;
+        }
         if (command === "active_tun") return true;
         if (command !== "core_request") return null;
         if (args.method === "hello") return { lang: window.fixtureLang || "zh-Hans", destination: "D:/Downloads" };
@@ -300,9 +311,12 @@ test("discovery errors open global proxy controls and separate domain credential
   await click("发现");
   await page.getByText("DNS lookup failed").waitFor();
   await click("打开代理设置");
+  const headBefore = await page.locator(".settings-group-head").boundingBox();
   await click("检测系统代理");
-  await page.getByText(/TUN 不提供代理地址/).waitFor();
-  await page.getByLabel("代理模式").selectOption("manual");
+  await page.locator(".v-toast-viewport").getByText(/TUN 不提供代理地址/).first().waitFor();
+  const headAfter = await page.locator(".settings-group-head").boundingBox();
+  assert(Math.abs(headAfter.y - headBefore.y) < 1, `Settings heading shifted after notice: ${headBefore.y} -> ${headAfter.y}`);
+  await page.getByRole("group", { name: "代理模式" }).getByRole("button", { name: "手动代理" }).click();
   const address = page.getByLabel("手动代理地址");
   await address.fill("127.0.0.1:7890");
   assert.equal(await address.getAttribute("type"), "text");
@@ -420,9 +434,9 @@ test("discovery settings save across groups, site cookies normalize whitespace a
   await page.locator(".rail").getByRole("button", { name: "设置", exact: true }).click();
   await page.locator(".tracking-tabs").getByText("发现", { exact: true }).click();
   await page.getByLabel("发现页默认站点").selectOption("Hanime1");
-  await page.getByLabel("发现页全选时跳过下载过的作品").uncheck();
-  await page.getByRole("button", { name: "保存本组设置" }).click();
-  await page.getByText("设置已保存。").waitFor();
+  await page.getByRole("switch", { name: "发现页全选时跳过下载过的作品" }).click();
+  await page.locator(".v-toast-viewport").getByText("设置已保存。").first().waitFor();
+  await page.waitForFunction(() => window.settingsSaves.length === 2);
   const saves = await page.evaluate(() => window.settingsSaves);
   assert.equal(saves.length, 2);
   assert.deepEqual(saves.map(item => item.group).sort(), ["connection", "tracking"]);
@@ -436,7 +450,7 @@ test("discovery settings save across groups, site cookies normalize whitespace a
   await cookie.fill("  CF_CLEARANCE=example  ");
   assert(await saveSite.isEnabled());
   await saveSite.click();
-  await page.getByText("站点访问设置已保存。").waitFor();
+  await page.locator(".v-toast-viewport").getByText("站点访问设置已保存。").first().waitFor();
   assert.deepEqual(await page.evaluate(() => window.siteSaves), [{ host: "example.com", ua: "", cookie: "example" }]);
 });
 
@@ -452,4 +466,228 @@ test("discovery timeout in English hides untranslated Chinese fallback message",
   await page.locator('.rail [aria-label="Discover"]').click();
   await page.getByText("Request timed out").waitFor();
   assert.equal(await page.getByText("站点列表请求超时。").count(), 0);
+});
+
+test("custom titlebar toggles collapsible rail with persistence and invokes native window actions", async t => {
+  const page = await openDownloads(t);
+  const titlebar = page.locator(".titlebar");
+  await titlebar.waitFor();
+  const rail = page.locator(".rail");
+  assert.equal(await rail.getAttribute("data-collapsed"), "false");
+  await titlebar.getByRole("button", { name: "折叠侧边栏" }).click();
+  assert.equal(await rail.getAttribute("data-collapsed"), "true");
+  await page.reload();
+  await page.locator(".titlebar").waitFor();
+  assert.equal(await page.locator(".rail").getAttribute("data-collapsed"), "true");
+  await page.locator(".rail").getByText("Velour v1.1.4").count();
+  const themeBtn = titlebar.getByRole("button", { name: "切换到浅色主题" });
+  const dragBox = await titlebar.locator(".titlebar-drag").boundingBox();
+  const themeBtnBox = await themeBtn.boundingBox();
+  const controlsBox = await titlebar.locator(".titlebar-controls").boundingBox();
+  assert(themeBtnBox.x >= dragBox.x + dragBox.width - 1 && themeBtnBox.x + themeBtnBox.width <= controlsBox.x + 1,
+    `Theme button not placed between drag area and window controls: ${JSON.stringify({ dragBox, themeBtnBox, controlsBox })}`);
+  await themeBtn.click();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+  await page.waitForFunction(() => window.settingsSaves.some(item => item.group === "appearance" && item.values.theme === "light"));
+  await titlebar.getByRole("button", { name: "切换到深色主题" }).click();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+  await page.locator(".titlebar").getByRole("button", { name: "关闭窗口" }).click();
+  const calls = await page.evaluate(() => window.windowCalls.map(item => item.command));
+  assert(calls.includes("window_close"));
+  assert(calls.includes("set_window_theme"));
+});
+
+test("dirty settings group switch uses in-app ConfirmDialog instead of browser window.confirm", async t => {
+  const page = await openDownloads(t);
+  let browserDialogFired = false;
+  page.on("dialog", async dialog => {
+    browserDialogFired = true;
+    await dialog.dismiss();
+  });
+  await page.locator(".rail").getByRole("button", { name: "设置", exact: true }).click();
+  const input = page.getByLabel("最低剩余空间（GiB）");
+  await input.fill("15");
+  await page.locator(".tracking-tabs").getByText("连接", { exact: true }).click();
+  const modal = page.locator("dialog.velour-confirm-dialog[open]");
+  await modal.waitFor();
+  const modalBox = await modal.boundingBox();
+  const viewport = page.viewportSize();
+  assert(Math.abs((modalBox.x + modalBox.width / 2) - viewport.width / 2) < 24, `ConfirmDialog not horizontally centered: ${JSON.stringify(modalBox)} vs ${JSON.stringify(viewport)}`);
+  assert(Math.abs((modalBox.y + modalBox.height / 2) - viewport.height / 2) < 24, `ConfirmDialog not vertically centered: ${JSON.stringify(modalBox)} vs ${JSON.stringify(viewport)}`);
+  await modal.getByRole("button", { name: "取消" }).click();
+  assert.equal(await input.inputValue(), "15");
+  await page.locator(".tracking-tabs").getByText("连接", { exact: true }).click();
+  await modal.waitFor();
+  await modal.getByRole("button", { name: "放弃修改" }).click();
+  await page.getByLabel("代理模式").waitFor();
+  assert.equal(browserDialogFired, false);
+});
+
+test("settings uses grouped cards, instant-save switches/segmented controls with toast, and HelpTip popovers", async t => {
+  const page = await openDownloads(t);
+  await page.locator(".rail").getByRole("button", { name: "设置", exact: true }).click();
+  const prefsPane = page.locator(".preferences");
+  assert(await prefsPane.locator(".v-setting-card").count() >= 3);
+  assert.equal(await prefsPane.locator('input[type="checkbox"]').count(), 0);
+  const dirRowBox = await prefsPane.locator('.v-setting-row[data-stacked="true"]').first().boundingBox();
+  assert(dirRowBox && dirRowBox.height < 120, `Stacked setting row unexpectedly tall: ${dirRowBox?.height}px`);
+
+  const tipBtn = prefsPane.locator("button.v-helptip-btn").first();
+  await tipBtn.click();
+  await prefsPane.locator('[role="tooltip"].v-helptip-bubble').waitFor();
+
+  await prefsPane.locator(".tracking-tabs").getByText("外观", { exact: true }).click();
+  await prefsPane.getByRole("group", { name: "主题" }).getByRole("button", { name: "浅色" }).click();
+  await page.locator(".v-toast-viewport").getByText("设置已保存。").first().waitFor();
+  await page.waitForFunction(() => window.settingsSaves.some(item => item.group === "appearance" && item.values.theme === "light"));
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains("light")), true);
+
+  for (const tabName of ["下载", "发现"]) {
+    await page.locator(".rail").getByRole("button", { name: tabName, exact: true }).click();
+    const colors = await page.locator("main:not([hidden]) .group:has(> div > input)").first().evaluate(wrapper => {
+      const input = wrapper.querySelector("input");
+      input.focus();
+      return {
+        wrapperBg: getComputedStyle(wrapper).backgroundColor,
+        inputBg: getComputedStyle(input).backgroundColor,
+        inputOutline: getComputedStyle(input).outlineStyle,
+      };
+    });
+    const match = colors.wrapperBg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    assert(match && Number(match[1]) > 220 && Number(match[2]) > 220 && Number(match[3]) > 220,
+      `SearchInput wrapper not light on ${tabName}: ${colors.wrapperBg}`);
+    assert.equal(colors.inputBg, "rgba(0, 0, 0, 0)",
+      `SearchInput inner input should be transparent on ${tabName}: ${colors.inputBg}`);
+    assert.equal(colors.inputOutline, "none",
+      `SearchInput inner input should not render a clipped outline on ${tabName}: ${colors.inputOutline}`);
+  }
+  await page.locator(".rail").getByRole("button", { name: "设置", exact: true }).click();
+
+  await page.setViewportSize({ width: 640, height: 460 });
+  const overflow = await prefsPane.locator(".settings-content").evaluate(el => el.scrollWidth - el.clientWidth);
+  assert(overflow <= 1, `Unexpected horizontal overflow in settings-content: ${overflow}px`);
+});
+
+test("downloads uses Add Links modal, floating bulk dock without list shift, and card-styled inspector", async t => {
+  const page = await openDownloads(t);
+  const tableBefore = await page.locator(".table-scroll").boundingBox();
+  await page.locator(".downloads-main .page-header .primary").click();
+  const modal = page.locator("dialog.composer[open]");
+  await modal.waitFor();
+  const modalBox = await modal.boundingBox();
+  const viewport = page.viewportSize();
+  assert(Math.abs((modalBox.x + modalBox.width / 2) - viewport.width / 2) < 24, `Add Links modal not horizontally centered: ${JSON.stringify(modalBox)}`);
+  assert(Math.abs((modalBox.y + modalBox.height / 2) - viewport.height / 2) < 24, `Add Links modal not vertically centered: ${JSON.stringify(modalBox)}`);
+  const tableDuringModal = await page.locator(".table-scroll").boundingBox();
+  assert(Math.abs(tableDuringModal.y - tableBefore.y) < 1, `Task list shifted when opening Add Links modal: ${tableBefore.y} -> ${tableDuringModal.y}`);
+  await page.keyboard.press("Escape");
+  await modal.waitFor({ state: "hidden" });
+
+  await page.locator(".task-row input").first().click();
+  const dock = page.locator(".batch.v-floating-dock");
+  await dock.waitFor();
+  const tableWithDock = await page.locator(".table-scroll").boundingBox();
+  assert(Math.abs(tableWithDock.y - tableBefore.y) < 1, `Task list shifted when floating dock appeared: ${tableBefore.y} -> ${tableWithDock.y}`);
+
+  await page.locator(".task-row .task-name").first().click();
+  const inspector = page.locator("#task-inspector");
+  await inspector.waitFor();
+  assert(await inspector.locator(".inspector-card").count() >= 2);
+  await page.keyboard.press("Escape");
+  await inspector.waitFor({ state: "hidden" });
+
+  await page.setViewportSize({ width: 640, height: 460 });
+  const toolbarOverflow = await page.locator(".downloads-main .toolbar").evaluate(el => el.scrollWidth - el.clientWidth);
+  assert(toolbarOverflow <= 1, `Unexpected toolbar horizontal overflow at 640x460: ${toolbarOverflow}px`);
+  const dockBox = await dock.boundingBox();
+  assert(dockBox && dockBox.x >= 0 && dockBox.x + dockBox.width <= 640, `Floating dock clipped at 640x460: ${JSON.stringify(dockBox)}`);
+});
+
+test("discovery uses floating popovers and bottom selection dock without shifting grid, tracking renders card lists", async t => {
+  const page = await openDownloads(t);
+  await page.locator('.rail [aria-label="发现"]').click();
+  const grid = page.locator(".discover-grid");
+  await grid.waitFor();
+  const gridBefore = await grid.boundingBox();
+
+  await page.getByRole("button", { name: "卡片样式" }).click();
+  const studio = page.locator(".card-studio.v-popover-panel");
+  await studio.waitFor();
+  const gridWithStudio = await grid.boundingBox();
+  assert(Math.abs(gridWithStudio.y - gridBefore.y) < 1, `Discovery grid shifted when card studio popover opened: ${gridBefore.y} -> ${gridWithStudio.y}`);
+  await page.keyboard.press("Escape");
+  await studio.waitFor({ state: "hidden" });
+
+  await page.locator(".video-pick").first().click();
+  const discDock = page.locator(".discover-actions.v-floating-dock");
+  await discDock.waitFor();
+  await discDock.getByRole("button", { name: "审核选择 · 1" }).waitFor();
+  const gridWithDock = await grid.boundingBox();
+  assert(Math.abs(gridWithDock.y - gridBefore.y) < 1, `Discovery grid shifted when selection dock appeared: ${gridBefore.y} -> ${gridWithDock.y}`);
+
+  await page.setViewportSize({ width: 640, height: 460 });
+  const discDockBox = await discDock.boundingBox();
+  assert(discDockBox && discDockBox.x >= 0 && discDockBox.x + discDockBox.width <= 640, `Discovery selection dock clipped at 640x460: ${JSON.stringify(discDockBox)}`);
+
+  await page.locator('.rail [aria-label="追踪"]').click();
+  await page.locator(".tracking-tabs .v-seg").waitFor();
+  await page.locator(".tracking-tabs").getByRole("button", { name: "本地识别" }).click();
+  await page.locator(".tracking .v-setting-card").first().waitFor();
+  const trackingOverflow = await page.locator(".tracking-scroll").evaluate(el => el.scrollWidth - el.clientWidth);
+  assert(trackingOverflow <= 1, `Unexpected horizontal overflow in tracking-scroll at 640x460: ${trackingOverflow}px`);
+});
+
+test("polish checks: light-theme card artist contrast, downloads pill actions, rail badge, titlebar crumb, check badge and density", async t => {
+  const page = await openDownloads(t);
+  await page.addInitScript(() => {
+    const origInvoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "core_request" && args.method === "browse.options") {
+        return {
+          sites: ["Hanime1"], site: "Hanime1", filters: { genres: [], tags: [], sorts: [], years: [], months: [] },
+          draft: [], current: [], skipDownloaded: true, skipBlacklist: true,
+        };
+      }
+      if (command === "core_request" && args.method === "browse.status" && !window.failDiscovery) {
+        return {
+          status: "ready", page: 1, hasNext: false, categories: [],
+          videos: [{ key: "h-1", title: "Demo Work", url: "https://example.com/h-1", thumbnail: "", duration: "12:34", version: "" }],
+          marks: { "h-1": { artist: "LinuxDx", membership: "white", checked: true } },
+        };
+      }
+      return origInvoke(command, args);
+    };
+  });
+  await page.goto("http://localhost/");
+
+  assert.equal(await page.locator(".rail .brand").count(), 0);
+  assert.equal(await page.locator("#downloads-nav-count").textContent(), "80");
+
+  const selectAllBtn = page.locator(".downloads-main .toolbar").getByRole("button", { name: "全选当前" });
+  await selectAllBtn.click();
+  await page.locator(".downloads-main .toolbar").getByRole("button", { name: "取消全选" }).waitFor();
+  assert.equal(await page.locator(".task-row input:checked").count(), await page.locator(".task-row").count());
+  await page.locator(".downloads-main .toolbar").getByRole("button", { name: "取消全选" }).click();
+  await page.locator(".downloads-main .toolbar").getByRole("button", { name: "开始全部" }).waitFor();
+  await page.locator(".downloads-main .toolbar").getByRole("button", { name: "全局暂停下载" }).waitFor();
+
+  await page.locator(".rail").getByRole("button", { name: "设置", exact: true }).click();
+  assert.equal(await page.locator(".titlebar-page").textContent(), "设置 · 下载");
+  await page.locator(".tracking-tabs").getByText("外观", { exact: true }).click();
+  assert.equal(await page.locator(".titlebar-page").textContent(), "设置 · 外观");
+  await page.getByRole("group", { name: "主题" }).getByRole("button", { name: "浅色" }).click();
+  await page.getByRole("group", { name: "界面密度" }).getByRole("button", { name: "紧凑" }).click();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.density), "compact");
+
+  await page.locator('.rail [aria-label="发现"]').click();
+  const artistBtn = page.locator("button.mark-artist").first();
+  await artistBtn.waitFor();
+  const artistColor = await artistBtn.evaluate(el => getComputedStyle(el).color);
+  const rgb = artistColor.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  assert(rgb && Number(rgb[1]) > 200 && Number(rgb[2]) > 200 && Number(rgb[3]) > 200,
+    `Artist badge text not light in Light theme: ${artistColor}`);
+
+  await page.locator(".video-pick").first().click();
+  await page.locator(".video-check-badge").first().waitFor();
 });
