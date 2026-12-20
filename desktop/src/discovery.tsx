@@ -7,6 +7,7 @@ import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react"
 import { BatchOptionsPanel, batchPayload, type BatchOptions } from "./batch-options";
 import { discoveryLabels } from "./discovery-locale";
 import { translator, type Language } from "./locale";
+import { useConfirm } from "./ui/primitives";
 
 type Video = { key: string; url: string; title: string; thumbnail: string; duration: string; version: string };
 type CreatorAction = "white" | "black" | "remove_white" | "remove_black" | "remove";
@@ -101,6 +102,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
   { language: Language; active: boolean; connected: boolean; connectionError: string; reconnect: () => Promise<void>;
     onProxy: () => void; onTasks: (ids: string[]) => void; rows: QueueRow[]; downloadChanged: () => Promise<void>; paused: boolean }) {
   const t = translator(language, discoveryLabels);
+  const confirm = useConfirm();
   const previousDialog = useRef<HTMLDialogElement>(null);
   const scanDialog = useRef<HTMLDialogElement>(null);
   const past = useRef(new Set<string>());
@@ -297,7 +299,12 @@ export function Discovery({ language, active, connected, connectionError, reconn
   }, [menu]);
 
   async function restore(action: "restore" | "discard") {
-    if (action === "discard" && !window.confirm(t("丢弃上次选择，包括暂不可用的作品？"))) return;
+    if (action === "discard" && !(await confirm({
+      title: t("丢弃上次选择"),
+      description: t("丢弃上次选择，包括暂不可用的作品？"),
+      confirmLabel: t("丢弃上次选择"),
+      danger: true,
+    }))) return;
     try {
       await write.current;
       const value = await request<Options>("previous", { action });

@@ -19,6 +19,7 @@ async function openDownloads(t) {
     window.batches = [];
     window.settingsSaves = [];
     window.siteSaves = [];
+    window.windowCalls = [];
     let pageNumber = 1;
     let query = "";
     let selectedKeys = [];
@@ -27,6 +28,16 @@ async function openDownloads(t) {
       metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
       transformCallback: () => 1,
       invoke: async (command, args) => {
+        if (command === "app_version") return "1.1.4";
+        if (command === "window_is_maximized") return false;
+        if (["window_minimize", "window_close", "window_start_drag", "set_window_theme"].includes(command)) {
+          window.windowCalls.push({ command, args });
+          return null;
+        }
+        if (command === "window_toggle_maximize") {
+          window.windowCalls.push({ command, args });
+          return true;
+        }
         if (command === "active_tun") return true;
         if (command !== "core_request") return null;
         if (args.method === "hello") return { lang: window.fixtureLang || "zh-Hans", destination: "D:/Downloads" };
@@ -452,4 +463,44 @@ test("discovery timeout in English hides untranslated Chinese fallback message",
   await page.locator('.rail [aria-label="Discover"]').click();
   await page.getByText("Request timed out").waitFor();
   assert.equal(await page.getByText("站点列表请求超时。").count(), 0);
+});
+
+test("custom titlebar toggles collapsible rail with persistence and invokes native window actions", async t => {
+  const page = await openDownloads(t);
+  const titlebar = page.locator(".titlebar");
+  await titlebar.waitFor();
+  const rail = page.locator(".rail");
+  assert.equal(await rail.getAttribute("data-collapsed"), "false");
+  await titlebar.getByRole("button", { name: "折叠侧边栏" }).click();
+  assert.equal(await rail.getAttribute("data-collapsed"), "true");
+  await page.reload();
+  await page.locator(".titlebar").waitFor();
+  assert.equal(await page.locator(".rail").getAttribute("data-collapsed"), "true");
+  await page.locator(".rail").getByText("Velour v1.1.4").count();
+  await page.locator(".titlebar").getByRole("button", { name: "关闭窗口" }).click();
+  const calls = await page.evaluate(() => window.windowCalls.map(item => item.command));
+  assert(calls.includes("window_close"));
+  assert(calls.includes("set_window_theme"));
+});
+
+test("dirty settings group switch uses in-app ConfirmDialog instead of browser window.confirm", async t => {
+  const page = await openDownloads(t);
+  let browserDialogFired = false;
+  page.on("dialog", async dialog => {
+    browserDialogFired = true;
+    await dialog.dismiss();
+  });
+  await page.locator(".rail").getByRole("button", { name: "设置", exact: true }).click();
+  const input = page.getByLabel("最低剩余空间（GiB）");
+  await input.fill("15");
+  await page.locator(".tracking-tabs").getByText("连接", { exact: true }).click();
+  const modal = page.locator("dialog.velour-confirm-dialog[open]");
+  await modal.waitFor();
+  await modal.getByRole("button", { name: "取消" }).click();
+  assert.equal(await input.inputValue(), "15");
+  await page.locator(".tracking-tabs").getByText("连接", { exact: true }).click();
+  await modal.waitFor();
+  await modal.getByRole("button", { name: "放弃修改" }).click();
+  await page.getByLabel("代理模式").waitFor();
+  assert.equal(browserDialogFired, false);
 });

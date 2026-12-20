@@ -13,6 +13,8 @@ import { SettingsPanel, type Theme } from "./settings";
 import { ShortcutsDialog } from "./shortcuts";
 import { TaskMessagesDialog, useTaskMessages } from "./task-messages";
 import { formatTaskTime, languageOf, translator, type Language } from "./locale";
+import { ConfirmProvider, ToastProvider } from "./ui/primitives";
+import { Titlebar } from "./ui/titlebar";
 import "./workbench.css";
 
 type Row = {
@@ -203,6 +205,8 @@ function App() {
     const saved = localStorage.getItem("uav-preview-theme");
     return saved === "light" || saved === "system" ? saved : "dark";
   });
+  const [railCollapsed, setRailCollapsed] = useState(() => localStorage.getItem("velour-rail-collapsed") === "true");
+  const [appVersion, setAppVersion] = useState("");
   const [proxyRequest, setProxyRequest] = useState(0);
   const [trackingSettingsRequest, setTrackingSettingsRequest] = useState(0);
   const [dirtySettings, setDirtySettings] = useState(false);
@@ -380,11 +384,19 @@ function App() {
     localStorage.setItem("uav-preview-page", page);
   }, [page]);
   useEffect(() => {
+    void invoke<string>("app_version").then(setAppVersion).catch(() => {});
+  }, []);
+  useEffect(() => {
+    localStorage.setItem("velour-rail-collapsed", String(railCollapsed));
+  }, [railCollapsed]);
+  useEffect(() => {
     const preference = window.matchMedia("(prefers-color-scheme: light)");
     const apply = () => {
       const light = theme === "light" || (theme === "system" && preference.matches);
-      document.documentElement.dataset.theme = light ? "light" : "dark";
+      const effective = light ? "light" : "dark";
+      document.documentElement.dataset.theme = effective;
       document.documentElement.classList.toggle("dark", !light);
+      void invoke("set_window_theme", { theme: effective }).catch(() => {});
     };
     apply();
     preference.addEventListener("change", apply);
@@ -923,7 +935,15 @@ function App() {
   const allChecked = rows.length > 0 && chosen.length === rows.length;
   const bulkActions = [...new Set(chosen.map(row => row.action).filter(Boolean))];
 
-  return <div className="workspace">
+  const pageLabel = t(discovering ? "发现" : tracking ? "追踪" : settings ? "设置" : "下载");
+  return <ConfirmProvider language={language}><ToastProvider><div className="app-shell">
+    <Titlebar
+      language={language}
+      pageLabel={pageLabel}
+      collapsed={railCollapsed}
+      onToggleCollapse={() => setRailCollapsed(value => !value)}
+    />
+    <div className="workspace">
     <dialog className="discover-dialog" ref={closeDialog} aria-labelledby="close-failure-heading" onCancel={event => {
       event.preventDefault();
       if (!closeActionPending) setConfirmAbandon(false);
@@ -949,8 +969,8 @@ function App() {
         </footer>
       </>}
     </dialog>
-    <aside className="rail" aria-label={t("工作区")}>
-      <div className="brand"><span className="brand-icon"><Download size={19} /></span><span>Velour<small>{t("桌面工作台")}</small></span></div>
+    <aside className="rail" aria-label={t("工作区")} data-collapsed={railCollapsed}>
+      <div className="brand"><span className="brand-icon"><Download size={18} /></span><span>Velour<small>{t("桌面工作台")}</small></span></div>
       <nav>
         <Button className="nav-button" aria-label={t("发现")} title={t("发现")} aria-current={discovering ? "page" : undefined} onClick={() => navigate("discovery")}><Compass size={17} /> <span className="nav-label">{t("发现")}</span></Button>
         <Button className="nav-button" aria-label={t("下载")} title={t("下载")} aria-current={page === "downloads" ? "page" : undefined} onClick={() => navigate("downloads")}><Download size={17} /> <span className="nav-label">{t("下载")}</span></Button>
@@ -971,7 +991,8 @@ function App() {
           <CircleHelp size={17} /><span className="nav-label">{t("快捷键")}</span>
         </Button>
       </div>
-      <div className="service"><span className={hello ? "health ready" : "health"} />{t(hello ? "下载服务已连接" : "下载服务未连接")}</div>
+      <div className="service" title={t(hello ? "下载服务已连接" : "下载服务未连接")}><span className={hello ? "health ready" : "health"} /><span className="service-label">{t(hello ? "下载服务已连接" : "下载服务未连接")}</span></div>
+      {appVersion && <div className="rail-version">Velour v{appVersion}</div>}
     </aside>
     <TaskMessagesDialog dialog={messagesDialog} messages={taskMessages} language={language} onClear={clearTaskMessages} />
     <ShortcutsDialog dialog={shortcutsDialog} language={language} />
@@ -1400,7 +1421,7 @@ function App() {
           <span role="status">{t(copiedDiagnostic.message)}</span>}
       </div>}
     </aside></>}
-  </div>;
+  </div></div></ToastProvider></ConfirmProvider>;
 }
 
 createRoot(document.getElementById("root")!).render(

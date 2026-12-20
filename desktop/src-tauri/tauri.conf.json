@@ -10,7 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "label": "main", "dragDropEnabled": false, "title": "Velour", "width": 1240, "height": 780, "minWidth": 640, "minHeight": 460 }],
+    "windows": [{ "label": "main", "dragDropEnabled": false, "decorations": false, "title": "Velour", "width": 1240, "height": 780, "minWidth": 640, "minHeight": 460 }],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:",
       "capabilities": ["workbench"]

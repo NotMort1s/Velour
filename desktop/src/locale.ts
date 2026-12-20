@@ -28,6 +28,16 @@ export function formatTaskTime(seconds: number, language: Language) {
 // Columns are Traditional Chinese, English, Japanese, and Thai.
 export type LocaleCatalog = Record<string, readonly [string, string, string, string]>;
 const labels: LocaleCatalog = {
+  "取消": ["取消", "Cancel", "キャンセル", "ยกเลิก"],
+  "确认": ["確認", "Confirm", "確認", "ยืนยัน"],
+  "放弃修改": ["捨棄變更", "Discard changes", "変更を破棄", "ละทิ้งการเปลี่ยนแปลง"],
+  "折叠侧边栏": ["收合側邊欄", "Collapse sidebar", "サイドバーを折りたたむ", "ย่อแถบด้านข้าง"],
+  "展开侧边栏": ["展開側邊欄", "Expand sidebar", "サイドバーを展開", "ขยายแถบด้านข้าง"],
+  "最小化": ["最小化", "Minimize", "最小化", "ย่อหน้าต่าง"],
+  "最大化": ["最大化", "Maximize", "最大化", "ขยายหน้าต่าง"],
+  "还原窗口": ["還原視窗", "Restore window", "元のサイズに戻す", "คืนขนาดหน้าต่าง"],
+  "关闭窗口": ["關閉視窗", "Close window", "ウィンドウを閉じる", "ปิดหน้าต่าง"],
+  "查看说明": ["檢視說明", "More info", "説明を表示", "ดูคำอธิบาย"],
   "未能确定故障原因": ["未能確定故障原因", "The cause could not be determined", "原因を特定できませんでした", "ไม่สามารถระบุสาเหตุได้"],
   "下载列表中按住 Shift 点击可连续选择": ["下載清單按住 Shift 點擊可連續選取", "Shift-click to select a range in Downloads", "ダウンロード一覧で Shift＋クリックして範囲選択", "กด Shift แล้วคลิกเพื่อเลือกช่วงในรายการดาวน์โหลด"],
   "发现页按住 Shift 拖动框选": ["探索頁按住 Shift 拖曳框選", "Hold Shift and drag to select in Discovery", "探索で Shift＋ドラッグして範囲選択", "กด Shift แล้วลากเพื่อเลือกในหน้าสำรวจ"],

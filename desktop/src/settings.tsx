@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { languageOf, languages, translator, type Language } from "./locale";
 import { trackingLabels } from "./tracking-locale";
 import { settingsLabels } from "./settings-locale";
+import { useConfirm } from "./ui/primitives";
 
 export type Theme = "dark" | "light" | "system";
 type PrefValue = string | number | boolean | string[];
@@ -44,6 +45,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
     onTheme: (theme: Theme) => void; onDirty: (dirty: boolean) => void; resetSignal: number; trackingRequest: number; proxyRequest: number;
     onUpdate: (version: string) => void; onCloseError: string; reconnect: () => Promise<void> }) {
   const t = translator(language, { ...trackingLabels, ...settingsLabels });
+  const confirm = useConfirm();
   const choices = (values: [string, string][]) => values.map(([value, label]) =>
     <option key={value} value={value}>{t(label)}</option>);
   const [group, setGroup] = useState<Group>("download");
@@ -172,9 +174,14 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
     finally { setBusy(false); }
   }
 
-  function change(next: Group) {
+  async function change(next: Group) {
     if (next === group || busy) return;
-    if (dirty && !window.confirm(t("当前设置有未保存的修改。放弃修改并切换分组？"))) return;
+    if (dirty && !(await confirm({
+      title: t("设置有未保存的修改"),
+      description: t("当前设置有未保存的修改。放弃修改并切换分组？"),
+      confirmLabel: t("放弃修改"),
+      danger: true,
+    }))) return;
     if ("theme" in draft && typeof prefs?.theme === "string") onTheme(prefs.theme as Theme);
     setGroup(next);
     setDraft({}); setFeedback(undefined);
@@ -428,7 +435,15 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
           <p className="settings-note">{t("仅为选中的域名设置浏览器标识和 Cookie。网络代理在「连接」中统一设置。")}</p>
           <fieldset disabled={disabled} className="settings-grid">
             <label className="settings-field">{t("站点")}<select aria-label={t("站点访问域名")} value={site.host} onChange={event => {
-              if (!siteDirty || window.confirm(t("放弃尚未保存的站点设置？"))) void loadSite(event.target.value);
+              const nextHost = event.target.value;
+              void (async () => {
+                if (!siteDirty || await confirm({
+                  title: t("设置有未保存的修改"),
+                  description: t("放弃尚未保存的站点设置？"),
+                  confirmLabel: t("放弃修改"),
+                  danger: true,
+                })) void loadSite(nextHost);
+              })();
             }}>{choices(site.available.map(host => [host, host]))}</select></label>
             <label className="settings-field">{t("浏览器标识（User-Agent，可选）")}<input aria-label={t("浏览器标识（User-Agent，可选）")} value={agent} onChange={event => setAgent(event.target.value)} /></label>
             <label className="settings-field tracking-policy">Cookie · cf_clearance<input type="password" autoComplete="off" aria-invalid={badCookie} aria-label={t("站点凭据")} value={cookie}
@@ -438,10 +453,17 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
             </label>
           </fieldset>
           <footer className="actions"><Button type="button" disabled={disabled || (!site.has_cookie && !site.ua)} onClick={() => {
-            if (window.confirm(t("清除该站点的访问配置？"))) void perform(async () => {
-              const saved = await request<Site>("settings.save-site", { values: { host: site.host, clear: true } });
-              setSite(saved); setAgent(saved.ua); setCookie("");
-            }, t("站点访问设置已清除。"));
+            void (async () => {
+              if (await confirm({
+                title: t("清除站点设置"),
+                description: t("清除该站点的访问配置？"),
+                confirmLabel: t("清除站点设置"),
+                danger: true,
+              })) void perform(async () => {
+                const saved = await request<Site>("settings.save-site", { values: { host: site.host, clear: true } });
+                setSite(saved); setAgent(saved.ua); setCookie("");
+              }, t("站点访问设置已清除。"));
+            })();
           }}>{t("清除站点设置")}</Button><Button type="submit" disabled={disabled || !siteDirty || badCookie}>{t("保存站点设置")}</Button></footer>
         </form>}
         {group === "subtitles" && profile && <form className="settings-form" onSubmit={event => {
@@ -457,7 +479,15 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
           <h2>{t("翻译服务")}</h2>
           <fieldset className="settings-grid" disabled={disabled}>
             <label className="settings-field">{t("服务提供方")}<select aria-label={t("翻译服务提供方")} value={profile.provider} onChange={event => {
-              if (!profileDirty || window.confirm(t("放弃尚未保存的翻译设置？"))) void loadProfile(event.target.value);
+              const nextProvider = event.target.value;
+              void (async () => {
+                if (!profileDirty || await confirm({
+                  title: t("设置有未保存的修改"),
+                  description: t("放弃尚未保存的翻译设置？"),
+                  confirmLabel: t("放弃修改"),
+                  danger: true,
+                })) void loadProfile(nextProvider);
+              })();
             }}>{choices(providers)}</select></label>
             {profile.provider !== "local" && <>
               <label className="settings-field">{t("服务地址")}<input aria-label={t("翻译服务地址")} value={translationDraft.base_url} onChange={event => setTranslationDraft({ ...translationDraft, base_url: event.target.value })} /></label>
@@ -468,13 +498,20 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
           </fieldset>
           <footer className="actions">
             {profile.key_source === "protected" && <Button type="button" disabled={disabled} onClick={() => {
-              if (!window.confirm(t("清除已保存的翻译密钥？"))) return;
-              void perform(async () => {
-                const saved = await request<Profile>("settings.save-translation", { values: {
-                  provider: profile.provider, base_url: profile.base_url, model: profile.model, clear_key: true,
-                } });
-                setProfile(saved); setTranslationDraft({ base_url: saved.base_url, model: saved.model, api_key: "" });
-              }, t("翻译密钥已清除。"));
+              void (async () => {
+                if (!(await confirm({
+                  title: t("清除已存密钥"),
+                  description: t("清除已保存的翻译密钥？"),
+                  confirmLabel: t("清除已存密钥"),
+                  danger: true,
+                }))) return;
+                void perform(async () => {
+                  const saved = await request<Profile>("settings.save-translation", { values: {
+                    provider: profile.provider, base_url: profile.base_url, model: profile.model, clear_key: true,
+                  } });
+                  setProfile(saved); setTranslationDraft({ base_url: saved.base_url, model: saved.model, api_key: "" });
+                }, t("翻译密钥已清除。"));
+              })();
             }}>{t("清除已存密钥")}</Button>}
             <Button type="submit" disabled={disabled}>{t("使用并保存此服务")}</Button>
           </footer>
@@ -498,9 +535,15 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
             {update?.status === "downloading" && <Button disabled={disabled} onClick={() => void perform(async () =>
               setUpdate(await request<Update>("updates.cancel")))}>{t("取消下载")}</Button>}
             {canInstall && update?.status === "ready" && <Button className="primary" disabled={disabled || dirty} onClick={() => {
-              if (window.confirm(t("保存下载队列并退出 Velour，打开更新安装程序？进行中的下载将停止。"))) {
-                void perform(async () => { await invoke("desktop_update_install"); });
-              }
+              void (async () => {
+                if (await confirm({
+                  title: t("退出并安装"),
+                  description: t("保存下载队列并退出 Velour，打开更新安装程序？进行中的下载将停止。"),
+                  confirmLabel: t("退出并安装"),
+                })) {
+                  void perform(async () => { await invoke("desktop_update_install"); });
+                }
+              })();
             }}>{t("退出并安装")}</Button>}
             <Button disabled={disabled} onClick={() => void perform(async () => { await request("updates.open"); })}>{t("打开发布页")}</Button>
           </div>
