@@ -3,7 +3,7 @@ import test from "node:test";
 import { chromium } from "playwright-core";
 
 // Run after npm run build. All requests stay in the browser fixture.
-test("download selection, search and recovery at minimum window size", async t => {
+async function openDownloads(t) {
   const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "msedge" });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1240, height: 780 } });
@@ -15,12 +15,24 @@ test("download selection, search and recovery at minimum window size", async t =
     return route.abort();
   });
   await page.addInitScript(() => {
+    window.submissions = [];
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
       transformCallback: () => 1,
       invoke: async (command, args) => {
         if (command !== "core_request") return null;
         if (args.method === "hello") return { lang: "zh-Hans", destination: "D:/Downloads" };
+        if (args.method === "tasks.submit-draft") {
+          const { urls } = args.params;
+          window.submissions.push(urls);
+          if (window.failBatch === window.submissions.length) throw new Error("Batch interrupted");
+          return urls.map(input => {
+            const status = input.startsWith("invalid") ? "unsupported"
+              : input.endsWith("/existing") ? "existing"
+              : input.endsWith("/alias") ? "duplicate_input" : "saved_new";
+            return { input, status, consumed: status !== "unsupported", jobId: status === "unsupported" ? "" : "0" };
+          });
+        }
         if (args.method !== "tasks.snapshot") return {};
         return {
           cursor: "1", notices: [], paused: false,
@@ -34,6 +46,11 @@ test("download selection, search and recovery at minimum window size", async t =
     };
   });
   await page.goto("http://localhost/");
+  return page;
+}
+
+test("download selection, search and recovery at minimum window size", async t => {
+  const page = await openDownloads(t);
   const boxes = page.locator(".task-row input");
   const search = page.locator(".downloads-main .toolbar input");
   await boxes.first().click();
@@ -60,4 +77,58 @@ test("download selection, search and recovery at minimum window size", async t =
   await page.locator(".composer .primary").scrollIntoViewIfNeeded();
   assert(await page.locator(".composer .primary").evaluate(button =>
     button.getBoundingClientRect().bottom <= innerHeight));
+});
+
+test("mixed submissions keep only unresolved links for editing and retry", async t => {
+  const page = await openDownloads(t);
+  await page.setViewportSize({ width: 640, height: 460 });
+  await page.locator(".downloads-main .page-header .primary").click();
+  const input = page.locator("#links");
+  const save = page.getByRole("button", { name: "存入待下载" });
+  const urls = ["https://example.com/new", "https://example.com/existing", "https://example.com/alias", "invalid"];
+  await input.fill([...urls, urls[0]].join("\n"));
+  await page.getByText("已合并 1 条重复链接").waitFor();
+  await save.click();
+  await page.getByText("已处理 3 条，待处理 1 条").waitFor();
+  assert.equal(await input.inputValue(), "invalid");
+  const edit = page.getByRole("button", { name: "修改链接" });
+  const panel = await page.locator(".composer").boundingBox();
+  const button = await edit.boundingBox();
+  assert(button.y + button.height <= panel.y + panel.height);
+  await page.locator(".processed-links summary").click();
+  assert.equal(await page.locator(".processed-links li").count(), 3);
+  await page.getByRole("button", { name: "修改链接" }).click();
+  assert.equal(await input.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), "invalid");
+  await page.keyboard.insertText("https://example.com/fixed");
+  await save.click();
+  await input.waitFor({ state: "hidden" });
+  assert.deepEqual(await page.evaluate(() => window.submissions), [urls, ["https://example.com/fixed"]]);
+});
+
+test("interrupted batches do not resubmit the first 100 links", async t => {
+  const page = await openDownloads(t);
+  await page.locator(".downloads-main .page-header .primary").click();
+  const urls = Array.from({ length: 101 }, (_, i) => "https://example.com/item/" + i);
+  await page.evaluate(() => { window.failBatch = 2; });
+  await page.locator("#links").fill(urls.join("\n"));
+  const save = page.getByRole("button", { name: "存入待下载" });
+  await save.click();
+  await page.getByText("已处理 100 条，待处理 1 条").waitFor();
+  assert.equal(await page.locator("#links").inputValue(), urls[100]);
+  await save.click();
+  await page.locator("#links").waitFor({ state: "hidden" });
+  assert.deepEqual(await page.evaluate(() => window.submissions), [urls.slice(0, 100), urls.slice(100), urls.slice(100)]);
+});
+
+test("editing one failed link preserves the other error and its selection", async t => {
+  const page = await openDownloads(t);
+  await page.locator(".downloads-main .page-header .primary").click();
+  const input = page.locator("#links");
+  await input.fill("invalid1 invalid2");
+  await page.getByRole("button", { name: "存入待下载" }).click();
+  const edits = page.getByRole("button", { name: "修改链接" });
+  await edits.first().click();
+  await page.keyboard.insertText("https://example.com/new");
+  await edits.click();
+  assert.equal(await input.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), "invalid2");
 });

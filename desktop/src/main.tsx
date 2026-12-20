@@ -42,7 +42,7 @@ type Update = { question?: CreatorQuestion | null; imports?: Imports; cursor: st
 type Hello = { protocol: number; profile: string; destination: string; theme?: Theme; lang?: Language; closeToTray?: boolean; notifyOnTrackingNew?: boolean };
 type ActionResult = { id: string; accepted: boolean; error?: string; reason?: string };
 type ActionReceipt = { id: string; title: string; status: "已受理" | "已跳过" | "失败"; detail?: string };
-type AddResult = { input: string; status: string; jobId: string };
+type AddResult = { input: string; status: string; jobId: string; consumed: boolean };
 type LinkReview = { urls: string[]; pending: Array<{ id: string; title: string }> };
 type TaskGroup = "pending" | "history" | "all";
 type AddOrigin = { page: string; element: HTMLElement | null };
@@ -173,6 +173,13 @@ function App() {
   const [draftDestination, setDraftDestination] = useState<string>();
   const importedLinks = useRef(new Set<string>());
   const [addResult, setAddResult] = useState<AddResult[]>([]);
+  const draftCounts = useMemo(() => {
+    const tokens = draft.split(/\s+/).filter(Boolean);
+    const unique = new Set(tokens).size;
+    return { unique, duplicates: tokens.length - unique };
+  }, [draft]);
+  const processed = useMemo(() => addResult.filter(item => item.consumed), [addResult]);
+  const unresolved = useMemo(() => addResult.filter(item => !item.consumed), [addResult]);
   const [submittingLinks, setSubmittingLinks] = useState("");
   const [linkReview, setLinkReview] = useState<LinkReview>();
   const [includePending, setIncludePending] = useState(false);
@@ -398,7 +405,7 @@ function App() {
     if (!adding || page !== "downloads") {
       addReturn.current = origin;
     }
-    setAddResult([]);
+    if (!draft.trim()) setAddResult([]);
     setAdding(true);
     requestAnimationFrame(() => linkInput.current?.focus());
   }
@@ -755,13 +762,22 @@ function App() {
     linkReviewDialog.current?.showModal();
   }
 
+  function editLink(input: string) {
+    const field = linkInput.current;
+    if (!field) return;
+    const offset = Array.from(draft.matchAll(/\S+/g)).find(match => match[0] === input)?.index;
+    if (offset === undefined) return;
+    field.focus();
+    field.setSelectionRange(offset, offset + input.length);
+  }
+
   function add(start: boolean, review?: LinkReview, existingIds: string[] = []) {
     void mutate(async () => {
       const inputs = linkInputs(draft);
       const urls = review?.urls ?? inputs;
       const targets = new Set(urls);
       const retained = addResult.filter(item => !targets.has(item.input));
-      const accepted = new Set<string>();
+      const consumed = new Set<string>();
       const startedIds = new Set<string>();
       const receipts: AddResult[] = [...retained];
       setAddResult([]);
@@ -773,10 +789,10 @@ function App() {
             destination: draftDestination?.trim() || undefined, options: batchPayload(linkOptions),
             allowUnknown: allowUnknownLink });
           for (const item of result) {
-            if (addedStatuses.has(item.status)) {
-              accepted.add(item.input);
+            if (item.consumed) {
+              consumed.add(item.input);
               importedLinks.current.delete(item.input);
-              if (item.jobId) startedIds.add(item.jobId);
+              if (item.jobId && addedStatuses.has(item.status)) startedIds.add(item.jobId);
             }
             receipts.push(item);
           }
@@ -785,15 +801,24 @@ function App() {
         setSubmittingLinks("");
         setAddResult(receipts);
         setAllowUnknownLink(false);
-        setDraft(inputs.filter(url => !accepted.has(url)).join("\n"));
+        setDraft(inputs.filter(url => !consumed.has(url)).join("\n"));
+        if (consumed.size < inputs.length || receipts.some(item => !addedStatuses.has(item.status))) {
+          requestAnimationFrame(() => {
+            const field = linkInput.current;
+            field?.focus({ preventScroll: true });
+            field?.closest(".composer")?.scrollTo(0, 0);
+          });
+        }
       }
-      if (accepted.size === inputs.length) {
-        addReturn.current = null;
+      if (consumed.size === inputs.length) {
         setDraftDestination(undefined);
         setLinkOptions({});
+      }
+      if (consumed.size === inputs.length && receipts.every(item => addedStatuses.has(item.status))) {
+        addReturn.current = null;
         setAdding(false);
         requestAnimationFrame(() => addTrigger.current?.focus());
-        setNotice(t("已添加 {n} 条任务。", { n: accepted.size }));
+        setNotice(t("已添加 {n} 条任务。", { n: consumed.size }));
       }
       const pendingIds = existingIds.filter(id => !startedIds.has(id));
       if (pendingIds.length) await applyTaskAction("start", pendingIds, true);
@@ -1096,14 +1121,43 @@ function App() {
       })}>{t("撤销移除")}</Button></div>}
       <>
         {adding && <section className="composer" aria-label={t("添加链接")}>
-          <label htmlFor="links">{t("作品链接")}</label>
+          <div className="draft-heading">
+            <label htmlFor="links">{t("作品链接")}</label>
+            {!!processed.length ? <strong role="status">{t("已处理 {done} 条，待处理 {left} 条", {
+              done: processed.length, left: draftCounts.unique,
+            })}</strong> : draftCounts.unique > 0 && <span>{t("本批输入 · {n} 项", { n: draftCounts.unique })}</span>}
+            {draftCounts.duplicates > 0 && <span>{t("已合并 {n} 条重复链接", { n: draftCounts.duplicates })}</span>}
+          </div>
           <TextArea ref={linkInput} id="links" autoFocus rows={3} value={draft} readOnly={busy} onChange={event => {
             const remaining = new Set(linkInputs(event.target.value));
             importedLinks.current = new Set([...importedLinks.current].filter(url => remaining.has(url)));
             setDraft(event.target.value);
-            setAddResult([]);
+            setAddResult(previous => previous.filter(item => !item.consumed && remaining.has(item.input)));
             setAllowUnknownLink(false);
           }} placeholder={t("粘贴作品链接，每行一条")} />
+          {!!unresolved.length && <ul className="results">{unresolved.map(item =>
+            <li key={item.input}>
+              <span>{t(addStatus[item.status] ?? "暂未提交")} · {item.input}</span>
+              <Button disabled={busy} onClick={() => editLink(item.input)}>{t("修改链接")}</Button>
+              {item.status !== "unsupported" &&
+                <Button disabled={busy || !hello} onClick={() => reviewLinks(item.input)}>{t("单独审核并下载")}</Button>}
+            </li>)}</ul>}
+          {!!processed.length && <details className="processed-links" open={!draftCounts.unique}>
+            <summary>{t("查看已处理的链接（{n}）", { n: processed.length })}</summary>
+            <ul className="results">{processed.map(item =>
+              <li key={item.input} data-accepted={addedStatuses.has(item.status)}>
+                <span>{t(addStatus[item.status] ?? "暂未提交")} · {item.input}</span>
+                {item.jobId && <Button disabled={busy} onClick={() => {
+                  addReturn.current = null;
+                  setAdding(false);
+                  showTasks([item.jobId]);
+                }}>{t("查看任务")}</Button>}
+              </li>)}</ul>
+          </details>}
+          {unresolved.some(item => item.status === "confirm_creator") && <label>
+            <input type="checkbox" disabled={busy} checked={allowUnknownLink}
+              onChange={event => setAllowUnknownLink(event.target.checked)} /> {t("确认本批中创作者待确认的作品")}
+          </label>}
           <div className="actions">
             <Button disabled={!hello || busy} onClick={() => void invoke("pick_files", { language }).catch(error => setNotice(String(error)))}>
               {t("添加文件")}</Button>
@@ -1117,20 +1171,6 @@ function App() {
           </label>
           <BatchOptionsPanel language={language} value={linkOptions} onChange={setLinkOptions} disabled={busy} />
           {submittingLinks && <p role="status">{submittingLinks}</p>}
-          {!!addResult.length && <ul role="status" className="results">{addResult.map(item =>
-            <li key={item.input} data-accepted={addedStatuses.has(item.status)}>
-              <span>{t(addStatus[item.status] ?? "暂未提交")} · {item.input}</span>
-              {item.jobId ? <Button disabled={busy} onClick={() => {
-                addReturn.current = null;
-                setAdding(false);
-                showTasks([item.jobId!]);
-              }}>{t("查看任务")}</Button> : !addedStatuses.has(item.status) && item.status !== "unsupported" &&
-                <Button disabled={busy || !hello} onClick={() => reviewLinks(item.input)}>{t("单独审核并下载")}</Button>}
-            </li>)}</ul>}
-          {addResult.some(item => item.status === "confirm_creator") && <label>
-            <input type="checkbox" disabled={busy} checked={allowUnknownLink}
-              onChange={event => setAllowUnknownLink(event.target.checked)} /> {t("确认本批中创作者待确认的作品")}
-          </label>}
           <div className="actions"><Button disabled={!draft.trim() || busy} onClick={() => add(false)}>{t("存入待下载")}</Button>
             <Button className="primary" disabled={!draft.trim() || busy} onClick={() => reviewLinks()}>
               {t("审核并下载")}</Button>

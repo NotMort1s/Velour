@@ -113,6 +113,10 @@ h2 { margin: 0; font-weight: 600; }
 }
 .batch-options .batch-full { grid-column: 1 / -1; }
 .batch-options .batch-full > button { margin-top: 6px; }
+.draft-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.draft-heading span, .draft-heading strong { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.processed-links summary { cursor: pointer; padding-block: 5px; }
+.processed-links .results { color: var(--muted); }
 .results li { display: flex; align-items: center; gap: 8px; padding-block: 4px; }
 .results li span { flex: 1; overflow-wrap: anywhere; min-width: 0; }
 .results { margin: 0; padding-left: 0; color: var(--warning); }
