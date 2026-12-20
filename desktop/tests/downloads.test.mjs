@@ -17,8 +17,11 @@ async function openDownloads(t) {
   await page.addInitScript(() => {
     window.submissions = [];
     window.batches = [];
+    window.settingsSaves = [];
+    window.siteSaves = [];
     let pageNumber = 1;
     let query = "";
+    let selectedKeys = [];
     const tasks = new Set();
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
@@ -26,17 +29,33 @@ async function openDownloads(t) {
       invoke: async (command, args) => {
         if (command === "active_tun") return true;
         if (command !== "core_request") return null;
-        if (args.method === "hello") return { lang: "zh-Hans", destination: "D:/Downloads" };
-        if (args.method === "settings.get") return { browse_site_order: ["JableTV"], proxy_mode: "direct", minimum_free_gb: 10, download_directory: "D:/Downloads" };
+        if (args.method === "hello") return { lang: window.fixtureLang || "zh-Hans", destination: "D:/Downloads" };
+        if (args.method === "settings.get") return window.fixturePrefs || { browse_site_order: ["JableTV"], proxy_mode: "direct", minimum_free_gb: 10, download_directory: "D:/Downloads" };
+        if (args.method === "settings.save") {
+          window.settingsSaves.push(args.params);
+          window.fixturePrefs = { ...(window.fixturePrefs || { browse_site_order: ["JableTV", "Hanime1"], browse_default_site: "JableTV", select_skip_downloaded: true, proxy_mode: "direct", minimum_free_gb: 10, download_directory: "D:/Downloads" }), ...args.params.values };
+          return window.fixturePrefs;
+        }
         if (args.method === "settings.system-proxy") return { status: "disabled", endpoint: "" };
         if (args.method === "settings.site") return { host: "example.com", available: ["example.com"], ua: "", has_cookie: false };
+        if (args.method === "settings.save-site") {
+          window.siteSaves.push(args.params.values);
+          return { host: args.params.values.host, available: ["example.com"], ua: args.params.values.ua || "", has_cookie: Boolean(args.params.values.cookie) };
+        }
         if (args.method === "browse.status" && window.failDiscovery) return {
-          status: "error", message: "DNS lookup failed", diagnostic: { reason: "dns", site: "JableTV", proxy: "direct" },
+          status: "error", message: window.failDiscoveryMessage || "DNS lookup failed",
+          diagnostic: { reason: window.failDiscoveryReason || "dns", site: "JableTV", proxy: "direct" },
         };
         if (args.method === "browse.options") return {
-          sites: ["JableTV"], site: "JableTV", filters: {}, draft: [], current: [],
+          sites: ["JableTV"], site: "JableTV", filters: {}, draft: [],
+          current: selectedKeys.map(key => ({ key, title: key, url: "https://example.com/" + key, thumbnail: "", duration: "", version: "" })),
           skipDownloaded: true, skipBlacklist: true,
         };
+        if (args.method === "browse.select") {
+          if (window.failBrowseSelect) throw new Error("Selection stale");
+          selectedKeys = [...args.params.keys];
+          return { count: selectedKeys.length };
+        }
         if (args.method === "browse.load") {
           pageNumber = args.params.page;
           query = args.params.query;
@@ -58,10 +77,15 @@ async function openDownloads(t) {
           });
         }
         if (args.method === "tasks.submit-draft") {
-          const { urls } = args.params;
-          window.submissions.push(urls);
+          const { urls, allowUnknown } = args.params;
+          window.submissions.push({ urls, allowUnknown });
           if (window.failBatch === window.submissions.length) throw new Error("Batch interrupted");
           return urls.map(input => {
+            if (window.customDraftHandler) {
+              if (input.endsWith("/existing")) return { input, status: "existing", consumed: true, jobId: "0" };
+              if (input.endsWith("/confirm") && !allowUnknown) return { input, status: "confirm_creator", consumed: false, jobId: "" };
+              return { input, status: "saved_new", consumed: true, jobId: "0" };
+            }
             const status = input.startsWith("invalid") ? "unsupported"
               : input.endsWith("/existing") ? "existing"
               : input.endsWith("/alias") ? "duplicate_input" : "saved_new";
@@ -141,7 +165,7 @@ test("mixed submissions keep only unresolved links for editing and retry", async
   await page.keyboard.insertText("https://example.com/fixed");
   await save.click();
   await input.waitFor({ state: "hidden" });
-  assert.deepEqual(await page.evaluate(() => window.submissions), [urls, ["https://example.com/fixed"]]);
+  assert.deepEqual(await page.evaluate(() => window.submissions.map(item => item.urls)), [urls, ["https://example.com/fixed"]]);
 });
 
 test("interrupted batches do not resubmit the first 100 links", async t => {
@@ -156,7 +180,7 @@ test("interrupted batches do not resubmit the first 100 links", async t => {
   assert.equal(await page.locator("#links").inputValue(), urls[100]);
   await save.click();
   await page.locator("#links").waitFor({ state: "hidden" });
-  assert.deepEqual(await page.evaluate(() => window.submissions), [urls.slice(0, 100), urls.slice(100), urls.slice(100)]);
+  assert.deepEqual(await page.evaluate(() => window.submissions.map(item => item.urls)), [urls.slice(0, 100), urls.slice(100), urls.slice(100)]);
 });
 
 test("editing one failed link preserves the other error and its selection", async t => {
@@ -318,4 +342,114 @@ test("card defaults apply only without saved preferences", async t => {
   await page.reload();
   await check(224, "below", "overlay");
   assert.deepEqual(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), key), previous);
+});
+
+test("Shift inside Discovery search does not trigger marquee, and badge centers outside inputs", async t => {
+  const page = await openDownloads(t);
+  await page.locator('.rail [aria-label="发现"]').click();
+  await page.locator(".video-pick").first().waitFor();
+  const search = page.getByLabel("搜索作品", { exact: true });
+  await search.focus();
+  await page.keyboard.down("Shift");
+  await page.waitForTimeout(80);
+  assert.equal(await page.locator(".marquee-mode").count(), 0);
+  await page.keyboard.up("Shift");
+  await search.blur();
+  await page.keyboard.down("Shift");
+  const badge = page.locator(".marquee-mode");
+  await badge.waitFor();
+  const box = await badge.boundingBox();
+  const viewport = page.viewportSize();
+  assert(Math.abs((box.x + box.width / 2) - viewport.width / 2) < 4);
+  await page.keyboard.up("Shift");
+  await badge.waitFor({ state: "hidden" });
+});
+
+test("Discovery undo-clear resyncs selection when backend rejects browse.select", async t => {
+  const page = await openDownloads(t);
+  const click = name => page.getByRole("button", { name, exact: true }).click();
+  await click("发现");
+  const cards = page.locator(".video-pick");
+  await cards.first().waitFor();
+  await cards.first().click();
+  await click("清除全部选择");
+  await page.getByRole("button", { name: "撤销清空（1）" }).waitFor();
+  await page.evaluate(() => { window.failBrowseSelect = true; });
+  await click("撤销清空（1）");
+  await page.getByText(/Selection stale/).waitFor();
+  assert.equal(await page.locator('.video-pick[aria-pressed="true"]').count(), 0);
+});
+
+test("retrying link draft without editing textarea closes composer after stale consumed receipt", async t => {
+  const page = await openDownloads(t);
+  await page.evaluate(() => { window.customDraftHandler = true; });
+  await page.locator(".downloads-main .page-header .primary").click();
+  const input = page.locator("#links");
+  const save = page.getByRole("button", { name: "存入待下载" });
+  await input.fill("https://example.com/existing\nhttps://example.com/confirm");
+  await save.click();
+  await page.getByText("已处理 1 条，待处理 1 条").waitFor();
+  await page.getByLabel("确认本批中创作者待确认的作品").check();
+  await save.click();
+  await input.waitFor({ state: "hidden" });
+  await page.locator(".downloads-main").getByText("已添加 1 条任务。").waitFor();
+});
+
+test("return button clears after returning and downloads header wraps at 640x460", async t => {
+  const page = await openDownloads(t);
+  await page.setViewportSize({ width: 640, height: 460 });
+  const click = name => page.getByRole("button", { name, exact: true }).click();
+  await click("追踪");
+  await click("查看订阅任务");
+  const header = page.locator(".downloads-main .page-header");
+  await header.getByRole("button", { name: "返回追踪" }).waitFor();
+  assert(await header.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await click("返回追踪");
+  await page.locator(".rail").getByRole("button", { name: "下载", exact: true }).click();
+  assert.equal(await header.getByRole("button", { name: "返回追踪" }).count(), 0);
+});
+
+test("discovery settings save across groups, site cookies normalize whitespace and case", async t => {
+  const page = await openDownloads(t);
+  await page.evaluate(() => {
+    window.fixturePrefs = {
+      browse_site_order: ["JableTV", "Hanime1"], browse_default_site: "JableTV",
+      select_skip_downloaded: true, proxy_mode: "direct", minimum_free_gb: 10, download_directory: "D:/Downloads",
+    };
+  });
+  await page.locator(".rail").getByRole("button", { name: "设置", exact: true }).click();
+  await page.locator(".tracking-tabs").getByText("发现", { exact: true }).click();
+  await page.getByLabel("发现页默认站点").selectOption("Hanime1");
+  await page.getByLabel("发现页全选时跳过下载过的作品").uncheck();
+  await page.getByRole("button", { name: "保存本组设置" }).click();
+  await page.getByText("设置已保存。").waitFor();
+  const saves = await page.evaluate(() => window.settingsSaves);
+  assert.equal(saves.length, 2);
+  assert.deepEqual(saves.map(item => item.group).sort(), ["connection", "tracking"]);
+
+  await page.locator(".tracking-tabs").getByText("站点访问", { exact: true }).click();
+  const cookie = page.getByLabel("站点凭据");
+  const saveSite = page.getByRole("button", { name: "保存站点设置" });
+  await cookie.fill("   ");
+  assert(await saveSite.isDisabled());
+  await page.locator(".preferences .page-header").getByText("Velour").waitFor();
+  await cookie.fill("  CF_CLEARANCE=example  ");
+  assert(await saveSite.isEnabled());
+  await saveSite.click();
+  await page.getByText("站点访问设置已保存。").waitFor();
+  assert.deepEqual(await page.evaluate(() => window.siteSaves), [{ host: "example.com", ua: "", cookie: "example" }]);
+});
+
+test("discovery timeout in English hides untranslated Chinese fallback message", async t => {
+  const page = await openDownloads(t);
+  await page.addInitScript(() => {
+    window.fixtureLang = "en";
+    window.failDiscovery = true;
+    window.failDiscoveryReason = "timeout";
+    window.failDiscoveryMessage = "站点列表请求超时。";
+  });
+  await page.goto("http://localhost/");
+  await page.locator('.rail [aria-label="Discover"]').click();
+  await page.getByText("Request timed out").waitFor();
+  assert.equal(await page.getByText("站点列表请求超时。").count(), 0);
 });

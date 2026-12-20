@@ -781,7 +781,7 @@ function App() {
       const inputs = linkInputs(draft);
       const urls = review?.urls ?? inputs;
       const targets = new Set(urls);
-      const retained = addResult.filter(item => !targets.has(item.input));
+      const retained = addResult.filter(item => !item.consumed && !targets.has(item.input));
       const consumed = new Set<string>();
       const startedIds = new Set<string>();
       const receipts: AddResult[] = [...retained];
@@ -1109,7 +1109,11 @@ function App() {
         <div><h1>{t("下载")}</h1><p role="status">{filtered || rows.length !== snapshot.rows.length
           ? t("显示 {n} 项，共 {total} 项", { n: rows.length, total: snapshot.rows.length })
           : t("{n} 条任务", { n: snapshot.rows.length })}</p></div>
-        {taskOrigin && <Button onClick={() => navigate(taskOrigin)}>{t(taskOrigin === "tracking" ? "返回追踪" : "返回发现")}</Button>}
+        {taskOrigin && <Button onClick={() => {
+          const origin = taskOrigin;
+          setTaskOrigin(undefined);
+          navigate(origin);
+        }}>{t(taskOrigin === "tracking" ? "返回追踪" : "返回发现")}</Button>}
         {filtered && rows.length > 0 && !taskFilter && <Button className="clear-filters" onClick={clearFilters}>{t("清除筛选")}</Button>}
         <Button ref={addTrigger} aria-keyshortcuts="Control+L" className="primary" disabled={!hello || busy} onClick={() => adding ? closeAdd() : openAdd()}><Plus size={17} /> {t("添加链接")}</Button>
       </header>

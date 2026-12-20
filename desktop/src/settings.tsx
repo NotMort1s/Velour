@@ -65,7 +65,8 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
 
   const profileDirty = !!profile && (translationDraft.base_url !== profile.base_url
     || translationDraft.model !== profile.model || !!translationDraft.api_key);
-  const siteDirty = !!site && (!!cookie || agent !== site.ua);
+  const trimmedCookie = cookie.trim();
+  const siteDirty = !!site && (!!trimmedCookie || agent !== site.ua);
   const dirty = !!Object.keys(draft).length || profileDirty || siteDirty;
 
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
@@ -132,7 +133,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
     let live = true;
     void invoke<boolean | null>("active_tun").then(value => {
       if (live) setTun(value);
-    }).catch(() => setTun(null));
+    }).catch(() => { if (live) setTun(null); });
     return () => { live = false; };
   }, [active, group, proxyRequest]);
   useEffect(() => {
@@ -239,8 +240,8 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
     <label className="settings-toggle"><input type="checkbox" checked={value(key) === true}
       onChange={event => edit(key, event.target.checked)} />{t(name)}</label>;
   const proxyAddress = String(value("proxy_url") ?? "");
-  const credential = cookie.trim().replace(/^cf_clearance=/, "");
-  const badCookie = !!cookie && (!credential || /[\s;,]/.test(credential)
+  const credential = trimmedCookie.replace(/^cf_clearance=/i, "");
+  const badCookie = !!trimmedCookie && (!credential || /[\s;,]/.test(credential)
     || /^(cookie:|https?:|cf_clearance=)/i.test(credential) || /^[^=]+=.+/.test(credential));
   const disabled = busy || !connected;
   const canInstall = updateMode === "signed";
@@ -419,7 +420,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
           event.preventDefault();
           void perform(async () => {
             if (badCookie) return;
-            const saved = await request<Site>("settings.save-site", { values: { host: site.host, ua: agent, ...(cookie ? { cookie } : {}) } });
+            const saved = await request<Site>("settings.save-site", { values: { host: site.host, ua: agent, ...(credential ? { cookie: credential } : {}) } });
             setSite(saved); setAgent(saved.ua); setCookie("");
           }, t("站点访问设置已保存。"));
         }}>
@@ -433,7 +434,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
             <label className="settings-field tracking-policy">Cookie · cf_clearance<input type="password" autoComplete="off" aria-invalid={badCookie} aria-label={t("站点凭据")} value={cookie}
               placeholder={t(site.has_cookie ? "已保存，留空保留" : "可留空")} onChange={event => setCookie(event.target.value)} />
               <span>{t("可留空。仅填写该域名的 cf_clearance 值，不要粘贴密码或整段 Cookie。")}</span>
-              {!!cookie && <span role="status">{t(badCookie ? "格式不正确，请检查凭据。" : "格式检查通过，尚未验证站点是否接受。")}</span>}
+              {!!trimmedCookie && <span role="status">{t(badCookie ? "格式不正确，请检查凭据。" : "格式检查通过，尚未验证站点是否接受。")}</span>}
             </label>
           </fieldset>
           <footer className="actions"><Button type="button" disabled={disabled || (!site.has_cookie && !site.ua)} onClick={() => {

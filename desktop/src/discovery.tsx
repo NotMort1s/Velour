@@ -267,6 +267,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
       ready.current = false;
       setLoading(false);
       setChecking(false);
+      setCleared(undefined);
       return;
     }
     if (!active || ready.current) return;
@@ -277,6 +278,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
       setOptions(value);
       picks.current = new Map((value.current ?? []).map(video => [video.key, video]));
       setSelected(picks.current);
+      setCleared(undefined);
       return load({ site: value.site, page: 1, category: "", query: "", filters: {} });
     }).catch(error => {
       if (serial.current !== startup) return;
@@ -377,7 +379,20 @@ export function Discovery({ language, active, connected, connectionError, reconn
       await request("select", { keys: [...next.keys()] });
     });
     write.current = operation;
-    void operation.catch(error => setMessage(String(error)));
+    void operation.catch(async error => {
+      if (write.current === operation) {
+        try {
+          const synced = await request<Options>("options");
+          if (write.current === operation) {
+            setOptions(synced);
+            picks.current = new Map((synced.current ?? []).map(video => [video.key, video]));
+            setSelected(picks.current);
+            if (undo === undefined) setCleared(undefined);
+          }
+        } catch { /* keep error feedback from original failure */ }
+      }
+      setMessage(String(error));
+    });
   }
 
   function toggle(video: Video) {
@@ -404,7 +419,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
       }
     }
     if (next.size > 4000) { setMessage(t("已达 4000 项选择上限")); return; }
-    select(next);
+    if (next.size !== picks.current.size) select(next);
     setMessage(skipped ? t("本页跳过 {n} 项，已保留之前的选择。", { n: skipped }) : "");
   }
 
@@ -674,7 +689,9 @@ export function Discovery({ language, active, connected, connectionError, reconn
       </section> : failure ? <section className="discover-state" role="alert">
         <h2>{t("无法加载作品")}{scope && ` · ${scope.site} · ${t("第 {page} 页", { page: scope.page })}`}</h2>
         <p>{t(diagnostics[reason] || (reason === "unknown" ? "未能确定故障原因" : failure.message))}</p>
-        {diagnostics[reason] && failure.message && failure.message !== "请求失败。请查看连接诊断或稍后重试。" && failure.message !== t(diagnostics[reason]) &&
+        {diagnostics[reason] && failure.message
+          && !["请求失败。请查看连接诊断或稍后重试。", "站点列表请求超时。"].includes(failure.message)
+          && failure.message !== t(diagnostics[reason]) &&
           <p className="failure-detail">{t(failure.message)}</p>}
         {failure.diagnostic && <dl className="discover-diagnostic">
           {failure.diagnostic.type && <div><dt>{t("错误类型")}</dt><dd>{failure.diagnostic.type}</dd></div>}

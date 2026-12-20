@@ -19,7 +19,11 @@ export function useMarquee(enabled: boolean, commit: (indices: number[]) => void
     const clear = () => { setShift(false); reset(); };
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape" || (event.key === "Shift" && event.type === "keyup")) clear();
-      else if (event.key === "Shift" && !document.querySelector("dialog[open]")) setShift(true);
+      else if (event.key === "Shift" && event.type === "keydown"
+        && !document.querySelector("dialog[open]")
+        && !(event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]'))) {
+        setShift(true);
+      }
     };
     window.addEventListener("keydown", key, true);
     window.addEventListener("keyup", key, true);
@@ -34,7 +38,7 @@ export function useMarquee(enabled: boolean, commit: (indices: number[]) => void
 
   function begin(event: PointerEvent<HTMLDivElement>) {
     if (!enabled || !event.shiftKey || event.button !== 0 || !event.isPrimary
-      || (event.target as Element).closest(".video-actions")) return;
+      || (event.target instanceof Element && event.target.closest(".video-actions, .mark-artist"))) return;
     event.preventDefault();
     const panel = event.currentTarget;
     panel.setPointerCapture(event.pointerId);
@@ -57,7 +61,14 @@ export function useMarquee(enabled: boolean, commit: (indices: number[]) => void
       const rect = card.getBoundingClientRect();
       if (rect.right > left && rect.left < right && rect.bottom > top && rect.top < bottom) indices.push(index);
     });
-    setBox({ left, top: Math.max(bounds.top, top), width: right - left, height: bottom - Math.max(bounds.top, top) });
+    const clippedTop = Math.max(bounds.top, top);
+    const clippedBottom = Math.min(bounds.bottom, bottom);
+    setBox({
+      left,
+      top: clippedTop,
+      width: right - left,
+      height: Math.max(0, clippedBottom - clippedTop),
+    });
     setHits(indices);
     return indices;
   }
