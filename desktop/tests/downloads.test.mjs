@@ -48,10 +48,21 @@ async function openDownloads(t) {
           return window.fixturePrefs;
         }
         if (args.method === "settings.system-proxy") return { status: "disabled", endpoint: "" };
-        if (args.method === "settings.site") return { host: "example.com", available: ["example.com"], ua: "", has_cookie: false };
+        if (args.method === "settings.site") return { host: args.params?.host || "example.com", available: ["example.com", "supjav.com"], ua: "", has_cookie: false, cookie_preview: "", cookie_length: 0 };
         if (args.method === "settings.save-site") {
           window.siteSaves.push(args.params.values);
-          return { host: args.params.values.host, available: ["example.com"], ua: args.params.values.ua || "", has_cookie: Boolean(args.params.values.cookie) };
+          const ck = String(args.params.values.cookie || "");
+          return {
+            host: args.params.values.host, available: ["example.com", "supjav.com"],
+            ua: args.params.values.ua || "", has_cookie: Boolean(ck),
+            cookie_preview: ck ? (ck.length >= 12 ? ck.slice(0, 4) + "…" + ck.slice(-4) : "••••") : "",
+            cookie_length: ck.length,
+          };
+        }
+        if (args.method === "settings.test-site") {
+          window.siteTests = window.siteTests || [];
+          window.siteTests.push(args.params?.host || "");
+          return window.fixtureSiteTest || { ok: true, host: args.params?.host || "supjav.com", status: 200, reason: "ok", elapsed_ms: 210, proxy: "manual", has_cookie: true, has_ua: true };
         }
         if (args.method === "browse.status" && window.failDiscovery) return {
           status: "error", message: window.failDiscoveryMessage || "DNS lookup failed",
@@ -450,8 +461,8 @@ test("discovery settings save across groups, site cookies normalize whitespace a
   await cookie.fill("  CF_CLEARANCE=example  ");
   assert(await saveSite.isEnabled());
   await saveSite.click();
-  await page.locator(".v-toast-viewport").getByText("站点访问设置已保存。").first().waitFor();
-  assert.deepEqual(await page.evaluate(() => window.siteSaves), [{ host: "example.com", ua: "", cookie: "example" }]);
+  await page.locator(".v-toast-viewport").getByText(/站点访问设置已保存/).first().waitFor();
+  assert.deepEqual(await page.evaluate(() => window.siteSaves), [{ host: "hanime1.me", ua: "", cookie: "example" }]);
 });
 
 test("discovery timeout in English hides untranslated Chinese fallback message", async t => {
@@ -796,4 +807,34 @@ test("discovery error card guides challenge and layout changes with settings dee
   await page.locator(".discover-error-card").getByRole("button", { name: "检查更新" }).click();
   await page.locator(".tracking-tabs .is-active, .settings-group-head").first().waitFor();
   assert.equal(await page.locator(".titlebar-page").textContent(), "设置 · 更新");
+});
+
+test("site access validates UA and cf_clearance, displays plain text and saved preview, and auto-tests after save", async t => {
+  const page = await openDownloads(t);
+  await page.locator(".rail").getByRole("button", { name: "设置", exact: true }).click();
+  await page.locator(".tracking-tabs").getByText("站点访问", { exact: true }).click();
+
+  const uaInput = page.getByLabel("浏览器标识（User-Agent，可选）");
+  const cookieInput = page.getByLabel("站点凭据");
+  const saveBtn = page.getByRole("button", { name: "保存站点设置" });
+  assert.equal(await cookieInput.getAttribute("type"), "text");
+
+  await uaInput.fill("user-agent: bad");
+  await page.getByText(/格式不正确：需为 8–512 位/).waitFor();
+  assert(await saveBtn.isDisabled());
+
+  await uaInput.fill("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/135.0.0.0 Safari/537.36");
+  await cookieInput.fill("bad; value=1");
+  await page.getByText(/格式不正确：请仅粘贴值本身/).waitFor();
+  assert(await saveBtn.isDisabled());
+
+  await cookieInput.fill("AbCdEf123456_xyz-789.012");
+  await page.getByText("格式检查通过，点击保存后将自动测试访问。").waitFor();
+  assert(await saveBtn.isEnabled());
+
+  await saveBtn.click();
+  await page.locator(".site-test-result[data-state='ok']").waitFor();
+  await page.getByText(/cf_clearance：已配置 · AbCd…\.012（24 字符）/).waitFor();
+  await page.getByText(/访问测试通过：.*HTTP 200/).waitFor();
+  assert.equal((await page.evaluate(() => window.siteTests)).length, 1);
 });

@@ -70,6 +70,16 @@ class _MetadataDeadline(TimeoutError):
     """One caller's deadline, not a shared upstream failure."""
 
 
+def _clone_control(control):
+    if control is None:
+        return None
+    return {
+        'checks': list(control['checks']),
+        'deadline': control['deadline'],
+        'proxy': copy.deepcopy(control['proxy']),
+    }
+
+
 @contextmanager
 def _operation(cancel_check=None, deadline=None):
     previous = getattr(_local, 'control', None)
@@ -708,12 +718,12 @@ class HuangguoBrowser:
     @classmethod
     def _fetch_page(cls, url):
         cards = _parse_videos(_page_soup(url), url)
-        parent_control = copy.deepcopy(getattr(_local, 'control', None))
+        parent_control = _clone_control(getattr(_local, 'control', None))
         parent_stop = current_stop_context()
 
         def expand(card):
             previous = getattr(_local, 'control', None)
-            _local.control = copy.deepcopy(parent_control) if parent_control is not None else None
+            _local.control = _clone_control(parent_control)
             try:
                 if parent_stop is not None:
                     with stop_scope(parent_stop):

@@ -324,6 +324,34 @@ def test_empty_video_src_falls_back_to_public_playback_api(monkeypatch):
     assert 'x-cdn-auth' not in crawler._media_headers('https://cdn.example.test/videos/seg-1.ts')
 
 
+def test_fetch_page_concurrent_expansion_accepts_event_cancel_check(monkeypatch):
+    import threading
+
+    cancel = threading.Event()
+    soup = BeautifulSoup(
+        '<main><section class="hg-list-page"><div class="hg-card-grid is-active">'
+        '<div class="hg-drama-card"><a class="hg-drama-card__cover-link" href="/video/42/"></a></div>'
+        '<div class="hg-drama-card"><a class="hg-drama-card__cover-link" href="/video/43/"></a></div>'
+        '</div></section></main>', 'html.parser')
+
+    def page_soup(url):
+        if url.endswith('/ai-duanju/'):
+            return soup
+        sid = url.rstrip('/').rsplit('/', 1)[-1]
+        return BeautifulSoup(
+            f'<script id="videoInitialData" type="application/json">{json.dumps(payload(id=sid, ep=1, title=f"Drama {sid}"))}</script>'
+            f'<div data-web-play><a class="hg-web-play__ep" data-ep-id="1" href="/video/{sid}/"></a>'
+            f'<a class="hg-web-play__ep" data-ep-id="2" href="/video/{sid}/ep-2/"></a></div>',
+            'html.parser',
+        )
+
+    monkeypatch.setattr(hg, '_page_soup', page_soup)
+    # Passing threading.Event().is_set used to fail inside copy.deepcopy with TypeError.
+    items = HuangguoBrowser.fetch_page('https://huangguoai.com/ai-duanju/', cancel_check=cancel.is_set)
+    assert len(items) == 4
+    assert [item['series_id'] for item in items] == ['42', '42', '43', '43']
+
+
 def test_episode_expansion_limits_fail_explicitly(monkeypatch):
     monkeypatch.setattr(hg, '_page_soup', lambda url: detail())
     monkeypatch.setattr(hg, '_MAX_EPISODES_PER_SERIES', 1)
