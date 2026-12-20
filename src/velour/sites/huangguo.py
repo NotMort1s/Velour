@@ -29,7 +29,7 @@ from velour.core.http import controlled_get
 from velour.core.stop import DownloadStopped, current_stop_context
 from velour.core.video_identity import huangguo_video_code
 from velour.i18n import sites as site_i18n
-from velour.sites.base import M3U8Crawler, MirrorsBlockedError
+from velour.sites.base import ListingResponseError, M3U8Crawler, MirrorsBlockedError
 
 
 HUANGGUO_ROOT = 'https://huangguoai.com'
@@ -51,6 +51,10 @@ _METADATA_MAX_BYTES = 2 * 1024 * 1024
 _metadata_cache = OrderedDict()
 _metadata_inflight = {}
 _metadata_lock = threading.Lock()
+
+
+class _HuangguoLayoutError(ListingResponseError, ValueError):
+    """Layout mismatch compatible with both ValueError and ListingResponseError callers."""
 
 
 class HuangguoTransientError(RuntimeError):
@@ -448,7 +452,7 @@ def _detail_date(soup, data):
 def _parse_videos(soup, listing_url):
     videos, seen = [], set()
     if not soup.select_one('main .hg-list-page'):
-        raise ValueError('Huangguo listing layout is unrecognized')
+        raise _HuangguoLayoutError('Huangguo listing layout is unrecognized')
     for card in soup.select('main .hg-list-page .hg-card-grid .hg-drama-card'):
         grid = card.find_parent(class_='hg-card-grid')
         if grid and grid.get('data-channel-panel') not in (None, 'latest'):
@@ -470,6 +474,8 @@ def _parse_videos(soup, listing_url):
             '_series_revision': _revision(updated.get('data-ep-at')) if updated else None,
             '_source_listing_url': listing_url,
         })
+    if not videos and soup.select_one('main .hg-list-page .hg-card-grid .hg-drama-card'):
+        raise _HuangguoLayoutError('Huangguo listing layout changed: no cards in latest panel')
     return videos
 
 

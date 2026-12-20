@@ -14,7 +14,7 @@ from velour.core.storage import StorageWriteError, storage_open
 from velour.core.stop import DownloadStopped
 from velour.sites.supjav import SiteSupJav, _public_https_url
 from velour.sites.hanime1 import _select_source
-from velour.sites.base import _get_cffi_session, M3U8Crawler
+from velour.sites.base import _get_cffi_session, ListingResponseError, M3U8Crawler
 
 ROOT = 'https://www.pornhub.com'
 HOSTS = {'pornhub.com', 'www.pornhub.com', 'cn.pornhub.com', 'de.pornhub.com',
@@ -489,7 +489,7 @@ class PornhubBrowser:
     def fetch_page(url, cancel_check=None):
         soup = _fetch(url, cancel_check)
         if not soup.select_one('#videoSearchResult, #videoCategory'):
-            raise RuntimeError('Pornhub returned no recognizable listing; access may be restricted')
+            raise ListingResponseError('Pornhub returned no recognizable listing; access may be restricted')
         rows = parse_videos(soup)
         # Empty search is valid; a non-listing gate must be surfaced as an error.
         if not rows and not soup.select_one('.noResults, .no-results, #videoSearchResult, #videoCategory, .videoList'):

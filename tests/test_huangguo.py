@@ -270,12 +270,23 @@ def test_bad_manifest_error_does_not_disclose_signed_url(monkeypatch):
 
 
 def test_unknown_listing_is_error_but_recognized_empty_listing_is_empty():
+    from velour.sites.base import ListingResponseError
+
     with pytest.raises(ValueError, match='unrecognized'):
         hg._parse_videos(BeautifulSoup('<main>Changed layout</main>', 'html.parser'),
                          'https://huangguoai.com/ai-duanju/')
     assert hg._parse_videos(BeautifulSoup('<main><section class="hg-list-page">'
                                          '</section></main>', 'html.parser'),
                             'https://huangguoai.com/ai-duanju/') == []
+    # Cards present only in non-latest panel (e.g. 'hot') signal a layout change, not an empty page.
+    soup_hot_only = BeautifulSoup(
+        '<main><section class="hg-list-page">'
+        '<div class="hg-card-grid" data-channel-panel="latest"></div>'
+        '<div class="hg-card-grid" data-channel-panel="hot">'
+        '<div class="hg-drama-card"><a class="hg-drama-card__cover-link" href="/video/42/"></a></div>'
+        '</div></section></main>', 'html.parser')
+    with pytest.raises((ListingResponseError, ValueError), match='layout changed'):
+        hg._parse_videos(soup_hot_only, 'https://huangguoai.com/ai-duanju/')
 
 
 def test_episode_expansion_limits_fail_explicitly(monkeypatch):

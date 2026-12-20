@@ -464,7 +464,7 @@ test("discovery timeout in English hides untranslated Chinese fallback message",
   });
   await page.goto("http://localhost/");
   await page.locator('.rail [aria-label="Discover"]').click();
-  await page.getByText("Request timed out").waitFor();
+  await page.getByText("Request timed out", { exact: true }).waitFor();
   assert.equal(await page.getByText("站点列表请求超时。").count(), 0);
 });
 
@@ -739,4 +739,61 @@ test("discovery review offers one-click blacklist deselection and unknown-creato
   await page.locator("dialog[open]").getByRole("button", { name: "取消选择黑名单项（1）" }).click();
   assert.equal(await page.locator("dialog[open] li").count(), 1);
   assert(await page.locator("dialog[open]").getByText("Unknown Creator Work").isVisible());
+});
+
+test("discovery error card guides challenge and layout changes with settings deep links", async t => {
+  const page = await openDownloads(t);
+  const requestedSiteHosts = [];
+  await page.exposeFunction("recordSiteHost", host => requestedSiteHosts.push(host));
+  await page.addInitScript(() => {
+    const origInvoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "core_request" && args.method === "browse.options") {
+        return {
+          sites: ["SupJav", "Huangguo"], site: "SupJav", filters: { genres: [], tags: [], sorts: [], years: [], months: [] },
+          draft: [], current: [], skipDownloaded: false, skipBlacklist: false,
+        };
+      }
+      if (command === "core_request" && args.method === "browse.status") {
+        if (window.errorMode === "challenge") {
+          return {
+            status: "error",
+            message: "请求失败。请查看连接诊断或稍后重试。",
+            diagnostic: { reason: "challenge", site: "SupJav", host: "supjav.com", has_cf_override: true, status: 403, proxy: "manual", stage: "listing" },
+          };
+        }
+        return {
+          status: "error",
+          message: "请求失败。请查看连接诊断或稍后重试。",
+          diagnostic: { reason: "page", site: "Huangguo", host: "huangguoai.com", has_cf_override: false, status: 200, proxy: "manual", stage: "listing" },
+        };
+      }
+      if (command === "core_request" && args.method === "settings.site") {
+        await window.recordSiteHost(args.params?.host || "");
+      }
+      return origInvoke(command, args);
+    };
+  });
+
+  await page.setViewportSize({ width: 640, height: 460 });
+  await page.goto("http://localhost/");
+  await page.evaluate(() => { window.errorMode = "challenge"; });
+  await page.locator('.rail [aria-label="发现"]').click();
+  await page.locator(".discover-error-card").waitFor();
+  await page.locator(".discover-error-alert").waitFor();
+  assert((await page.locator(".discover-error-steps li").count()) === 3);
+  const challengeOverflow = await page.locator(".discover-stage").evaluate(el => el.scrollWidth - el.clientWidth);
+  assert(challengeOverflow <= 1, `Horizontal overflow on challenge card at 640x460: ${challengeOverflow}px`);
+  await page.locator(".discover-error-card").getByRole("button", { name: "配置站点凭据" }).click();
+  await page.locator(".settings-group-head").waitFor();
+  assert(requestedSiteHosts.includes("supjav.com"), `Expected supjav.com requested, got ${JSON.stringify(requestedSiteHosts)}`);
+
+  await page.evaluate(() => { window.errorMode = "page"; });
+  await page.locator('.rail [aria-label="发现"]').click();
+  await page.locator(".discover-error-card").waitFor();
+  await page.locator("select[aria-label='站点']").selectOption("Huangguo");
+  await page.locator(".discover-error-card").getByText("站点页面结构可能已变更").waitFor();
+  await page.locator(".discover-error-card").getByRole("button", { name: "检查更新" }).click();
+  await page.locator(".tracking-tabs .is-active, .settings-group-head").first().waitFor();
+  assert.equal(await page.locator(".titlebar-page").textContent(), "设置 · 更新");
 });

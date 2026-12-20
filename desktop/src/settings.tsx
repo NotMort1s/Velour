@@ -52,13 +52,14 @@ const proxyStatusLabels: Record<string, string> = {
   pac: "系统使用代理配置脚本（PAC）", invalid: "系统代理地址格式无效", disabled: "系统未启用代理",
 };
 
-export function SettingsPanel({ proxyRequest, trackingRequest, active, connected, profilePath, theme, onTheme, density, onDensity, onGroupChange, language, onLanguage, onDestination, onCompletionPreview, onDisableCompletion, onCloseToTray, onNotifyTrackingNew, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
+export function SettingsPanel({ proxyRequest, siteAccessRequest, updateRequest, trackingRequest, active, connected, profilePath, theme, onTheme, density, onDensity, onGroupChange, language, onLanguage, onDestination, onCompletionPreview, onDisableCompletion, onCloseToTray, onNotifyTrackingNew, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
   { active: boolean; connected: boolean; profilePath?: string; theme: Theme; density: Density; onDensity: (density: Density) => void;
     onGroupChange?: (title: string) => void;
     language: Language; onLanguage: (language: Language) => void; onDestination: (path: string) => void;
     onCompletionPreview: (style: string) => void; onDisableCompletion: () => void;
     onCloseToTray: (enabled: boolean) => void; onNotifyTrackingNew: (enabled: boolean) => void;
     onTheme: (theme: Theme) => void; onDirty: (dirty: boolean) => void; resetSignal: number; trackingRequest: number; proxyRequest: number;
+    siteAccessRequest?: { seq: number; host: string }; updateRequest?: number;
     onUpdate: (version: string) => void; onCloseError: string; reconnect: () => Promise<void> }) {
   const t = translator(language, { ...trackingLabels, ...settingsLabels });
   const confirm = useConfirm();
@@ -81,6 +82,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
   const startup = useRef(false);
   const readID = useRef(0);
   const checkedNotice = useRef("");
+  const preferredSiteHost = useRef("hanime1.me");
   const saveQueue = useRef(Promise.resolve());
   const pendingInstant = useRef<Prefs>({});
   const lastCommitted = useRef<Prefs>({});
@@ -128,7 +130,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
     }
   }, [update, onUpdate]);
 
-  async function load(next: Group = group) {
+  async function load(next: Group = group, siteHost?: string) {
     const read = ++readID.current;
     try {
       const values = await request<Prefs>("settings.get");
@@ -137,7 +139,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
       lastCommitted.current = values;
       setPrefs(Object.keys(pendingInstant.current).length ? { ...values, ...pendingInstant.current } : values);
       if (next === "subtitles") await loadProfile(undefined, read);
-      if (next === "sites") await loadSite("hanime1.me", read);
+      if (next === "sites") await loadSite(siteHost ?? preferredSiteHost.current, read);
     } catch (error) {
       if (read === readID.current) setFeedback({ text: String(error), error: true });
     }
@@ -150,6 +152,15 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
   useEffect(() => {
     if (proxyRequest) void change("connection");
   }, [proxyRequest]);
+  useEffect(() => {
+    if (!siteAccessRequest?.seq) return;
+    preferredSiteHost.current = siteAccessRequest.host || "hanime1.me";
+    if (group !== "sites") void change("sites", preferredSiteHost.current);
+    else if (!dirty) void loadSite(preferredSiteHost.current);
+  }, [siteAccessRequest?.seq]);
+  useEffect(() => {
+    if (updateRequest) void change("updates");
+  }, [updateRequest]);
   useEffect(() => {
     if (!active) return;
     document.querySelector(".preferences .settings-scroll")?.scrollTo(0, 0);
@@ -196,7 +207,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
     } finally { setBusy(false); }
   }
 
-  async function change(next: Group) {
+  async function change(next: Group, siteHost?: string) {
     if (next === group || busy) return;
     if (dirty && !(await confirm({
       title: t("设置有未保存的修改"),
@@ -208,7 +219,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
     setGroup(next);
     setDraft({}); setFeedback(undefined);
     setProfile(undefined); setSite(undefined); setCookie(""); setAgent("");
-    void load(next);
+    void load(next, siteHost);
   }
 
   function edit(key: string, value: PrefValue) {
