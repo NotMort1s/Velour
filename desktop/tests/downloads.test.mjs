@@ -292,3 +292,30 @@ test("discovery errors open global proxy controls and separate domain credential
   await cookie.fill("cf_clearance=example");
   assert(await page.getByText("保存站点设置").isEnabled());
 });
+
+test("card defaults apply only without saved preferences", async t => {
+  const page = await openDownloads(t);
+  const key = "uav-discovery-card-style-v1";
+  async function check(size, title, actions) {
+    await page.locator('.rail [aria-label="发现"]').click();
+    const card = page.locator(".video-card").first();
+    await card.waitFor();
+    assert.equal(await card.getAttribute("data-title-pos"), title);
+    assert.equal(await card.getAttribute("data-actions-pos"), actions);
+    assert.equal(await page.locator(".discover-grid").evaluate(el => el.style.getPropertyValue("--card-min")), size + "px");
+  }
+
+  await check(328, "overlay", "overlay");
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), key), null);
+  await page.getByRole("button", { name: "卡片样式" }).click();
+  await page.getByRole("button", { name: "经典工作台" }).click();
+  await page.locator("#card-size-slider").press("ArrowRight");
+  await page.reload();
+  await check(228, "below", "below");
+
+  const previous = { size: 224, titlePosition: "below", actionsPosition: "overlay", showCreatorButton: true };
+  await page.evaluate(({ key, previous }) => localStorage.setItem(key, JSON.stringify(previous)), { key, previous });
+  await page.reload();
+  await check(224, "below", "overlay");
+  assert.deepEqual(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), key), previous);
+});
