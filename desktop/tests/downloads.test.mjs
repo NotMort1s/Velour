@@ -313,7 +313,7 @@ test("discovery errors open global proxy controls and separate domain credential
   await click("打开代理设置");
   await click("检测系统代理");
   await page.getByText(/TUN 不提供代理地址/).waitFor();
-  await page.getByLabel("代理模式").selectOption("manual");
+  await page.getByRole("group", { name: "代理模式" }).getByRole("button", { name: "手动代理" }).click();
   const address = page.getByLabel("手动代理地址");
   await address.fill("127.0.0.1:7890");
   assert.equal(await address.getAttribute("type"), "text");
@@ -431,9 +431,9 @@ test("discovery settings save across groups, site cookies normalize whitespace a
   await page.locator(".rail").getByRole("button", { name: "设置", exact: true }).click();
   await page.locator(".tracking-tabs").getByText("发现", { exact: true }).click();
   await page.getByLabel("发现页默认站点").selectOption("Hanime1");
-  await page.getByLabel("发现页全选时跳过下载过的作品").uncheck();
-  await page.getByRole("button", { name: "保存本组设置" }).click();
-  await page.getByText("设置已保存。").waitFor();
+  await page.getByRole("switch", { name: "发现页全选时跳过下载过的作品" }).click();
+  await page.locator(".v-toast-viewport").getByText("设置已保存。").first().waitFor();
+  await page.waitForFunction(() => window.settingsSaves.length === 2);
   const saves = await page.evaluate(() => window.settingsSaves);
   assert.equal(saves.length, 2);
   assert.deepEqual(saves.map(item => item.group).sort(), ["connection", "tracking"]);
@@ -447,7 +447,7 @@ test("discovery settings save across groups, site cookies normalize whitespace a
   await cookie.fill("  CF_CLEARANCE=example  ");
   assert(await saveSite.isEnabled());
   await saveSite.click();
-  await page.getByText("站点访问设置已保存。").waitFor();
+  await page.locator(".preferences .notice").getByText("站点访问设置已保存。").waitFor();
   assert.deepEqual(await page.evaluate(() => window.siteSaves), [{ host: "example.com", ua: "", cookie: "example" }]);
 });
 
@@ -503,4 +503,26 @@ test("dirty settings group switch uses in-app ConfirmDialog instead of browser w
   await modal.getByRole("button", { name: "放弃修改" }).click();
   await page.getByLabel("代理模式").waitFor();
   assert.equal(browserDialogFired, false);
+});
+
+test("settings uses grouped cards, instant-save switches/segmented controls with toast, and HelpTip popovers", async t => {
+  const page = await openDownloads(t);
+  await page.locator(".rail").getByRole("button", { name: "设置", exact: true }).click();
+  const prefsPane = page.locator(".preferences");
+  assert(await prefsPane.locator(".v-setting-card").count() >= 3);
+  assert.equal(await prefsPane.locator('input[type="checkbox"]').count(), 0);
+
+  const tipBtn = prefsPane.locator("button.v-helptip-btn").first();
+  await tipBtn.click();
+  await prefsPane.locator('[role="tooltip"].v-helptip-bubble').waitFor();
+
+  await prefsPane.locator(".tracking-tabs").getByText("外观", { exact: true }).click();
+  await prefsPane.getByRole("group", { name: "主题" }).getByRole("button", { name: "浅色" }).click();
+  await page.locator(".v-toast-viewport").getByText("设置已保存。").first().waitFor();
+  await page.waitForFunction(() => window.settingsSaves.some(item => item.group === "appearance" && item.values.theme === "light"));
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+
+  await page.setViewportSize({ width: 640, height: 460 });
+  const overflow = await prefsPane.locator(".settings-content").evaluate(el => el.scrollWidth - el.clientWidth);
+  assert(overflow <= 1, `Unexpected horizontal overflow in settings-content: ${overflow}px`);
 });

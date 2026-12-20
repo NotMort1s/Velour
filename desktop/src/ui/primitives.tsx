@@ -148,15 +148,23 @@ export function SettingSection({ title, children }: { title?: string; children: 
   );
 }
 
-export function SettingRow({ label, description, help, children }: {
+export function SettingRow({ label, description, help, disabled, indent, stacked, children }: {
   label: ReactNode;
   description?: ReactNode;
   help?: ReactNode;
+  disabled?: boolean;
+  indent?: boolean;
+  stacked?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className="v-setting-row">
-      <div className="min-w-0">
+    <div
+      className="v-setting-row"
+      data-disabled={disabled ? "true" : undefined}
+      data-indent={indent ? "true" : undefined}
+      data-stacked={stacked ? "true" : undefined}
+    >
+      <div className="min-w-0 v-setting-row-copy">
         <div className="v-setting-row-label">
           <span>{label}</span>
           {help}
@@ -169,21 +177,35 @@ export function SettingRow({ label, description, help, children }: {
 }
 
 export function HelpTip({ text, label = "查看说明" }: { text: string; label?: string }) {
-  const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const open = hovered || focused || pinned;
   return (
     <span
       className="v-helptip-wrap"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
     >
       <button
         type="button"
         className="v-helptip-btn"
         aria-label={label}
         aria-expanded={open}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
-        onClick={() => setOpen((prev) => !prev)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          setPinned(false);
+        }}
+        onClick={() => setPinned((prev) => !prev)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && open) {
+            event.stopPropagation();
+            setHovered(false);
+            setFocused(false);
+            setPinned(false);
+          }
+        }}
       >
         <HelpCircle size={14} aria-hidden="true" />
       </button>
