@@ -203,6 +203,7 @@ function App() {
     const saved = localStorage.getItem("uav-preview-theme");
     return saved === "light" || saved === "system" ? saved : "dark";
   });
+  const [proxyRequest, setProxyRequest] = useState(0);
   const [trackingSettingsRequest, setTrackingSettingsRequest] = useState(0);
   const [dirtySettings, setDirtySettings] = useState(false);
   const [resetSettings, setResetSettings] = useState(0);
@@ -975,6 +976,7 @@ function App() {
     <TaskMessagesDialog dialog={messagesDialog} messages={taskMessages} language={language} onClear={clearTaskMessages} />
     <ShortcutsDialog dialog={shortcutsDialog} language={language} />
     <Discovery language={language} active={discovering} connected={!!hello && !closing} connectionError={error} reconnect={connect}
+      onProxy={() => { setProxyRequest(n => n + 1); navigate("settings"); }}
       rows={snapshot.rows} onTasks={showTasks} downloadChanged={refresh} paused={snapshot.paused} />
     <Tracking language={language} active={tracking} connected={!!hello && !closing} error={error} reconnect={connect}
       onSettings={() => {
@@ -988,7 +990,7 @@ function App() {
       }}
       queueRows={snapshot.rows} paused={snapshot.paused} onTasks={showTasks}
       creatorTarget={creatorTarget} onCreatorTargetUsed={() => setCreatorTarget(undefined)} />
-    <SettingsPanel trackingRequest={trackingSettingsRequest} active={settings} connected={!!hello && !closing} profilePath={hello?.profile}
+    <SettingsPanel proxyRequest={proxyRequest} trackingRequest={trackingSettingsRequest} active={settings} connected={!!hello && !closing} profilePath={hello?.profile}
       language={language} onLanguage={setLanguage}
       onDestination={setDefaultDestination}
       onCompletionPreview={style => setCompletion(current => current?.ids.length ? current : { ids: [], style })}

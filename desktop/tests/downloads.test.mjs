@@ -24,9 +24,15 @@ async function openDownloads(t) {
       metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
       transformCallback: () => 1,
       invoke: async (command, args) => {
+        if (command === "active_tun") return true;
         if (command !== "core_request") return null;
         if (args.method === "hello") return { lang: "zh-Hans", destination: "D:/Downloads" };
-        if (args.method === "settings.get") return { minimum_free_gb: 10, download_directory: "D:/Downloads" };
+        if (args.method === "settings.get") return { browse_site_order: ["JableTV"], proxy_mode: "direct", minimum_free_gb: 10, download_directory: "D:/Downloads" };
+        if (args.method === "settings.system-proxy") return { status: "disabled", endpoint: "" };
+        if (args.method === "settings.site") return { host: "example.com", available: ["example.com"], ua: "", has_cookie: false };
+        if (args.method === "browse.status" && window.failDiscovery) return {
+          status: "error", message: "DNS lookup failed", diagnostic: { reason: "dns", site: "JableTV", proxy: "direct" },
+        };
         if (args.method === "browse.options") return {
           sites: ["JableTV"], site: "JableTV", filters: {}, draft: [], current: [],
           skipDownloaded: true, skipBlacklist: true,
@@ -172,7 +178,8 @@ test("discovery retains cross-page picks through search, undo, submission and ta
   await click("发现");
   const cards = page.locator(".video-pick");
   await cards.first().click();
-  await cards.nth(2).click({ modifiers: ["Shift"] });
+  await cards.nth(1).click();
+  await cards.nth(2).click();
   await click("下一页");
   await page.getByText("item-2-0", { exact: true }).first().waitFor();
   await click("全选本页");
@@ -227,4 +234,61 @@ test("tracking keeps search context and settings protect unsaved changes", async
   await click("放弃修改并离开");
   await click("设置");
   assert.equal(await input.inputValue(), "10");
+});
+
+test("Shift drag selects intersecting cards once, while Escape cancels the gesture", async t => {
+  const page = await openDownloads(t);
+  await page.locator('.rail [aria-label="发现"]').click();
+  const cards = page.locator(".video-pick");
+  await cards.first().waitFor();
+  assert.equal(await page.locator(".discover-grid").evaluate(el => el.style.getPropertyValue("--card-min")), "328px");
+  assert.equal(await page.locator(".video-card").first().getAttribute("data-title-pos"), "overlay");
+  const a = await cards.first().boundingBox();
+  const b = await cards.nth(1).boundingBox();
+  assert.equal(Math.round((await cards.nth(2).boundingBox()).y), Math.round(a.y));
+  const selected = page.locator('.video-pick[aria-pressed="true"]');
+  await page.keyboard.down("Shift");
+  await page.locator(".marquee-mode").waitFor();
+  await page.mouse.move(a.x + 8, a.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 10, b.y + 50);
+  await page.locator(".marquee-box").waitFor();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  assert.equal(await selected.count(), 0);
+  await page.keyboard.down("Shift");
+  await page.mouse.down();
+  await page.mouse.move(a.x + 8, a.y + 8, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await page.locator(".marquee-mode").waitFor({ state: "hidden" });
+  assert.equal(await selected.count(), 2);
+  await cards.first().click();
+  assert.equal(await selected.count(), 1);
+});
+
+test("discovery errors open global proxy controls and separate domain credentials", async t => {
+  const page = await openDownloads(t);
+  await page.setViewportSize({ width: 640, height: 460 });
+  await page.evaluate(() => { window.failDiscovery = true; });
+  const click = name => page.getByRole("button", { name, exact: true }).click();
+  await click("发现");
+  await page.getByText("DNS lookup failed").waitFor();
+  await click("打开代理设置");
+  await click("检测系统代理");
+  await page.getByText(/TUN 不提供代理地址/).waitFor();
+  await page.getByLabel("代理模式").selectOption("manual");
+  const address = page.getByLabel("手动代理地址");
+  await address.fill("127.0.0.1:7890");
+  assert.equal(await address.getAttribute("type"), "text");
+  await address.fill("http://sample@example.com:7890");
+  assert.equal(await address.getAttribute("type"), "password");
+  await click("还原本组修改");
+  await page.locator(".tracking-tabs").getByText("站点访问").click();
+  const cookie = page.getByLabel("站点凭据");
+  await cookie.fill("test=1; unrelated=2");
+  assert(await page.getByText("保存站点设置").isDisabled());
+  await cookie.fill("cf_clearance=example");
+  assert(await page.getByText("保存站点设置").isEnabled());
 });

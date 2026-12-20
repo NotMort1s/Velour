@@ -14,6 +14,7 @@ use tauri::{Emitter, Manager};
 mod file_review;
 mod migration;
 mod launch;
+mod network;
 mod update_install;
 mod completion;
 mod tray;
@@ -507,6 +508,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            network::active_tun,
             file_review::pick_files, file_review::finish_files,
             core_request, choose_download_folder, choose_migration_queue, export_queue, export_backup, import_backup, read_link_files, subtitle_local_files,
             resolve_close, take_startup_draft,
