@@ -191,9 +191,12 @@ class WorkbenchSettings:
                     or not isinstance(values.get('provider'), str)):
                 raise ValueError('翻译设置有误。')
             return self.service.submit('set_translation', values).result()
-        if method in {'settings.site', 'settings.save-site'}:
+        if method in {'settings.site', 'settings.save-site', 'settings.test-site'}:
             if method == 'settings.site':
                 return self.service.submit('get_cf', params.get('host', 'hanime1.me')).result()
+            if method == 'settings.test-site':
+                from velour.core import preferences
+                return preferences.test_site_access(params.get('host', ''))
             values = params.get('values')
             if not isinstance(values, dict):
                 raise ValueError('站点访问设置有误。')

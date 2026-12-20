@@ -10,7 +10,7 @@ import threading
 import time
 import unicodedata
 from email.utils import parsedate_to_datetime
-from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, unquote_plus, urlencode, urljoin, urlsplit, urlunsplit
 
 import cloudscraper
 import requests
@@ -782,15 +782,37 @@ def canonical_watch(url):
     return ''
 
 
+_CREATOR_FILTER_KEYS = frozenset({'genre', 'duration', 'date', 'tags[]'})
+_HANIME1_SEARCH_KEYS = _CREATOR_FILTER_KEYS | frozenset({
+    'query', 'type', 'broad', 'sort', 'year', 'month', 'page', 'brands[]',
+})
+
+
+def _split_search_params(raw_query, *, raw_known_only=False):
+    pairs = []
+    if not raw_query:
+        return pairs
+    for segment in raw_query.split('&'):
+        if '=' in segment:
+            raw_key, _, raw_val = segment.partition('=')
+            key = unquote(raw_key)
+            if not raw_known_only or key.casefold() in _HANIME1_SEARCH_KEYS:
+                pairs.append((key, raw_val))
+                continue
+        if pairs and pairs[-1][0] == 'query':
+            pairs[-1] = ('query', f'{pairs[-1][1]}&{segment}')
+    return pairs
+
+
 def creator_search(url):
     parsed = _public_url(url)
     if not parsed or parsed.path != '/search':
         return '', ''
-    values = parse_qsl(parsed.query, keep_blank_values=True)
-    names = [value.strip() for key, value in values if key == 'query']
+    pairs = _split_search_params(parsed.query, raw_known_only=False)
+    names = [unquote_plus(val).strip() for key, val in pairs if key == 'query']
     if len(names) != 1 or not names[0]:
         return '', ''
-    filters = [(key, value) for key, value in values if key in {'genre', 'duration', 'date', 'tags[]'}]
+    filters = [(key, unquote_plus(val)) for key, val in pairs if key in _CREATOR_FILTER_KEYS]
     query = urlencode([('query', names[0]), *filters, ('sort', '最新上傳')])
     return names[0], f'{HANIME1_ROOT}/search?{query}'
 
@@ -799,8 +821,23 @@ def parse_artist(soup):
     credits = set()
     for node in soup.select('a#video-artist-name[href]'):
         display = _clean_text(node.get_text(' ', strip=True))
-        name, source = creator_search(urljoin(HANIME1_ROOT, node['href']))
-        if display and source and artist_name_key(display) == artist_name_key(name):
+        if not display:
+            continue
+        resolved = urljoin(HANIME1_ROOT, node['href'])
+        name, source = creator_search(resolved)
+        if source and artist_name_key(display) == artist_name_key(name):
+            credits.add((display, source))
+            continue
+        parsed = _public_url(resolved)
+        if not parsed or parsed.path != '/search':
+            continue
+        raw_tail = parsed.query + (f'#{parsed.fragment}' if parsed.fragment else '')
+        pairs = _split_search_params(raw_tail, raw_known_only=True)
+        raw_names = [val.strip() for key, val in pairs if key == 'query']
+        if (len(raw_names) == 1 and raw_names[0]
+                and artist_name_key(display) in {artist_name_key(raw_names[0]), artist_name_key(unquote(raw_names[0]))}):
+            filters = [(key, unquote_plus(val)) for key, val in pairs if key in _CREATOR_FILTER_KEYS]
+            source = f'{HANIME1_ROOT}/search?{urlencode([("query", display), *filters, ("sort", "最新上傳")])}'
             credits.add((display, source))
     if len(credits) == 1:
         display, source = credits.pop()

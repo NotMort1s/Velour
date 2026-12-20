@@ -185,8 +185,9 @@ def test_mirror_diagnostic_preserves_response_statuses_without_exception_text(tm
         result = app.execute('browse.status', request)
         assert result['status'] == 'error'
         details = result['diagnostic']
-        assert details == {'reason': 'rate', 'site': 'SupJav', 'stage': 'listing',
-                           'proxy': 'direct', 'status': '429/502', 'elapsed_ms': details['elapsed_ms']}
+        assert details == {'reason': 'rate', 'site': 'SupJav', 'host': 'supjav.com', 'has_cf_override': False,
+                           'stage': 'listing', 'proxy': 'direct', 'status': '429/502',
+                           'elapsed_ms': details['elapsed_ms']}
         assert details['elapsed_ms'] >= 0
         assert 'secret' not in str(result)
     finally:
@@ -276,4 +277,48 @@ def test_discovery_returns_cards_immediately_and_streams_creator_marks(tmp_path,
         assert final['marks'][url2]['artist'] == 'Creator B'
     finally:
         gate.set()
+        assert app.execute('app.shutdown', {})['saved']
+
+
+def test_discovery_diagnostic_reports_cf_flag_and_open_site_allowlist(tmp_path, monkeypatch):
+    from velour.core import config
+    from velour.sites.huangguo import HuangguoTransientError, _HuangguoLayoutError
+    from velour.entrypoints.workbench_discovery import _failure_details
+    import webbrowser
+
+    monkeypatch.setenv('APPDATA', str(tmp_path / 'roaming'))
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    monkeypatch.setattr(config, 'get_cf_override',
+                        lambda host: {'cookie': 'secret-cf-value', 'ua': 'TestUA'} if host == 'supjav.com' else None)
+    opened = []
+    monkeypatch.setattr(webbrowser, 'open', lambda url: opened.append(url) or True)
+
+    assert _failure_details(HuangguoTransientError(429, 15)) == {'reason': 'rate', 'status': 429, 'retry_after': 15}
+    assert _failure_details(HuangguoTransientError(503)) == {'reason': 'server', 'status': 503}
+    assert _failure_details(HuangguoTransientError()) == {'reason': 'network'}
+    assert _failure_details(_HuangguoLayoutError('layout changed')) == {'reason': 'page'}
+    assert _failure_details(RuntimeError('Huangguo TLS verification failed')) == {'reason': 'tls'}
+    assert _failure_details(RuntimeError('Huangguo public access was refused (HTTP 403)')) == {'reason': 'forbidden', 'status': 403}
+
+    app = Workbench(tmp_path)
+
+    def blocked(*args, **kwargs):
+        raise Hanime1BrowseError('challenge', 'https://supjav.com/', 'listing', status=403)
+
+    app.discovery = Discovery(app.service, app.queue, app.destination, fetcher=blocked)
+    try:
+        req = app.execute('browse.load', {'site': 'SupJav'})
+        with pytest.raises(Hanime1BrowseError):
+            app.discovery.pending.result(timeout=3)
+        res = app.execute('browse.status', req)
+        assert res['status'] == 'error'
+        assert res['diagnostic']['host'] == 'supjav.com'
+        assert res['diagnostic']['has_cf_override'] is True
+        assert 'secret-cf-value' not in str(res)
+
+        assert app.execute('browse.open-site', {'site': 'SupJav'}) == {'opened': True}
+        assert opened == ['https://supjav.com/']
+        with pytest.raises(ValueError):
+            app.execute('browse.open-site', {'site': 'https://evil.test/'})
+    finally:
         assert app.execute('app.shutdown', {})['saved']

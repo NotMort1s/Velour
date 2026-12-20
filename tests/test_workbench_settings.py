@@ -107,6 +107,7 @@ def test_settings_redact_credentials_and_separate_update_startup_policy(preview)
         'host': 'hanime1.me', 'cookie': secret, 'ua': 'Test Agent',
     }})
     assert result['has_cookie'] and secret not in str(result)
+    assert result['cookie_preview'] == 'fixt…cret' and result['cookie_length'] == len(secret)
 
     class Updates:
         def __init__(self):
@@ -340,3 +341,57 @@ def test_live_filter_and_card_removal(preview, monkeypatch):
     monkeypatch.setattr(source, 'set_work_creator_list', change)
     result = browser.edit_creator({'key': 'demo', 'artist': 'demo', 'target': 'remove_white'})
     assert not result['mark']['membership']
+
+
+def test_site_access_validation_and_access_probe(preview, monkeypatch):
+    import curl_cffi.requests as cffi_requests
+
+    for bad in (
+        {'host': 'supjav.com', 'ua': 'user-agent: Mozilla/5.0'},
+        {'host': 'supjav.com', 'ua': '"Mozilla/5.0 (Windows NT 10.0)"'},
+        {'host': 'supjav.com', 'ua': 'short'},
+        {'host': 'supjav.com', 'cookie': 'cf_clearance=abc; other=1'},
+        {'host': 'supjav.com', 'cookie': 'abc'},
+        {'host': 'supjav.com', 'cookie': 'https://supjav.com/'},
+    ):
+        with pytest.raises(ValueError):
+            preview.execute('settings.save-site', {'values': bad})
+
+    saved = preview.execute('settings.save-site', {'values': {
+        'host': 'supjav.com',
+        'ua': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/135.0.0.0 Safari/537.36',
+        'cookie': 'cf_clearance=AbCdEf123456_xyz-789.012',
+    }})
+    assert saved['has_cookie'] is True
+    assert saved['cookie_preview'] == 'AbCd….012'
+    assert saved['cookie_length'] == len('AbCdEf123456_xyz-789.012')
+    assert 'AbCdEf123456_xyz-789.012' not in str(saved)
+
+    with pytest.raises(ValueError):
+        preview.execute('settings.test-site', {'host': 'evil.test'})
+
+    class FakeResp:
+        def __init__(self, status_code, headers, content):
+            self.status_code = status_code
+            self.headers = headers
+            self.content = content
+
+    state = {'resp': FakeResp(200, {}, b'<html>ok</html>')}
+
+    class FakeSession:
+        def __init__(self, **_kwargs):
+            pass
+
+        def get(self, url, **_kwargs):
+            return state['resp']
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(cffi_requests, 'Session', FakeSession)
+    ok = preview.execute('settings.test-site', {'host': 'supjav.com'})
+    assert ok['ok'] is True and ok['status'] == 200 and ok['reason'] == 'ok'
+
+    state['resp'] = FakeResp(403, {'cf-mitigated': 'challenge'}, b'<title>Just a moment...</title>')
+    blocked = preview.execute('settings.test-site', {'host': 'supjav.com'})
+    assert blocked['ok'] is False and blocked['status'] == 403 and blocked['reason'] == 'challenge'

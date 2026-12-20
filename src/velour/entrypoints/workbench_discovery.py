@@ -21,6 +21,7 @@ from velour.i18n import sites as site_i18n
 from velour.i18n.locales import T
 from velour.sites.base import ListingResponseError, MirrorRequestError, MirrorsBlockedError
 from velour.sites.hanime1 import Hanime1BrowseError, Hanime1Browser
+from velour.sites.huangguo import HuangguoTransientError
 from velour.sites.jabletv import JableTVBrowser
 from velour.sites.pornhub import FILTERS as PORNHUB_FILTERS, PornhubBrowser, filter_url as pornhub_filter_url
 
@@ -30,10 +31,39 @@ JABLE_TAGS = {tag['slug']: dict(tag, group=group)
               for group, tags in JableTVBrowser.fetch_sidebar_tags().items() for tag in tags}
 
 
+SITE_ROOTS = {
+    'Hanime1': 'https://hanime1.me/',
+    'JableTV': 'https://jable.tv/',
+    'MissAV': 'https://missav.ai/',
+    'SupJav': 'https://supjav.com/',
+    'Huangguo': 'https://huangguoai.com/',
+    'Pornhub': 'https://www.pornhub.com/',
+}
+
+
+def _site_host(site):
+    root = SITE_ROOTS.get(site)
+    if not root:
+        return ''
+    return (urlsplit(root).hostname or '').removeprefix('www.')
+
+
 def _failure_details(error):
     if isinstance(error, Hanime1BrowseError):
         return {key: error.diagnostic[key] for key in ('reason', 'stage', 'status', 'retry_after', 'proxy')
                 if key in error.diagnostic}
+    if isinstance(error, HuangguoTransientError):
+        status = error.status_code
+        if status == 429:
+            details = {'reason': 'rate', 'status': 429}
+            if error.retry_after:
+                details['retry_after'] = int(error.retry_after)
+            return details
+        if status and 500 <= status < 600:
+            return {'reason': 'server', 'status': status}
+        if status:
+            return {'reason': 'http', 'status': status}
+        return {'reason': 'network'}
     if isinstance(error, MirrorsBlockedError):
         return {'reason': 'challenge'}
     if isinstance(error, ListingResponseError):
@@ -67,6 +97,12 @@ def _failure_details(error):
         else:
             reason = 'http'
         return {'reason': reason, 'status': statuses[0] if len(statuses) == 1 else '/'.join(map(str, statuses))}
+    if isinstance(error, RuntimeError):
+        message = str(error)
+        if 'TLS verification failed' in message:
+            return {'reason': 'tls'}
+        if 'HTTP 403' in message:
+            return {'reason': 'forbidden', 'status': 403}
     return {'reason': 'unknown', 'type': type(error).__name__}
 
 
@@ -323,7 +359,10 @@ class Discovery:
         if self.result is not None:
             return self.result
         site, page, proxy = self.requested
-        diagnostic = {'site': site, 'stage': 'listing', 'proxy': proxy,
+        host = _site_host(site)
+        diagnostic = {'site': site, 'host': host,
+                      'has_cf_override': bool(host and (config.get_cf_override(host) or {}).get('cookie')),
+                      'stage': 'listing', 'proxy': proxy,
                       'elapsed_ms': round((time.monotonic() - self.start_time) * 1000)}
         if not self.pending.done():
             if time.monotonic() < self.deadline:
@@ -474,6 +513,14 @@ class Discovery:
         link = self.known[key]['url']
         if not image_url(link) or not webbrowser.open(link):
             raise ValueError('无法打开作品网页。')
+        return {'opened': True}
+
+    def open_site(self, site):
+        root = SITE_ROOTS.get(site)
+        if not root:
+            raise ValueError('站点无效。')
+        if not webbrowser.open(root):
+            raise ValueError('无法打开站点网页。')
         return {'opened': True}
 
     def edit_creator(self, params):

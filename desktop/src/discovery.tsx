@@ -21,7 +21,7 @@ type Options = {
   pornhubFilters?: Record<string, FilterChoice[]>; jableTags?: Tag[];
 };
 type Listing = { status: "ready"; page: number; hasNext: boolean; categories: Category[]; videos: Video[]; marks?: Record<string, Mark> };
-type Failure = { status: "error"; message: string; diagnostic?: Record<string, string | number> };
+type Failure = { status: "error"; message: string; diagnostic?: Record<string, string | number | boolean> };
 type Scope = { site: string; query: string; page: number; category: string; filters: Record<string, string | string[]> };
 type QueueRow = { id: string; incomplete: boolean; workKey: string; local: boolean; video: string; queued: boolean };
 type Receipt = { key: string; status: string };
@@ -79,6 +79,15 @@ const diagnostics: Record<string, string> = {
 };
 const connectionModes: Record<string, string> = { direct: "直连", system: "跟随系统", manual: "手动代理" };
 const connectionStages: Record<string, string> = { listing: "读取作品列表", session: "建立站点会话" };
+const SITE_HOSTS: Record<string, string> = {
+  Hanime1: "hanime1.me",
+  JableTV: "jable.tv",
+  MissAV: "missav.ai",
+  SupJav: "supjav.com",
+  Huangguo: "huangguoai.com",
+  Pornhub: "pornhub.com",
+};
+const CF_OVERRIDE_HOSTS = new Set(["hanime1.me", "jable.tv", "missav.ai", "supjav.com"]);
 const recovery: Record<string, string> = {
   dns: "域名解析失败，请检查 DNS 或代理的域名解析设置。",
   tls: "安全连接失败，请检查系统时间和站点证书。",
@@ -89,6 +98,46 @@ const recovery: Record<string, string> = {
   challenge: "请先在系统浏览器中检查该站点的访问状态。",
   rate: "请稍后重试，避免连续刷新。",
 };
+const recoverySteps: Record<string, string[]> = {
+  challenge: [
+    "切换代理节点或代理模式（部分节点 IP 易触发验证）。",
+    "在浏览器中打开站点并完成一次验证。",
+    "在同一网络下复制浏览器 User-Agent 与 cf_clearance 填入站点凭据后重试。",
+  ],
+  page: [
+    "站点页面结构可能已变更，重复刷新通常无效。",
+    "可先在浏览器中打开站点确认是否改版、维护或停用。",
+    "检查应用是否有适配新结构的更新版本，或复制诊断信息反馈。",
+  ],
+  tls: [
+    "请检查系统时间是否准确。",
+    "若直连出现证书异常，请切换代理模式或节点后重试。",
+  ],
+  dns: [
+    "请检查 DNS 设置或代理的域名解析是否正常。",
+    "可在浏览器中打开站点确认当前网络是否可解析该域名。",
+  ],
+  proxy: [
+    "请确认本地代理客户端已启动且端口地址正确。",
+    "若未使用代理，可在「设置 → 连接」切换为直连或跟随系统。",
+  ],
+  timeout: [
+    "请求超时，可能是网络抖动或代理延迟过高。",
+    "可在「设置 → 连接」切换节点或核对代理模式后重试。",
+  ],
+  network: [
+    "可先在浏览器中确认站点是否可访问。",
+    "在「设置 → 连接」核对代理模式与节点后重试。",
+  ],
+  forbidden: [
+    "站点拒绝了当前网络或请求特征的访问。",
+    "请切换代理节点，或配置对应站点的访问凭据后重试。",
+  ],
+  rate: [
+    "请求过于频繁，请稍作等待再重试。",
+    "避免短时间内连续刷新或切换分页。",
+  ],
+};
 
 function Cover({ video, eager = false }: { video: Video; eager?: boolean }) {
   const [broken, setBroken] = useState(false);
@@ -98,9 +147,10 @@ function Cover({ video, eager = false }: { video: Video; eager?: boolean }) {
     : <Film size={27} aria-hidden="true" />;
 }
 
-export function Discovery({ language, active, connected, connectionError, reconnect, rows, downloadChanged, paused, onTasks, onProxy }:
+export function Discovery({ language, active, connected, connectionError, reconnect, rows, downloadChanged, paused, onTasks, onProxy, onSiteAccess, onCheckUpdate }:
   { language: Language; active: boolean; connected: boolean; connectionError: string; reconnect: () => Promise<void>;
-    onProxy: () => void; onTasks: (ids: string[]) => void; rows: QueueRow[]; downloadChanged: () => Promise<void>; paused: boolean }) {
+    onProxy: () => void; onSiteAccess?: (host: string) => void; onCheckUpdate?: () => void;
+    onTasks: (ids: string[]) => void; rows: QueueRow[]; downloadChanged: () => Promise<void>; paused: boolean }) {
   const t = translator(language, discoveryLabels);
   const confirm = useConfirm();
   const previousDialog = useRef<HTMLDialogElement>(null);
@@ -482,6 +532,10 @@ export function Discovery({ language, active, connected, connectionError, reconn
     try { await request("open", { key: video.key }); } catch (error) { setMessage(String(error)); }
   }
 
+  async function openSite(site: string) {
+    try { await request("open-site", { site }); } catch (error) { setMessage(String(error)); }
+  }
+
   async function editCreator(video: Video, target: CreatorAction) {
     const artist = marks[video.key]?.artist;
     if (!artist && !target.startsWith("remove")) return;
@@ -499,10 +553,14 @@ export function Discovery({ language, active, connected, connectionError, reconn
   const here = [...pageKeys].filter(key => selected.has(key)).length;
   const selectionSummary = t("本页 {here} 项 · 其他页面 {other} 项", { here, other: selected.size - here });
   const duplicates = [...selected.keys()].filter(key => receipts[key] === "duplicate");
+  const blacklisted = [...selected.keys()].filter(key => receipts[key] === "blacklist");
   const choiceReady = connected && !loading && !listingCancelled && !failure && (!checking || !options?.skipBlacklist);
   const marquee = useMarquee(active && choiceReady && !!videos.length && !review,
     indices => selectPage(indices.map(index => videos[index])));
   const reason = String(failure?.diagnostic?.reason ?? "");
+  const targetHost = String(failure?.diagnostic?.host ?? (scope?.site ? SITE_HOSTS[scope.site] ?? "" : ""));
+  const hasCfOverride = failure?.diagnostic?.has_cf_override === true;
+  const steps = recoverySteps[reason];
   return <main className="main discovery" hidden={!active}>
     <header className="page-header">
       <div><h1>{t("发现")}</h1><p>{scope?.site ? `${scope.site} · ${t("第 {page} 页", { page: scope.page })}` : t("选择站点查看作品")}</p></div>
@@ -721,7 +779,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
       {listingCancelled ? <section className="discover-state" role="status">
         <h2>{t("已停止加载作品")}</h2>
         {scope && <Button onClick={() => void load(scope)} disabled={!connected}>{t("重试")}</Button>}
-      </section> : failure ? <section className="discover-state" role="alert">
+      </section> : failure ? <section className="discover-state discover-error-card" role="alert">
         <h2>{t("无法加载作品")}{scope && ` · ${scope.site} · ${t("第 {page} 页", { page: scope.page })}`}</h2>
         <p>{t(diagnostics[reason] || (reason === "unknown" ? "未能确定故障原因" : failure.message))}</p>
         {diagnostics[reason] && failure.message
@@ -737,11 +795,19 @@ export function Discovery({ language, active, connected, connectionError, reconn
           {typeof failure.diagnostic.elapsed_ms === "number" &&
             <div><dt>{t("耗时")}</dt><dd>{t("{n} 秒", { n: (failure.diagnostic.elapsed_ms / 1000).toFixed(1) })}</dd></div>}
         </dl>}
-        {!!failure.diagnostic?.retry_after ? <p>{t("建议等待 {n} 秒后重试。", { n: failure.diagnostic.retry_after })}</p>
+        {reason === "challenge" && hasCfOverride && <p className="discover-error-alert" role="alert">
+          {t("已保存的 cf_clearance 可能已过期，或与当前代理出口 IP / 浏览器 User-Agent 不一致，请重新获取或清除后再试。")}
+        </p>}
+        {!!failure.diagnostic?.retry_after ? <p>{t("建议等待 {n} 秒后重试。", { n: String(failure.diagnostic.retry_after) })}</p>
+          : steps?.length ? <ol className="discover-error-steps">{steps.map(step => <li key={step}>{t(step)}</li>)}</ol>
           : <p>{t(recovery[reason] || "请检查网络与代理设置，或在浏览器中确认站点可用。")}</p>}
         <div className="actions">
-          {scope && <Button onClick={() => void load(scope)} disabled={!connected}>{t("重试")}</Button>}
+          {scope && <Button className="primary" onClick={() => void load(scope)} disabled={!connected}>{t("重试")}</Button>}
+          {(reason === "challenge" || reason === "forbidden") && onSiteAccess && CF_OVERRIDE_HOSTS.has(targetHost) &&
+            <Button onClick={() => onSiteAccess(targetHost)}>{t("配置站点凭据")}</Button>}
+          {reason === "page" && onCheckUpdate && <Button onClick={onCheckUpdate}>{t("检查更新")}</Button>}
           <Button onClick={onProxy}>{t("打开代理设置")}</Button>
+          {scope?.site && <Button onClick={() => void openSite(scope.site)} disabled={!connected}>{t("在浏览器中打开站点")}</Button>}
           {failure.diagnostic && <Button onClick={() => {
             void navigator.clipboard.writeText(JSON.stringify(failure.diagnostic, null, 2))
               .then(() => setMessage(t("已复制连接诊断。"))).catch(error => setMessage(String(error)));
@@ -889,6 +955,13 @@ export function Discovery({ language, active, connected, connectionError, reconn
           setMessage("");
           if (!next.size) dialog.current?.close();
         }}>{t("取消选择已有任务（{n}）", { n: duplicates.length })}</Button>}
+        {!!blacklisted.length && <Button disabled={submitting} onClick={() => {
+          const next = new Map(picks.current);
+          blacklisted.forEach(key => next.delete(key));
+          select(next);
+          setMessage("");
+          if (!next.size) dialog.current?.close();
+        }}>{t("取消选择黑名单项（{n}）", { n: blacklisted.length })}</Button>}
       </div>}
       <BatchOptionsPanel language={language} value={single ? singleOptions : batchOptions} onChange={single ? setSingleOptions : setBatchOptions}
         disabled={submitting} folder={single ? { value: singleFolder, onChange: setSingleFolder } : { value: batchDestination, onChange: setBatchDestination }} />
@@ -900,6 +973,9 @@ export function Discovery({ language, active, connected, connectionError, reconn
       {(single ? [single] : [...selected.values()]).some(video => receipts[video.key] === "confirm_creator") && <label>
         <input type="checkbox" checked={allowUnknown} onChange={event => setAllowUnknown(event.target.checked)} /> {t("确认继续下载创作者待确认的作品")}
       </label>}
+      {(single ? [single] : [...selected.values()]).some(video => receipts[video.key] === "unknown_creator") && <p role="note">
+        {t("部分作品暂无法识别创作者，已按「设置 → 追踪 → 无法识别创作者时：暂不提交」拦下；无需关闭黑名单拦截，可改为「询问后提交」以按次放行。")}
+      </p>}
       {review && message && <p role="status">{message}
         {!!batchIds.length && <Button disabled={submitting} onClick={() => {
           dialog.current?.close(); onTasks(batchIds);

@@ -19,7 +19,12 @@ type PrefValue = string | number | boolean | string[];
 type Prefs = Record<string, PrefValue>;
 type Group = "discovery" | "sites" | "tracking" | "download" | "connection" | "subtitles" | "appearance" | "notifications" | "updates" | "migration";
 type Profile = { provider: string; base_url: string; model: string; key_source: string };
-type Site = { host: string; ua: string; has_cookie: boolean; available: string[] };
+type Site = { host: string; ua: string; has_cookie: boolean; cookie_preview?: string; cookie_length?: number; available: string[] };
+type SiteTestResult = {
+  ok: boolean; host: string; status: number; reason: string;
+  elapsed_ms: number; proxy: string; has_cookie: boolean; has_ua: boolean;
+};
+type SiteTestState = { status: "idle" | "testing" | "done"; result?: SiteTestResult; error?: string };
 type Update = { status: string; version: string; latest?: string; automatic?: boolean;
   done?: number; total?: number; error?: string; cancelled?: boolean };
 type UpdateMode = "portable" | "unconfigured" | "signed";
@@ -52,13 +57,14 @@ const proxyStatusLabels: Record<string, string> = {
   pac: "系统使用代理配置脚本（PAC）", invalid: "系统代理地址格式无效", disabled: "系统未启用代理",
 };
 
-export function SettingsPanel({ proxyRequest, trackingRequest, active, connected, profilePath, theme, onTheme, density, onDensity, onGroupChange, language, onLanguage, onDestination, onCompletionPreview, onDisableCompletion, onCloseToTray, onNotifyTrackingNew, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
+export function SettingsPanel({ proxyRequest, siteAccessRequest, updateRequest, trackingRequest, active, connected, profilePath, theme, onTheme, density, onDensity, onGroupChange, language, onLanguage, onDestination, onCompletionPreview, onDisableCompletion, onCloseToTray, onNotifyTrackingNew, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
   { active: boolean; connected: boolean; profilePath?: string; theme: Theme; density: Density; onDensity: (density: Density) => void;
     onGroupChange?: (title: string) => void;
     language: Language; onLanguage: (language: Language) => void; onDestination: (path: string) => void;
     onCompletionPreview: (style: string) => void; onDisableCompletion: () => void;
     onCloseToTray: (enabled: boolean) => void; onNotifyTrackingNew: (enabled: boolean) => void;
     onTheme: (theme: Theme) => void; onDirty: (dirty: boolean) => void; resetSignal: number; trackingRequest: number; proxyRequest: number;
+    siteAccessRequest?: { seq: number; host: string }; updateRequest?: number;
     onUpdate: (version: string) => void; onCloseError: string; reconnect: () => Promise<void> }) {
   const t = translator(language, { ...trackingLabels, ...settingsLabels });
   const confirm = useConfirm();
@@ -76,11 +82,13 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
   const [site, setSite] = useState<Site>();
   const [cookie, setCookie] = useState("");
   const [agent, setAgent] = useState("");
+  const [siteTest, setSiteTest] = useState<SiteTestState>({ status: "idle" });
   const [update, setUpdate] = useState<Update>();
   const [updateMode, setUpdateMode] = useState<UpdateMode>();
   const startup = useRef(false);
   const readID = useRef(0);
   const checkedNotice = useRef("");
+  const preferredSiteHost = useRef("hanime1.me");
   const saveQueue = useRef(Promise.resolve());
   const pendingInstant = useRef<Prefs>({});
   const lastCommitted = useRef<Prefs>({});
@@ -128,7 +136,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
     }
   }, [update, onUpdate]);
 
-  async function load(next: Group = group) {
+  async function load(next: Group = group, siteHost?: string) {
     const read = ++readID.current;
     try {
       const values = await request<Prefs>("settings.get");
@@ -137,7 +145,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
       lastCommitted.current = values;
       setPrefs(Object.keys(pendingInstant.current).length ? { ...values, ...pendingInstant.current } : values);
       if (next === "subtitles") await loadProfile(undefined, read);
-      if (next === "sites") await loadSite("hanime1.me", read);
+      if (next === "sites") await loadSite(siteHost ?? preferredSiteHost.current, read);
     } catch (error) {
       if (read === readID.current) setFeedback({ text: String(error), error: true });
     }
@@ -150,6 +158,15 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
   useEffect(() => {
     if (proxyRequest) void change("connection");
   }, [proxyRequest]);
+  useEffect(() => {
+    if (!siteAccessRequest?.seq) return;
+    preferredSiteHost.current = siteAccessRequest.host || "hanime1.me";
+    if (group !== "sites") void change("sites", preferredSiteHost.current);
+    else if (!dirty) void loadSite(preferredSiteHost.current);
+  }, [siteAccessRequest?.seq]);
+  useEffect(() => {
+    if (updateRequest) void change("updates");
+  }, [updateRequest]);
   useEffect(() => {
     if (!active) return;
     document.querySelector(".preferences .settings-scroll")?.scrollTo(0, 0);
@@ -179,9 +196,19 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
     try {
       const value = await request<Site>("settings.site", { host });
       if (read !== readID.current) return;
-      setSite(value); setAgent(value.ua); setCookie("");
+      setSite(value); setAgent(value.ua); setCookie(""); setSiteTest({ status: "idle" });
     } catch (error) {
       if (read === readID.current) toast(String(error), "error");
+    }
+  }
+
+  async function runSiteTest(host: string) {
+    setSiteTest({ status: "testing" });
+    try {
+      const result = await request<SiteTestResult>("settings.test-site", { host });
+      setSiteTest({ status: "done", result });
+    } catch (error) {
+      setSiteTest({ status: "done", error: String(error) });
     }
   }
 
@@ -196,7 +223,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
     } finally { setBusy(false); }
   }
 
-  async function change(next: Group) {
+  async function change(next: Group, siteHost?: string) {
     if (next === group || busy) return;
     if (dirty && !(await confirm({
       title: t("设置有未保存的修改"),
@@ -208,7 +235,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
     setGroup(next);
     setDraft({}); setFeedback(undefined);
     setProfile(undefined); setSite(undefined); setCookie(""); setAgent("");
-    void load(next);
+    void load(next, siteHost);
   }
 
   function edit(key: string, value: PrefValue) {
@@ -342,9 +369,34 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
     />
   );
   const proxyAddress = String(value("proxy_url") ?? "");
+  const trimmedUa = agent.trim();
+  const badUa = !!trimmedUa && (
+    trimmedUa.length < 8
+    || trimmedUa.length > 512
+    || !/^[\x20-\x7e]+$/.test(trimmedUa)
+    || /^(user-agent:|https?:\/\/)/i.test(trimmedUa)
+    || /^["']|["']$/.test(trimmedUa)
+    || /[<>]/.test(trimmedUa)
+  );
   const credential = trimmedCookie.replace(/^cf_clearance=/i, "");
-  const badCookie = !!trimmedCookie && (!credential || /[\s;,]/.test(credential)
-    || /^(cookie:|https?:|cf_clearance=)/i.test(credential) || /^[^=]+=.+/.test(credential));
+  const badCookie = !!trimmedCookie && (
+    /[\s;,"'<>]/.test(trimmedCookie)
+    || /^(cookie:|https?:\/\/)/i.test(trimmedCookie)
+    || credential.length < 6
+    || credential.length > 2048
+    || !/^[A-Za-z0-9._~:/+\-]+={0,2}$/.test(credential)
+  );
+  const siteTestReasonLabels: Record<string, string> = {
+    challenge: "仍触发人机验证（请确认出口 IP 与浏览器一致，或重新获取 cf_clearance 与 User-Agent）",
+    rate: "触发站点限频（HTTP 429），请稍后再试",
+    forbidden: "站点拒绝访问（HTTP 403/401）",
+    tls: "安全连接 / 证书校验失败",
+    proxy: "代理连接失败，请核对「设置 → 连接」",
+    timeout: "连接超时",
+    network: "网络连接失败",
+    server: "站点服务器暂时不可用",
+    http: "站点返回了 HTTP 错误",
+  };
   const disabled = busy || !connected;
   const canInstall = updateMode === "signed";
   const updateBusy = ["checking", "downloading"].includes(update?.status ?? "");
@@ -592,13 +644,27 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
         {group === "sites" && site && <form className="settings-form" onSubmit={event => {
           event.preventDefault();
           void perform(async () => {
-            if (badCookie) return;
-            const saved = await request<Site>("settings.save-site", { values: { host: site.host, ua: agent, ...(credential ? { cookie: credential } : {}) } });
+            if (badCookie || badUa) return;
+            const saved = await request<Site>("settings.save-site", { values: { host: site.host, ua: trimmedUa, ...(credential ? { cookie: credential } : {}) } });
             setSite(saved); setAgent(saved.ua); setCookie("");
-          }, t("站点访问设置已保存。"));
+            void runSiteTest(saved.host);
+          }, t("站点访问设置已保存，正在测试访问…"));
         }}>
           <fieldset disabled={disabled} className="settings-sections-stack">
             <SettingSection title={t("域名访问凭据")}>
+              <div className="site-cred-summary" role="status">
+                <span className="site-cred-pill" data-active={site.ua ? "true" : undefined}>
+                  {t(site.ua ? "User-Agent：已配置" : "User-Agent：未配置")}
+                </span>
+                <span className="site-cred-pill" data-active={site.has_cookie ? "true" : undefined}>
+                  {site.has_cookie
+                    ? t("cf_clearance：已配置 · {preview}（{n} 字符）", {
+                      preview: site.cookie_preview || "••••",
+                      n: site.cookie_length ?? 0,
+                    })
+                    : t("cf_clearance：未配置")}
+                </span>
+              </div>
               <SettingRow
                 label={t("站点")}
                 description={t("仅为选中的域名设置浏览器标识和 Cookie。网络代理在「连接」中统一设置。")}
@@ -622,36 +688,82 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
                   {choices(site.available.map(host => [host, host]))}
                 </select>
               </SettingRow>
-              <SettingRow label={t("浏览器标识（User-Agent，可选）")} stacked>
+              <SettingRow
+                label={t("浏览器标识（User-Agent，可选）")}
+                help={help("在已通过验证的浏览器按 F12 → 控制台输入 navigator.userAgent 回车，复制引号内整段字符串（也可在网络请求标头复制 user-agent）。")}
+                description={badUa ? (
+                  <span role="alert" style={{ color: "var(--warning)" }}>
+                    {t("格式不正确：需为 8–512 位单行英文字符，不含引号或 user-agent: 前缀。示例：Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36")}
+                  </span>
+                ) : t("示例：Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36")}
+                stacked
+              >
                 <input
                   className="v-input v-input-full"
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={badUa}
                   aria-label={t("浏览器标识（User-Agent，可选）")}
                   value={agent}
+                  placeholder="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
                   onChange={event => setAgent(event.target.value)}
                 />
               </SettingRow>
               <SettingRow
                 label="Cookie · cf_clearance"
-                help={help("可留空。仅填写该域名的 cf_clearance 值，不要粘贴密码或整段 Cookie。")}
+                help={help("cf_clearance 为 HttpOnly Cookie，无法用 document.cookie 读取。请在已通过验证的浏览器按 F12 → 应用程序 → Cookie → 选择当前域名，双击复制 cf_clearance 的值（也可从网络请求标头 cookie 中提取）。")}
                 description={trimmedCookie ? (
                   <span role="status" data-tone={badCookie ? "warn" : "ok"}
                     style={{ color: badCookie ? "var(--warning)" : "var(--success)" }}>
-                    {t(badCookie ? "格式不正确，请检查凭据。" : "格式检查通过，尚未验证站点是否接受。")}
+                    {t(badCookie
+                      ? "格式不正确：请仅粘贴值本身（6–2048 位，不含空格、分号、引号或整段 Cookie）。示例：AbCdEf123456_xyz-789.012"
+                      : "格式检查通过，点击保存后将自动测试访问。")}
                   </span>
-                ) : t("可留空。仅填写该域名的 cf_clearance 值，不要粘贴密码或整段 Cookie。")}
+                ) : site.has_cookie ? (
+                  <span className="site-cred-saved" role="status">
+                    {t("已保存：{preview}（{n} 字符）。留空保存会保留原值，填入新值可替换。", {
+                      preview: site.cookie_preview || "••••",
+                      n: site.cookie_length ?? 0,
+                    })}
+                  </span>
+                ) : t("示例：AbCdEf123456_xyz-789.012（留空保存即不配置；若粘贴 cf_clearance=xxx 也会自动提取值）。")}
                 stacked
               >
                 <input
                   className="v-input v-input-full"
-                  type="password"
+                  type="text"
                   autoComplete="off"
+                  spellCheck={false}
                   aria-invalid={badCookie}
                   aria-label={t("站点凭据")}
                   value={cookie}
-                  placeholder={t(site.has_cookie ? "已保存，留空保留" : "可留空")}
+                  placeholder={site.has_cookie
+                    ? t("已保存 {preview}，输入新值可替换", { preview: site.cookie_preview || "••••" })
+                    : "AbCdEf123456_xyz-789.012"}
                   onChange={event => setCookie(event.target.value)}
                 />
               </SettingRow>
+              {siteTest.status !== "idle" && (
+                <div className="site-test-result" role="status"
+                  data-state={siteTest.status === "testing" ? "testing" : siteTest.result?.ok ? "ok" : "error"}>
+                  {siteTest.status === "testing" ? (
+                    <span>{t("正在使用当前配置测试访问 {host}…", { host: site.host })}</span>
+                  ) : siteTest.error ? (
+                    <span>{t("访问测试失败：{error}", { error: siteTest.error })}</span>
+                  ) : siteTest.result?.ok ? (
+                    <span>{t("访问测试通过：{host} · HTTP {status} · {sec} 秒", {
+                      host: siteTest.result.host,
+                      status: siteTest.result.status,
+                      sec: (siteTest.result.elapsed_ms / 1000).toFixed(2),
+                    })}</span>
+                  ) : (
+                    <span>{t("访问测试未通过：{reason}", {
+                      reason: t(siteTestReasonLabels[siteTest.result?.reason || ""] || "网络或站点响应异常"),
+                    })}{siteTest.result?.status ? ` (HTTP ${siteTest.result.status})` : ""}</span>
+                  )}
+                </div>
+              )}
             </SettingSection>
           </fieldset>
           <footer className="settings-footer-bar">
@@ -664,11 +776,13 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
                   danger: true,
                 })) void perform(async () => {
                   const saved = await request<Site>("settings.save-site", { values: { host: site.host, clear: true } });
-                  setSite(saved); setAgent(saved.ua); setCookie("");
+                  setSite(saved); setAgent(saved.ua); setCookie(""); setSiteTest({ status: "idle" });
                 }, t("站点访问设置已清除。"));
               })();
             }}>{t("清除站点设置")}</Button>
-            <Button className="primary" type="submit" disabled={disabled || !siteDirty || badCookie}>{t("保存站点设置")}</Button>
+            <Button type="button" disabled={disabled || siteTest.status === "testing" || siteDirty}
+              onClick={() => void runSiteTest(site.host)}>{t("测试访问")}</Button>
+            <Button className="primary" type="submit" disabled={disabled || !siteDirty || badCookie || badUa}>{t("保存站点设置")}</Button>
           </footer>
         </form>}
 

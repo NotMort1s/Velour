@@ -218,13 +218,13 @@ async fn core_request(app: tauri::AppHandle, method: String, params: Value) -> R
         | "tasks.confirm-creator" | "tasks.product" | "tasks.undo-remove" | "tasks.save" | "tasks.open-destination"
         | "browse.previous" | "browse.filters" | "browse.scan" | "browse.scan-status"
         | "browse.options" | "browse.load" | "browse.status" | "browse.credits" | "browse.cancel"
-        | "browse.select" | "browse.submit" | "browse.open" | "browse.creator"
+        | "browse.select" | "browse.submit" | "browse.open" | "browse.open-site" | "browse.creator"
         | "tracking.status" | "tracking.refresh" | "tracking.check" | "tracking.cancel"
         | "tracking.identify" | "tracking.scan" | "tracking.resolve" | "tracking.apply"
         | "tracking.author" | "tracking.clear" | "tracking.submit" | "tracking.ignore"
         | "tracking.settings" | "tracking.assign"
         | "settings.get" | "settings.save" | "settings.system-proxy"
-        | "settings.translation" | "settings.save-translation" | "settings.site" | "settings.save-site"
+        | "settings.translation" | "settings.save-translation" | "settings.site" | "settings.save-site" | "settings.test-site"
         | "updates.startup" | "updates.status" | "updates.check" | "updates.open"
         | "updates.download" | "updates.cancel") {
         return Err("此操作没有开放给界面。".into());

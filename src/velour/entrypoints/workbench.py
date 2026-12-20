@@ -192,6 +192,8 @@ class Workbench:
             return browser.submit(params)
         if method == 'browse.open':
             return browser.open_work(params.get('key'))
+        if method == 'browse.open-site':
+            return browser.open_site(params.get('site'))
         if method == 'browse.creator':
             result = browser.edit_creator(params)
             if self.tracking:

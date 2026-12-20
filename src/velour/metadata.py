@@ -4,7 +4,7 @@ from __future__ import annotations
 
 
 PRODUCT_NAME = "Velour"
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 COMPANY_NAME = "Velour (NotMort1s)"
 GITHUB_REPOSITORY = "NotMort1s/Velour"
 

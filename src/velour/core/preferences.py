@@ -176,12 +176,52 @@ def save_translation(values):
     return read_translation(provider)
 
 
+def _mask_cookie(value):
+    text = str(value or '')
+    if not text:
+        return ''
+    return f'{text[:4]}…{text[-4:]}' if len(text) >= 12 else '••••'
+
+
+def _validate_cf_ua(raw):
+    ua = str(raw or '').strip()
+    if not ua:
+        return ''
+    if (len(ua) < 8 or len(ua) > 512
+            or not re.fullmatch(r'[\x20-\x7e]+', ua)
+            or re.match(r'^(?:user-agent:|https?://)', ua, re.IGNORECASE)
+            or ua[0] in '"\'' or ua[-1] in '"\''
+            or '<' in ua or '>' in ua):
+        raise ValueError(
+            'User-Agent 格式无效。请填写单行浏览器标识（8–512 位可见英文字符，不含引号或 user-agent: 前缀），'
+            '例如：Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36')
+    return ua
+
+
+def _validate_cf_cookie(raw):
+    text = str(raw or '').strip()
+    if not text:
+        return ''
+    if re.search(r'[\s;,"\'<>]', text) or re.match(r'^(?:cookie:|https?://)', text, re.IGNORECASE):
+        raise ValueError(
+            'cf_clearance 格式无效。请仅粘贴该字段的值（不要粘贴整段 Cookie、引号或空格），'
+            '例如：AbCdEf123456_xyz-789.012')
+    value = re.sub(r'^cf_clearance=', '', text, count=1, flags=re.IGNORECASE)
+    if not (6 <= len(value) <= 2048) or not re.fullmatch(r'[A-Za-z0-9._~:/+\-]+={0,2}', value):
+        raise ValueError(
+            'cf_clearance 格式无效。长度需为 6–2048 位且仅含字母、数字及 ._~:/+-= 字符，'
+            '例如：AbCdEf123456_xyz-789.012')
+    return value
+
+
 def read_cloudflare(host='jable.tv'):
     override = config.get_cf_override(host) or {}
+    cookie = override.get('cookie', '')
     available = sorted({host, 'hanime1.me', *config.cf_override_hosts(),
                         *(domain for domains in config.MIRRORS.values() for domain in domains)})
     # Cookies are never filled back into the editable/display model.
-    return dict(host=host, has_cookie=bool(override.get('cookie')), ua=override.get('ua', ''),
+    return dict(host=host, has_cookie=bool(cookie), cookie_preview=_mask_cookie(cookie),
+                cookie_length=len(cookie), ua=override.get('ua', ''),
                 hosts=config.cf_override_hosts(), available=available)
 
 
@@ -199,15 +239,13 @@ def save_cloudflare(values):
             entry = {}
         else:
             if values.get('cookie') is not None:
-                cookie = config._parse_cf_clearance(values['cookie'])
+                cookie = _validate_cf_cookie(values['cookie'])
                 if cookie:
                     entry['cookie'] = cookie
                 else:
                     entry.pop('cookie', None)
             if 'ua' in values:
-                ua = str(values['ua']).strip()
-                if any(ord(char) < 32 or ord(char) == 127 for char in ua):
-                    raise ValueError('User-Agent must be a single line')
+                ua = _validate_cf_ua(values['ua'])
                 if ua:
                     entry['ua'] = ua
                 else:
@@ -219,3 +257,78 @@ def save_cloudflare(values):
         config._write_cf_snapshot(snapshot)
         config.CF_OVERRIDES = snapshot
     return read_cloudflare(host)
+
+
+def test_site_access(host):
+    import time
+    import requests
+    from velour.sites.base import _is_cf_interstitial
+
+    normalized = str(host or '').strip().lower().rstrip('.')
+    allowed = {'hanime1.me', 'huangguoai.com', 'pornhub.com'} | {
+        domain for domains in config.MIRRORS.values() for domain in domains
+    }
+    if normalized not in allowed:
+        raise ValueError('暂不支持测试该域名。')
+    override = config.get_cf_override(normalized) or {}
+    proxy_mode = config.get_proxy_mode()
+    proxy_kwargs = config.proxy_request_kwargs()
+    headers = {}
+    if override.get('ua'):
+        headers['User-Agent'] = override['ua']
+    cookies = {'cf_clearance': override['cookie']} if override.get('cookie') else None
+    url = f'https://{normalized}/'
+    started = time.monotonic()
+    status = 0
+    reason = 'ok'
+    try:
+        try:
+            from curl_cffi import requests as cffi_requests
+            session = cffi_requests.Session(impersonate='chrome')
+        except ImportError:
+            session = requests.Session()
+        try:
+            response = session.get(
+                url, headers=headers, cookies=cookies, timeout=12, allow_redirects=True, **proxy_kwargs
+            )
+            status = int(getattr(response, 'status_code', 0) or 0)
+            if _is_cf_interstitial(response):
+                reason = 'challenge'
+            elif status == 429:
+                reason = 'rate'
+            elif status in (401, 403):
+                reason = 'forbidden'
+            elif status >= 500:
+                reason = 'server'
+            elif status >= 400:
+                reason = 'http'
+            else:
+                reason = 'ok'
+        finally:
+            try:
+                session.close()
+            except Exception:
+                pass
+    except Exception as error:
+        code = getattr(error, 'code', 0)
+        message = str(error).lower()
+        name = type(error).__name__.lower()
+        if code in (35, 51, 58, 60, 77, 83, 90, 91) or 'ssl' in name or 'certificate' in message:
+            reason = 'tls'
+        elif code in (5, 97) or 'proxy' in name:
+            reason = 'proxy'
+        elif code == 28 or 'timeout' in name or 'timed out' in message:
+            reason = 'timeout'
+        else:
+            reason = 'network'
+    elapsed_ms = round((time.monotonic() - started) * 1000)
+    return {
+        'ok': reason == 'ok',
+        'host': normalized,
+        'status': status,
+        'reason': reason,
+        'elapsed_ms': elapsed_ms,
+        'proxy': proxy_mode,
+        'has_cookie': bool(override.get('cookie')),
+        'has_ua': bool(override.get('ua')),
+    }
