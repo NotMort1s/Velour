@@ -530,6 +530,24 @@ test("settings uses grouped cards, instant-save switches/segmented controls with
   await page.locator(".v-toast-viewport").getByText("设置已保存。").first().waitFor();
   await page.waitForFunction(() => window.settingsSaves.some(item => item.group === "appearance" && item.values.theme === "light"));
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains("light")), true);
+
+  for (const tabName of ["下载", "发现"]) {
+    await page.locator(".rail").getByRole("button", { name: tabName, exact: true }).click();
+    const colors = await page.locator("main:not([hidden]) .group:has(> div > input)").first().evaluate(wrapper => {
+      const input = wrapper.querySelector("input");
+      return {
+        wrapperBg: getComputedStyle(wrapper).backgroundColor,
+        inputBg: getComputedStyle(input).backgroundColor,
+      };
+    });
+    const match = colors.wrapperBg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    assert(match && Number(match[1]) > 220 && Number(match[2]) > 220 && Number(match[3]) > 220,
+      `SearchInput wrapper not light on ${tabName}: ${colors.wrapperBg}`);
+    assert.equal(colors.inputBg, "rgba(0, 0, 0, 0)",
+      `SearchInput inner input should be transparent on ${tabName}: ${colors.inputBg}`);
+  }
+  await page.locator(".rail").getByRole("button", { name: "设置", exact: true }).click();
 
   await page.setViewportSize({ width: 640, height: 460 });
   const overflow = await prefsPane.locator(".settings-content").evaluate(el => el.scrollWidth - el.clientWidth);

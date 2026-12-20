@@ -29,6 +29,31 @@
   --danger-solid: #d9464f;
   --danger-bg: rgba(244, 115, 115, 0.14);
   --popover-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --color-accent: var(--accent);
+  --color-ink: var(--ink);
+  --color-ink-dull: var(--muted);
+  --color-ink-faint: #7c879e;
+  --color-app: var(--canvas);
+  --color-app-box: var(--panel);
+  --color-app-dark-box: var(--rail);
+  --color-app-darker-box: var(--canvas);
+  --color-app-light-box: var(--elevated);
+  --color-app-overlay: var(--elevated);
+  --color-app-input: var(--panel);
+  --color-app-focus: var(--control);
+  --color-app-line: var(--line);
+  --color-app-button: var(--control);
+  --color-app-divider: var(--line);
+  --color-app-selected: var(--selection);
+  --color-app-selected-item: var(--selection);
+  --color-app-hover: var(--control);
+  --color-app-active: var(--control-active);
+  --color-menu: var(--elevated);
+  --color-menu-line: var(--line);
+  --color-menu-ink: var(--ink);
+  --color-menu-faint: var(--muted);
+  --color-menu-hover: var(--control);
+  --color-menu-selected: var(--selection);
   font-family: "Segoe UI Variable", "Microsoft YaHei UI", system-ui, sans-serif;
   color: var(--ink);
   background: var(--canvas);
@@ -60,6 +85,31 @@
   --danger-solid: #c62828;
   --danger-bg: rgba(198, 40, 40, 0.09);
   --popover-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  --color-accent: var(--accent);
+  --color-ink: var(--ink);
+  --color-ink-dull: var(--muted);
+  --color-ink-faint: #7b8498;
+  --color-app: var(--canvas);
+  --color-app-box: var(--panel);
+  --color-app-dark-box: var(--rail);
+  --color-app-darker-box: var(--canvas);
+  --color-app-light-box: var(--elevated);
+  --color-app-overlay: var(--elevated);
+  --color-app-input: var(--panel);
+  --color-app-focus: var(--control);
+  --color-app-line: var(--line);
+  --color-app-button: var(--panel);
+  --color-app-divider: var(--line);
+  --color-app-selected: var(--selection);
+  --color-app-selected-item: var(--selection);
+  --color-app-hover: var(--control);
+  --color-app-active: var(--control-active);
+  --color-menu: var(--elevated);
+  --color-menu-line: var(--line);
+  --color-menu-ink: var(--ink);
+  --color-menu-faint: var(--muted);
+  --color-menu-hover: var(--control);
+  --color-menu-selected: var(--selection);
 }
 
 * { box-sizing: border-box; }
@@ -154,7 +204,19 @@ h2 { margin: 0; font-weight: 600; }
 .main button, .inspector button { color: var(--ink); }
 .main .primary { background: var(--accent); color: var(--accent-ink); display: inline-flex; gap: 6px; align-items: center; font-weight: 650; }
 .main .primary:hover:enabled { filter: brightness(1.12); }
-.main textarea, .toolbar input { color: var(--ink); background: var(--panel); border-color: var(--line); }
+.main textarea, .discover-dialog textarea { color: var(--ink); background: var(--panel); border-color: var(--line); }
+.group:has(> div > input) {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--ink);
+}
+.group:has(> div > input) > div > input {
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+}
+.group:has(> div > input) > div > input::placeholder { color: var(--muted); opacity: .82; }
+.group:has(> div > input) svg { color: var(--muted); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 26px 14px; }
 .toolbar > :first-child { max-width: 252px; }
 .filters, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
@@ -637,7 +699,7 @@ button.mark-artist:hover { background: var(--accent); color: var(--accent-ink); 
 .discover-diagnostic dd { margin: 3px 0 0; color: var(--ink); }
 .discover-pagination { justify-content: center; padding-top: 9px; border-top: 1px solid var(--line); }
 .page-jump { display: flex; align-items: center; gap: 6px; }
-.page-jump input { width: 6em; padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; }
+.page-jump input { width: 6em; padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
 .browse-tag-option { width: 100%; justify-content: space-between; }
 .discover-dialog {
   margin: auto;

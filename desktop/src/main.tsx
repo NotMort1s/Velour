@@ -414,6 +414,7 @@ function App() {
       const effective = light ? "light" : "dark";
       document.documentElement.dataset.theme = effective;
       document.documentElement.classList.toggle("dark", !light);
+      document.documentElement.classList.toggle("light", light);
       void invoke("set_window_theme", { theme: effective }).catch(() => {});
     };
     apply();
