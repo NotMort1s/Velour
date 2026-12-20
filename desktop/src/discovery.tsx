@@ -1,6 +1,7 @@
+import { useMarquee } from "./marquee";
 import { Button, SearchInput } from "@spacedrive/primitives";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronLeft, ChevronRight, Download, ExternalLink, Film, LayoutGrid, RefreshCw, SlidersHorizontal, Tags, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, ExternalLink, Film, SquareDashedMousePointer, LayoutGrid, RefreshCw, SlidersHorizontal, Tags, X } from "lucide-react";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 
 import { BatchOptionsPanel, batchPayload, type BatchOptions } from "./batch-options";
@@ -33,13 +34,13 @@ type CardStyle = {
 
 const CARD_STYLE_KEY = "uav-discovery-card-style-v1";
 const DEFAULT_CARD_STYLE: CardStyle = {
-  size: 224,
-  titlePosition: "below",
+  size: 328,
+  titlePosition: "overlay",
   actionsPosition: "overlay",
   showCreatorButton: false,
 };
 const CARD_PRESETS: Array<{ id: string; label: string; style: CardStyle }> = [
-  { id: "poster", label: "沉浸悬浮", style: { size: 248, titlePosition: "overlay", actionsPosition: "overlay", showCreatorButton: false } },
+  { id: "poster", label: "沉浸悬浮", style: { size: 328, titlePosition: "overlay", actionsPosition: "overlay", showCreatorButton: false } },
   { id: "classic", label: "经典工作台", style: { size: 224, titlePosition: "below", actionsPosition: "below", showCreatorButton: false } },
   { id: "compact", label: "紧凑多列", style: { size: 184, titlePosition: "overlay", actionsPosition: "overlay", showCreatorButton: false } },
 ];
@@ -78,6 +79,8 @@ const diagnostics: Record<string, string> = {
 const connectionModes: Record<string, string> = { direct: "直连", system: "跟随系统", manual: "手动代理" };
 const connectionStages: Record<string, string> = { listing: "读取作品列表", session: "建立站点会话" };
 const recovery: Record<string, string> = {
+  dns: "域名解析失败，请检查 DNS 或代理的域名解析设置。",
+  tls: "安全连接失败，请检查系统时间和站点证书。",
   timeout: "可在「设置 → 连接」核对代理方式，再重试。",
   network: "可先用浏览器确认站点是否可访问，再核对应用的连接设置。",
   proxy: "请在「设置 → 连接」核对代理状态与地址。",
@@ -94,9 +97,9 @@ function Cover({ video, eager = false }: { video: Video; eager?: boolean }) {
     : <Film size={27} aria-hidden="true" />;
 }
 
-export function Discovery({ language, active, connected, connectionError, reconnect, rows, downloadChanged, paused, onTasks }:
+export function Discovery({ language, active, connected, connectionError, reconnect, rows, downloadChanged, paused, onTasks, onProxy }:
   { language: Language; active: boolean; connected: boolean; connectionError: string; reconnect: () => Promise<void>;
-    onTasks: (ids: string[]) => void; rows: QueueRow[]; downloadChanged: () => Promise<void>; paused: boolean }) {
+    onProxy: () => void; onTasks: (ids: string[]) => void; rows: QueueRow[]; downloadChanged: () => Promise<void>; paused: boolean }) {
   const t = translator(language, discoveryLabels);
   const previousDialog = useRef<HTMLDialogElement>(null);
   const scanDialog = useRef<HTMLDialogElement>(null);
@@ -130,6 +133,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
   const [jumpPage, setJumpPage] = useState("");
   const [selected, setSelected] = useState(new Map<string, Video>());
   const picks = useRef(selected);
+  const [cleared, setCleared] = useState<Map<string, Video>>();
   const write = useRef(Promise.resolve());
   const [single, setSingle] = useState<Video>();
   const [singleOptions, setSingleOptions] = useState<BatchOptions>({});
@@ -263,6 +267,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
       ready.current = false;
       setLoading(false);
       setChecking(false);
+      setCleared(undefined);
       return;
     }
     if (!active || ready.current) return;
@@ -273,6 +278,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
       setOptions(value);
       picks.current = new Map((value.current ?? []).map(video => [video.key, video]));
       setSelected(picks.current);
+      setCleared(undefined);
       return load({ site: value.site, page: 1, category: "", query: "", filters: {} });
     }).catch(error => {
       if (serial.current !== startup) return;
@@ -298,6 +304,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
       setOptions(value);
       picks.current = new Map((value.current ?? []).map(video => [video.key, video]));
       setSelected(picks.current);
+      setCleared(undefined);
       previousDialog.current?.close();
     } catch (problem) {
       previousDialog.current?.close();
@@ -359,8 +366,11 @@ export function Discovery({ language, active, connected, connectionError, reconn
     finally { setScanning(""); scanDialog.current?.close(); }
   }
 
-  function select(next: Map<string, Video>) {
+  function select(next: Map<string, Video>, undo?: Map<string, Video>) {
     if (next.size > 4000) { setMessage(t("已达 4000 项选择上限")); return; }
+    setCleared(undo);
+    setReceipts(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => next.has(key))));
+    setMessage("");
     setAllowUnknown(false);
     setSubmittedKeys([]);
     picks.current = next;
@@ -369,33 +379,52 @@ export function Discovery({ language, active, connected, connectionError, reconn
       await request("select", { keys: [...next.keys()] });
     });
     write.current = operation;
-    void operation.catch(error => setMessage(String(error)));
+    void operation.catch(async error => {
+      if (write.current === operation) {
+        try {
+          const synced = await request<Options>("options");
+          if (write.current === operation) {
+            setOptions(synced);
+            picks.current = new Map((synced.current ?? []).map(video => [video.key, video]));
+            setSelected(picks.current);
+            if (undo === undefined) setCleared(undefined);
+          }
+        } catch { /* keep error feedback from original failure */ }
+      }
+      setMessage(String(error));
+    });
   }
 
   function toggle(video: Video) {
     const next = new Map(picks.current);
-    if (next.has(video.key)) next.delete(video.key); else next.set(video.key, video);
+    if (next.has(video.key)) next.delete(video.key);
+    else next.set(video.key, video);
     select(next);
   }
 
-  function selectPage() {
+  function skipBulk(video: Video) {
+    const mark = marks[video.key];
+    return (options?.skipDownloaded && (history.get(video.key) === "past" || mark?.local))
+      || (options?.skipBlacklist && (mark?.membership === "black" || (creditsIncomplete && !mark?.checked)));
+  }
+
+  function selectPage(items: Video[] = videos) {
     const next = new Map(picks.current);
     let skipped = 0;
-    for (const video of listing?.videos ?? []) {
-      if ((options?.skipDownloaded && (history.get(video.key) === "past" || marks[video.key]?.local))
-          || (options?.skipBlacklist && (marks[video.key]?.membership === "black"
-            || (creditsIncomplete && !marks[video.key]?.checked)))) {
+    for (const video of items) {
+      if (skipBulk(video)) {
         skipped++;
       } else {
         next.set(video.key, video);
       }
     }
     if (next.size > 4000) { setMessage(t("已达 4000 项选择上限")); return; }
-    select(next);
+    if (next.size !== picks.current.size) select(next);
     setMessage(skipped ? t("本页跳过 {n} 项，已保留之前的选择。", { n: skipped }) : "");
   }
 
   async function submit(start: boolean) {
+    setCleared(undefined);
     setSubmitting(true);
     setSubmittedKeys([]);
     setMessage("");
@@ -446,12 +475,19 @@ export function Discovery({ language, active, connected, connectionError, reconn
     } catch (error) { decision.current?.close(); setMessage(String(error)); }
   }
 
-  const videos = listing?.videos ?? [];
+  const videos = loading || failure || listingCancelled ? [] : listing?.videos ?? [];
+  const pageKeys = new Set(videos.map(video => video.key));
+  const here = [...pageKeys].filter(key => selected.has(key)).length;
+  const selectionSummary = t("本页 {here} 项 · 其他页面 {other} 项", { here, other: selected.size - here });
+  const duplicates = [...selected.keys()].filter(key => receipts[key] === "duplicate");
   const choiceReady = connected && !loading && !listingCancelled && !failure && (!checking || !options?.skipBlacklist);
+  const marquee = useMarquee(active && choiceReady && !!videos.length && !review,
+    indices => selectPage(indices.map(index => videos[index])));
+  const reason = String(failure?.diagnostic?.reason ?? "");
   return <main className="main discovery" hidden={!active}>
     <header className="page-header">
       <div><h1>{t("发现")}</h1><p>{scope?.site ? `${scope.site} · ${t("第 {page} 页", { page: scope.page })}` : t("选择站点查看作品")}</p></div>
-      <Button className="primary" disabled={!selected.size || !connected} onClick={() => { setReceipts({}); setReview(true); }}>
+      <Button className="primary" disabled={!selected.size || !connected} onClick={() => { setMessage(""); setSubmittedKeys([]); setReview(true); }}>
         {t("审核选择")}{selected.size ? ` · ${selected.size}` : ""}
       </Button>
     </header>
@@ -619,13 +655,15 @@ export function Discovery({ language, active, connected, connectionError, reconn
       {!!(options?.draft.length || options?.unavailable?.length) &&
         <Button onClick={() => previousDialog.current?.showModal()}>{t("上次选择")} ({(options?.draft.length ?? 0) + (options?.unavailable?.length ?? 0)})</Button>}
       <Button disabled={!choiceReady || !videos.length} onClick={() => void selectResults()}>{t("全选筛选结果")}</Button>
-      <Button disabled={!selected.size || !connected} onClick={() => select(new Map())}>{t("清除全部选择")}</Button>
-      <Button disabled={!choiceReady || !videos.length} onClick={selectPage}>{t("全选本页")}</Button>
+      {!!selected.size && <span className="selection-count" role="status">{selectionSummary}</span>}
+      <Button disabled={!choiceReady || !videos.length} onClick={() => selectPage()}>{t("全选本页")}</Button>
       <Button disabled={loading || !!failure || listingCancelled || !videos.some(video => selected.has(video.key))} onClick={() => {
         const next = new Map(picks.current);
         videos.forEach(video => next.delete(video.key));
         select(next);
       }}>{t("取消本页选择")}</Button>
+      {cleared ? <Button disabled={!connected} onClick={() => select(cleared)}>{t("撤销清空（{n}）", { n: cleared.size })}</Button>
+        : <Button disabled={!selected.size || !connected} onClick={() => select(new Map(), picks.current)}>{t("清除全部选择")}</Button>}
       {loading && <Button onClick={() => cancelLoad(false)}>{t("停止加载")}</Button>}
       {checking && <>
         <span role="status" className="discover-credit-status">
@@ -641,14 +679,22 @@ export function Discovery({ language, active, connected, connectionError, reconn
       {!!batchIds.length && <Button onClick={() => onTasks(batchIds)}>{t("查看本批任务")}</Button>}
     </div>}
     {options?.draftError && <div className="notice" role="status">{t("上次选择无法读取。草稿文件已保留。")}</div>}
-    <div className="discover-body" ref={grid} aria-busy={loading}>
+    <div className="discover-body" ref={grid} {...marquee.handlers} data-marquee={marquee.shift} aria-busy={loading}>
+      {marquee.shift && <span role="status" className="marquee-mode"><SquareDashedMousePointer size={16}/>Shift · {t("拖动框选")}</span>}
+      {marquee.box && <div className="marquee-box" style={marquee.box} />}
+
       {listingCancelled ? <section className="discover-state" role="status">
         <h2>{t("已停止加载作品")}</h2>
         {scope && <Button onClick={() => void load(scope)} disabled={!connected}>{t("重试")}</Button>}
       </section> : failure ? <section className="discover-state" role="alert">
-        <h2>{t("无法加载作品")}</h2>
-        <p>{t(diagnostics[String(failure.diagnostic?.reason)] || failure.message)}</p>
+        <h2>{t("无法加载作品")}{scope && ` · ${scope.site} · ${t("第 {page} 页", { page: scope.page })}`}</h2>
+        <p>{t(diagnostics[reason] || (reason === "unknown" ? "未能确定故障原因" : failure.message))}</p>
+        {diagnostics[reason] && failure.message
+          && !["请求失败。请查看连接诊断或稍后重试。", "站点列表请求超时。"].includes(failure.message)
+          && failure.message !== t(diagnostics[reason]) &&
+          <p className="failure-detail">{t(failure.message)}</p>}
         {failure.diagnostic && <dl className="discover-diagnostic">
+          {failure.diagnostic.type && <div><dt>{t("错误类型")}</dt><dd>{failure.diagnostic.type}</dd></div>}
           {failure.diagnostic.site && <div><dt>{t("站点")}</dt><dd>{failure.diagnostic.site}</dd></div>}
           {failure.diagnostic.stage && <div><dt>{t("阶段")}</dt><dd>{t(connectionStages[String(failure.diagnostic.stage)] || String(failure.diagnostic.stage))}</dd></div>}
           {failure.diagnostic.proxy && <div><dt>{t("连接方式")}</dt><dd>{t(connectionModes[String(failure.diagnostic.proxy)] || String(failure.diagnostic.proxy))}</dd></div>}
@@ -657,9 +703,10 @@ export function Discovery({ language, active, connected, connectionError, reconn
             <div><dt>{t("耗时")}</dt><dd>{t("{n} 秒", { n: (failure.diagnostic.elapsed_ms / 1000).toFixed(1) })}</dd></div>}
         </dl>}
         {!!failure.diagnostic?.retry_after ? <p>{t("建议等待 {n} 秒后重试。", { n: failure.diagnostic.retry_after })}</p>
-          : recovery[String(failure.diagnostic?.reason)] && <p>{t(recovery[String(failure.diagnostic?.reason)])}</p>}
+          : <p>{t(recovery[reason] || "请检查网络与代理设置，或在浏览器中确认站点可用。")}</p>}
         <div className="actions">
           {scope && <Button onClick={() => void load(scope)} disabled={!connected}>{t("重试")}</Button>}
+          <Button onClick={onProxy}>{t("打开代理设置")}</Button>
           {failure.diagnostic && <Button onClick={() => {
             void navigator.clipboard.writeText(JSON.stringify(failure.diagnostic, null, 2))
               .then(() => setMessage(t("已复制连接诊断。"))).catch(error => setMessage(String(error)));
@@ -684,7 +731,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
           )}
         </>;
         return <article key={video.key} className="video-card" data-status={status} data-membership={mark?.membership}
-          data-selected={selected.has(video.key)} data-title-pos={cardStyle.titlePosition}
+          data-selected={selected.has(video.key)} data-preview={marquee.hits.has(index) && !skipBulk(video)} data-title-pos={cardStyle.titlePosition}
           data-actions-pos={cardStyle.actionsPosition}
           onContextMenu={event => {
             if (scope?.site !== "Hanime1") return;
@@ -692,7 +739,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
           }}>
           <div className="video-media-wrap">
             <button type="button" className="video-pick" aria-pressed={selected.has(video.key)}
-              aria-label={t("选择 {title}", { title: video.title })} onClick={() => toggle(video)} disabled={!connected}>
+              aria-label={t("选择 {title}", { title: video.title })} title={t("单击切换选择，按住 Shift 拖动框选")} onClick={event => { if (!event.shiftKey) toggle(video); }} disabled={!connected}>
               <div className="video-cover"><Cover key={video.thumbnail} video={video} eager={index < 12} />
                 <div className="video-marks">
                   {status && <span className={status === "incomplete" ? "mark-incomplete" : "mark-download"}>{t(status === "incomplete" ? "未完成" : status === "past" ? "下载过" : "下载中")}</span>}
@@ -720,7 +767,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
             {cardStyle.actionsPosition === "overlay" && <div className="video-actions is-overlay">{actionButtons}</div>}
           </div>
           {cardStyle.titlePosition === "below" && (
-            <button type="button" className="video-title-pick" onClick={() => toggle(video)} disabled={!connected}>
+            <button type="button" className="video-title-pick" title={t("单击切换选择，按住 Shift 拖动框选")} onClick={event => { if (!event.shiftKey) toggle(video); }} disabled={!connected}>
               <span className="video-title" title={video.title}>{video.title}</span>
             </button>
           )}
@@ -781,13 +828,24 @@ export function Discovery({ language, active, connected, connectionError, reconn
     }} onClose={() => { setReview(false); setSingle(undefined); setAllowUnknown(false); }}>
       <header><h2 id="review-title">{t("审核下载 · {n} 项", { n: single ? 1 : selected.size })}</h2>
         <Button aria-label={t("关闭审核")} disabled={submitting} onClick={() => dialog.current?.close()}><X size={17} /></Button></header>
+      {review && !single && <div className="actions">
+        <span className="selection-count">{selectionSummary}</span>
+        {!!duplicates.length && <Button disabled={submitting} onClick={() => {
+          const next = new Map(picks.current);
+          duplicates.forEach(key => next.delete(key));
+          select(next);
+          setMessage("");
+          if (!next.size) dialog.current?.close();
+        }}>{t("取消选择已有任务（{n}）", { n: duplicates.length })}</Button>}
+      </div>}
       <BatchOptionsPanel language={language} value={single ? singleOptions : batchOptions} onChange={single ? setSingleOptions : setBatchOptions}
         disabled={submitting} folder={single ? { value: singleFolder, onChange: setSingleFolder } : { value: batchDestination, onChange: setBatchDestination }} />
-      <ul>{(single ? [single] : [...selected.values()]).map(video => <li key={video.key}><div>{video.title}
+      <ul>{review && (single ? [single] : [...selected.values()]).map(video => <li key={video.key}><div>{video.title}
+        {!single && !pageKeys.has(video.key) && <small>{t("不在当前页")}</small>}
         {receipts[video.key] && <small>{t(labels[receipts[video.key]] || "暂未提交")}</small>}</div>
         {!single && <Button disabled={submitting} aria-label={t("移除 {title}", { title: video.title })} onClick={() => toggle(video)}><X size={15} /></Button>}
       </li>)}</ul>
-      {Object.values(receipts).includes("confirm_creator") && <label>
+      {(single ? [single] : [...selected.values()]).some(video => receipts[video.key] === "confirm_creator") && <label>
         <input type="checkbox" checked={allowUnknown} onChange={event => setAllowUnknown(event.target.checked)} /> {t("确认继续下载创作者待确认的作品")}
       </label>}
       {review && message && <p role="status">{message}

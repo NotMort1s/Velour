@@ -42,7 +42,7 @@ type Update = { question?: CreatorQuestion | null; imports?: Imports; cursor: st
 type Hello = { protocol: number; profile: string; destination: string; theme?: Theme; lang?: Language; closeToTray?: boolean; notifyOnTrackingNew?: boolean };
 type ActionResult = { id: string; accepted: boolean; error?: string; reason?: string };
 type ActionReceipt = { id: string; title: string; status: "已受理" | "已跳过" | "失败"; detail?: string };
-type AddResult = { input: string; status: string; jobId: string };
+type AddResult = { input: string; status: string; jobId: string; consumed: boolean };
 type LinkReview = { urls: string[]; pending: Array<{ id: string; title: string }> };
 type TaskGroup = "pending" | "history" | "all";
 type AddOrigin = { page: string; element: HTMLElement | null };
@@ -153,6 +153,7 @@ function App() {
   const [linkOptions, setLinkOptions] = useState<BatchOptions>({});
   const [allowUnknownLink, setAllowUnknownLink] = useState(false);
   const completionRequest = useRef(Promise.resolve());
+  const [taskOrigin, setTaskOrigin] = useState<"tracking" | "discovery">();
   const [taskFilter, setTaskFilter] = useState<Set<string>>();
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<TaskGroup>(() => {
@@ -173,6 +174,13 @@ function App() {
   const [draftDestination, setDraftDestination] = useState<string>();
   const importedLinks = useRef(new Set<string>());
   const [addResult, setAddResult] = useState<AddResult[]>([]);
+  const draftCounts = useMemo(() => {
+    const tokens = draft.split(/\s+/).filter(Boolean);
+    const unique = new Set(tokens).size;
+    return { unique, duplicates: tokens.length - unique };
+  }, [draft]);
+  const processed = useMemo(() => addResult.filter(item => item.consumed), [addResult]);
+  const unresolved = useMemo(() => addResult.filter(item => !item.consumed), [addResult]);
   const [submittingLinks, setSubmittingLinks] = useState("");
   const [linkReview, setLinkReview] = useState<LinkReview>();
   const [includePending, setIncludePending] = useState(false);
@@ -195,6 +203,7 @@ function App() {
     const saved = localStorage.getItem("uav-preview-theme");
     return saved === "light" || saved === "system" ? saved : "dark";
   });
+  const [proxyRequest, setProxyRequest] = useState(0);
   const [trackingSettingsRequest, setTrackingSettingsRequest] = useState(0);
   const [dirtySettings, setDirtySettings] = useState(false);
   const [resetSettings, setResetSettings] = useState(0);
@@ -244,6 +253,8 @@ function App() {
       (!subscriptionOnly || row.source === "subscription") &&
       (!term || [row.title, row.url, row.code || ""].some(value => value.toLowerCase().includes(term))));
   }, [groupViews, group, query, subscriptionOnly, taskFilter, statusFilter]);
+  const filtered = Boolean(query.trim() || statusFilter || subscriptionOnly || taskFilter);
+  const rangeAnchor = useRef<string | null>(null);
   const visibleIds = useMemo(() => new Set(rows.map(row => row.id)), [rows]);
   const chosen = useMemo(() => rows.filter(row => selected.has(row.id)), [rows, selected]);
   const imports = snapshot.imports;
@@ -396,7 +407,7 @@ function App() {
     if (!adding || page !== "downloads") {
       addReturn.current = origin;
     }
-    setAddResult([]);
+    if (!draft.trim()) setAddResult([]);
     setAdding(true);
     requestAnimationFrame(() => linkInput.current?.focus());
   }
@@ -425,6 +436,8 @@ function App() {
   }
 
   function showTasks(ids?: string[]) {
+    setTaskOrigin(tracking ? "tracking" : discovering ? "discovery" : undefined);
+    rangeAnchor.current = null;
     setGroup("all");
     setQuery("");
     setDetail("");
@@ -437,6 +450,10 @@ function App() {
   }
 
   function openCompletedTasks(ids: string[]) {
+    setTaskOrigin(undefined);
+    rangeAnchor.current = null;
+    setSelected(new Set());
+    setDetail("");
     setGroup("history");
     setQuery("");
     setStatusFilter("");
@@ -471,6 +488,11 @@ function App() {
       shortcutsDialog.current?.showModal();
       return;
     }
+    if (event.key === "Escape" && query && target.matches('.downloads-main .toolbar input')) {
+      event.preventDefault();
+      changeScope(() => setQuery(""));
+      return;
+    }
     if (event.key === "Escape" && adding && target.closest(".composer")) {
       event.preventDefault();
       closeAdd();
@@ -486,10 +508,12 @@ function App() {
       if (search) {
         event.preventDefault();
         search.focus();
+        search.select();
       }
     } else if (key === "a" && target.closest(".table-scroll, .list-header") && rows.length
         && !target.closest('input:not([type="checkbox"]), textarea, [contenteditable="true"]')) {
       event.preventDefault();
+      rangeAnchor.current = null;
       setSelected(new Set(visibleIds));
     }
   });
@@ -500,6 +524,7 @@ function App() {
     return () => window.removeEventListener("keydown", listener, true);
   }, []);
   useEffect(() => {
+    if (rangeAnchor.current && !visibleIds.has(rangeAnchor.current)) rangeAnchor.current = null;
     setSelected(previous => {
       const current = new Set([...previous].filter(id => visibleIds.has(id)));
       return current.size === previous.size ? previous : current;
@@ -579,8 +604,34 @@ function App() {
   }
 
   function changeScope(change: () => void) {
+    setTaskOrigin(undefined);
+    rangeAnchor.current = null;
     change();
     virtual.scrollToOffset(0);
+  }
+
+  function clearFilters() {
+    changeScope(() => {
+      setQuery("");
+      setStatusFilter("");
+      setSubscriptionOnly(false);
+      setTaskFilter(undefined);
+    });
+    document.querySelector<HTMLInputElement>(".downloads-main .toolbar input")?.focus();
+  }
+
+  function selectRow(index: number, checked: boolean, extend: boolean) {
+    const anchor = extend ? rows.findIndex(row => row.id === rangeAnchor.current) : -1;
+    const start = anchor < 0 ? index : anchor;
+    if (anchor < 0) rangeAnchor.current = rows[index].id;
+    setSelected(current => {
+      const next = new Set(current);
+      for (let i = Math.min(start, index); i <= Math.max(start, index); i++) {
+        if (checked) next.add(rows[i].id);
+        else next.delete(rows[i].id);
+      }
+      return next;
+    });
   }
 
   async function mutate(run: () => Promise<void>) {
@@ -716,13 +767,22 @@ function App() {
     linkReviewDialog.current?.showModal();
   }
 
+  function editLink(input: string) {
+    const field = linkInput.current;
+    if (!field) return;
+    const offset = Array.from(draft.matchAll(/\S+/g)).find(match => match[0] === input)?.index;
+    if (offset === undefined) return;
+    field.focus();
+    field.setSelectionRange(offset, offset + input.length);
+  }
+
   function add(start: boolean, review?: LinkReview, existingIds: string[] = []) {
     void mutate(async () => {
       const inputs = linkInputs(draft);
       const urls = review?.urls ?? inputs;
       const targets = new Set(urls);
-      const retained = addResult.filter(item => !targets.has(item.input));
-      const accepted = new Set<string>();
+      const retained = addResult.filter(item => !item.consumed && !targets.has(item.input));
+      const consumed = new Set<string>();
       const startedIds = new Set<string>();
       const receipts: AddResult[] = [...retained];
       setAddResult([]);
@@ -734,10 +794,10 @@ function App() {
             destination: draftDestination?.trim() || undefined, options: batchPayload(linkOptions),
             allowUnknown: allowUnknownLink });
           for (const item of result) {
-            if (addedStatuses.has(item.status)) {
-              accepted.add(item.input);
+            if (item.consumed) {
+              consumed.add(item.input);
               importedLinks.current.delete(item.input);
-              if (item.jobId) startedIds.add(item.jobId);
+              if (item.jobId && addedStatuses.has(item.status)) startedIds.add(item.jobId);
             }
             receipts.push(item);
           }
@@ -746,15 +806,24 @@ function App() {
         setSubmittingLinks("");
         setAddResult(receipts);
         setAllowUnknownLink(false);
-        setDraft(inputs.filter(url => !accepted.has(url)).join("\n"));
+        setDraft(inputs.filter(url => !consumed.has(url)).join("\n"));
+        if (consumed.size < inputs.length || receipts.some(item => !addedStatuses.has(item.status))) {
+          requestAnimationFrame(() => {
+            const field = linkInput.current;
+            field?.focus({ preventScroll: true });
+            field?.closest(".composer")?.scrollTo(0, 0);
+          });
+        }
       }
-      if (accepted.size === inputs.length) {
-        addReturn.current = null;
+      if (consumed.size === inputs.length) {
         setDraftDestination(undefined);
         setLinkOptions({});
+      }
+      if (consumed.size === inputs.length && receipts.every(item => addedStatuses.has(item.status))) {
+        addReturn.current = null;
         setAdding(false);
         requestAnimationFrame(() => addTrigger.current?.focus());
-        setNotice(t("已添加 {n} 条任务。", { n: accepted.size }));
+        setNotice(t("已添加 {n} 条任务。", { n: consumed.size }));
       }
       const pendingIds = existingIds.filter(id => !startedIds.has(id));
       if (pendingIds.length) await applyTaskAction("start", pendingIds, true);
@@ -907,6 +976,7 @@ function App() {
     <TaskMessagesDialog dialog={messagesDialog} messages={taskMessages} language={language} onClear={clearTaskMessages} />
     <ShortcutsDialog dialog={shortcutsDialog} language={language} />
     <Discovery language={language} active={discovering} connected={!!hello && !closing} connectionError={error} reconnect={connect}
+      onProxy={() => { setProxyRequest(n => n + 1); navigate("settings"); }}
       rows={snapshot.rows} onTasks={showTasks} downloadChanged={refresh} paused={snapshot.paused} />
     <Tracking language={language} active={tracking} connected={!!hello && !closing} error={error} reconnect={connect}
       onSettings={() => {
@@ -920,7 +990,7 @@ function App() {
       }}
       queueRows={snapshot.rows} paused={snapshot.paused} onTasks={showTasks}
       creatorTarget={creatorTarget} onCreatorTargetUsed={() => setCreatorTarget(undefined)} />
-    <SettingsPanel trackingRequest={trackingSettingsRequest} active={settings} connected={!!hello && !closing} profilePath={hello?.profile}
+    <SettingsPanel proxyRequest={proxyRequest} trackingRequest={trackingSettingsRequest} active={settings} connected={!!hello && !closing} profilePath={hello?.profile}
       language={language} onLanguage={setLanguage}
       onDestination={setDefaultDestination}
       onCompletionPreview={style => setCompletion(current => current?.ids.length ? current : { ids: [], style })}
@@ -1036,7 +1106,15 @@ function App() {
       }} onDismiss={() => setCompletion(undefined)} />}
     <main className="main downloads-main" hidden={discovering || tracking || settings}>
       <header className="page-header">
-        <div><h1>{t("下载")}</h1><p>{t("{n} 条任务").replace("{n}", String(snapshot.rows.length))}</p></div>
+        <div><h1>{t("下载")}</h1><p role="status">{filtered || rows.length !== snapshot.rows.length
+          ? t("显示 {n} 项，共 {total} 项", { n: rows.length, total: snapshot.rows.length })
+          : t("{n} 条任务", { n: snapshot.rows.length })}</p></div>
+        {taskOrigin && <Button onClick={() => {
+          const origin = taskOrigin;
+          setTaskOrigin(undefined);
+          navigate(origin);
+        }}>{t(taskOrigin === "tracking" ? "返回追踪" : "返回发现")}</Button>}
+        {filtered && rows.length > 0 && !taskFilter && <Button className="clear-filters" onClick={clearFilters}>{t("清除筛选")}</Button>}
         <Button ref={addTrigger} aria-keyshortcuts="Control+L" className="primary" disabled={!hello || busy} onClick={() => adding ? closeAdd() : openAdd()}><Plus size={17} /> {t("添加链接")}</Button>
       </header>
       {error && <div role="alert" className="notice danger">{error}<Button disabled={connecting} onClick={() => void connect()}>{t("重新连接")}</Button></div>}
@@ -1054,14 +1132,43 @@ function App() {
       })}>{t("撤销移除")}</Button></div>}
       <>
         {adding && <section className="composer" aria-label={t("添加链接")}>
-          <label htmlFor="links">{t("作品链接")}</label>
+          <div className="draft-heading">
+            <label htmlFor="links">{t("作品链接")}</label>
+            {!!processed.length ? <strong role="status">{t("已处理 {done} 条，待处理 {left} 条", {
+              done: processed.length, left: draftCounts.unique,
+            })}</strong> : draftCounts.unique > 0 && <span>{t("本批输入 · {n} 项", { n: draftCounts.unique })}</span>}
+            {draftCounts.duplicates > 0 && <span>{t("已合并 {n} 条重复链接", { n: draftCounts.duplicates })}</span>}
+          </div>
           <TextArea ref={linkInput} id="links" autoFocus rows={3} value={draft} readOnly={busy} onChange={event => {
             const remaining = new Set(linkInputs(event.target.value));
             importedLinks.current = new Set([...importedLinks.current].filter(url => remaining.has(url)));
             setDraft(event.target.value);
-            setAddResult([]);
+            setAddResult(previous => previous.filter(item => !item.consumed && remaining.has(item.input)));
             setAllowUnknownLink(false);
           }} placeholder={t("粘贴作品链接，每行一条")} />
+          {!!unresolved.length && <ul className="results">{unresolved.map(item =>
+            <li key={item.input}>
+              <span>{t(addStatus[item.status] ?? "暂未提交")} · {item.input}</span>
+              <Button disabled={busy} onClick={() => editLink(item.input)}>{t("修改链接")}</Button>
+              {item.status !== "unsupported" &&
+                <Button disabled={busy || !hello} onClick={() => reviewLinks(item.input)}>{t("单独审核并下载")}</Button>}
+            </li>)}</ul>}
+          {!!processed.length && <details className="processed-links" open={!draftCounts.unique}>
+            <summary>{t("查看已处理的链接（{n}）", { n: processed.length })}</summary>
+            <ul className="results">{processed.map(item =>
+              <li key={item.input} data-accepted={addedStatuses.has(item.status)}>
+                <span>{t(addStatus[item.status] ?? "暂未提交")} · {item.input}</span>
+                {item.jobId && <Button disabled={busy} onClick={() => {
+                  addReturn.current = null;
+                  setAdding(false);
+                  showTasks([item.jobId]);
+                }}>{t("查看任务")}</Button>}
+              </li>)}</ul>
+          </details>}
+          {unresolved.some(item => item.status === "confirm_creator") && <label>
+            <input type="checkbox" disabled={busy} checked={allowUnknownLink}
+              onChange={event => setAllowUnknownLink(event.target.checked)} /> {t("确认本批中创作者待确认的作品")}
+          </label>}
           <div className="actions">
             <Button disabled={!hello || busy} onClick={() => void invoke("pick_files", { language }).catch(error => setNotice(String(error)))}>
               {t("添加文件")}</Button>
@@ -1075,20 +1182,6 @@ function App() {
           </label>
           <BatchOptionsPanel language={language} value={linkOptions} onChange={setLinkOptions} disabled={busy} />
           {submittingLinks && <p role="status">{submittingLinks}</p>}
-          {!!addResult.length && <ul role="status" className="results">{addResult.map(item =>
-            <li key={item.input} data-accepted={addedStatuses.has(item.status)}>
-              <span>{t(addStatus[item.status] ?? "暂未提交")} · {item.input}</span>
-              {item.jobId ? <Button disabled={busy} onClick={() => {
-                addReturn.current = null;
-                setAdding(false);
-                showTasks([item.jobId!]);
-              }}>{t("查看任务")}</Button> : !addedStatuses.has(item.status) && item.status !== "unsupported" &&
-                <Button disabled={busy || !hello} onClick={() => reviewLinks(item.input)}>{t("单独审核并下载")}</Button>}
-            </li>)}</ul>}
-          {addResult.some(item => item.status === "confirm_creator") && <label>
-            <input type="checkbox" disabled={busy} checked={allowUnknownLink}
-              onChange={event => setAllowUnknownLink(event.target.checked)} /> {t("确认本批中创作者待确认的作品")}
-          </label>}
           <div className="actions"><Button disabled={!draft.trim() || busy} onClick={() => add(false)}>{t("存入待下载")}</Button>
             <Button className="primary" disabled={!draft.trim() || busy} onClick={() => reviewLinks()}>
               {t("审核并下载")}</Button>
@@ -1154,13 +1247,9 @@ function App() {
             {t(snapshot.paused ? "恢复全局调度并下载" : "开始下载")} · {t("订阅下载")} ({subscriptionBatch.length})
           </Button>
         </div>}
-        {group === "all" && taskFilter && <div className="notice">
-          <span>{t("仅显示关联任务")}</span>
-          <Button onClick={() => changeScope(() => setTaskFilter(undefined))}>{t("显示全部任务")}</Button>
-        </div>}
-        {group === "history" && taskFilter && <div className="notice">
-          <span>{t("正在查看本次完成的任务")}</span>
-          <Button onClick={() => changeScope(() => setTaskFilter(undefined))}>{t("显示全部历史")}</Button>
+        {taskFilter && <div className="notice">
+          <span>{t(group === "history" ? "正在查看本次完成的任务" : "仅显示关联任务")}</span>
+          {rows.length > 0 && <Button onClick={clearFilters}>{t("清除筛选")}</Button>}
         </div>}
         {receipt && <div className="notice"><span role="status">{receipt.summary}</span>
           <Button onClick={() => receiptDialog.current?.showModal()}>{t("查看批量结果")}</Button>
@@ -1174,18 +1263,28 @@ function App() {
           {removable.length > 0 && <Button disabled={busy || !hello}
             onClick={() => confirmTaskAction("remove", removable.map(row => row.id))}>
             {t("移除 {n} 条记录", { n: removable.length })}</Button>}
-          <Button onClick={() => setSelected(new Set())}>{t("清除选择")}</Button></div>}
+          <Button onClick={() => { rangeAnchor.current = null; setSelected(new Set()); }}>{t("清除选择")}</Button></div>}
         <div className="list-header row-grid">
           <input type="checkbox" aria-keyshortcuts="Control+A" aria-label={t("选择当前筛选的全部任务")} checked={allChecked} disabled={!rows.length}
-            onChange={event => setSelected(event.target.checked ? new Set(visibleIds) : new Set())} />
+            ref={input => { if (input) input.indeterminate = chosen.length > 0 && !allChecked; }}
+            onChange={event => {
+              rangeAnchor.current = null;
+              setSelected(event.target.checked ? new Set(visibleIds) : new Set());
+            }} />
           <span>{t("任务")}</span><span>{t("状态")}</span><span>{t(group === "history" ? "最近更新" : "进度")}</span><span className="task-source">{t("来源")}</span><span>{t("操作")}</span>
         </div>
         <div className="table-scroll" ref={scroll}>
           {!rows.length ? <div className="empty"><Download size={29} />
             <h2>{connecting ? t("正在连接下载服务") : !hello ? t("下载服务未就绪")
-              : query.trim() || subscriptionOnly || statusFilter || taskFilter ? t("没有匹配的任务")
+              : filtered ? t("没有匹配的任务")
               : group === "history" ? t("暂无下载历史") : group === "pending" ? t("没有待处理的任务") : t("下载队列为空")}</h2>
-            {hello && !snapshot.rows.length && group !== "history" && !query.trim() && !subscriptionOnly &&
+            {hello && filtered && <Button onClick={clearFilters}>{t("清除筛选")}</Button>}
+            {hello && !filtered && snapshot.rows.length > 0 && group !== "all" &&
+              <Button onClick={() => changeScope(() => {
+                setGroup("all");
+                localStorage.setItem("uav-preview-task-group", "all");
+              })}>{t("显示全部任务")}</Button>}
+            {hello && !snapshot.rows.length && group !== "history" && !filtered && !adding &&
               <Button onClick={() => openAdd()}>{t("添加第一个任务")}</Button>}
           </div> : <div className="virtual-table" style={{ height: virtual.getTotalSize() }}>
             {virtual.getVirtualItems().map(({ index, start }) => {
@@ -1197,14 +1296,8 @@ function App() {
               const status = row.state === "已下載" && row.subtitle === "failed" ? t("字幕失败") : stateLabel(row);
               const options = taskOptions.filter(option => option.available(row));
               return <div key={row.id} className="task-row row-grid" style={{ transform: `translateY(${start}px)` }} data-selected={selected.has(row.id)}>
-                <input type="checkbox" aria-label={t("选择 {title}", { title: row.title })} checked={selected.has(row.id)} onChange={event => {
-                  const checked = event.target.checked;
-                  setSelected(current => {
-                    const next = new Set(current);
-                    if (checked) next.add(row.id); else next.delete(row.id);
-                    return next;
-                  });
-                }} />
+                <input type="checkbox" aria-label={t("选择 {title}", { title: row.title })} checked={selected.has(row.id)} title={t("按住 Shift 点击可连续选择")}
+                  onChange={event => selectRow(index, event.target.checked, (event.nativeEvent as MouseEvent).shiftKey)} />
                 <button className="task-name" title={row.title} aria-expanded={detail === row.id} onClick={event => {
                   detailTrigger.current = event.currentTarget;
                   setDetail(row.id);

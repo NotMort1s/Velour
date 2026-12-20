@@ -9,7 +9,7 @@ import { settingsLabels } from "./settings-locale";
 export type Theme = "dark" | "light" | "system";
 type PrefValue = string | number | boolean | string[];
 type Prefs = Record<string, PrefValue>;
-type Group = "tracking" | "download" | "connection" | "subtitles" | "appearance" | "notifications" | "updates" | "migration";
+type Group = "discovery" | "sites" | "tracking" | "download" | "connection" | "subtitles" | "appearance" | "notifications" | "updates" | "migration";
 type Profile = { provider: string; base_url: string; model: string; key_source: string };
 type Site = { host: string; ua: string; has_cookie: boolean; available: string[] };
 type Update = { status: string; version: string; latest?: string; automatic?: boolean;
@@ -19,7 +19,7 @@ type Feedback = { text: string; error?: boolean };
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method, params });
 const groups: [Group, string][] = [
-  ["download", "下载"], ["connection", "连接"], ["tracking", "追踪"], ["subtitles", "字幕"],
+  ["download", "下载"], ["connection", "连接"], ["sites", "站点访问"], ["discovery", "发现"], ["tracking", "追踪"], ["subtitles", "字幕"],
   ["appearance", "外观"], ["notifications", "通知"], ["updates", "更新"], ["migration", "数据目录"],
 ];
 const providers: [string, string][] = [
@@ -36,12 +36,12 @@ const proxyStatusLabels: Record<string, string> = {
   pac: "系统使用代理配置脚本（PAC）", invalid: "系统代理地址格式无效", disabled: "系统未启用代理",
 };
 
-export function SettingsPanel({ trackingRequest, active, connected, profilePath, theme, onTheme, language, onLanguage, onDestination, onCompletionPreview, onDisableCompletion, onCloseToTray, onNotifyTrackingNew, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
+export function SettingsPanel({ proxyRequest, trackingRequest, active, connected, profilePath, theme, onTheme, language, onLanguage, onDestination, onCompletionPreview, onDisableCompletion, onCloseToTray, onNotifyTrackingNew, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
   { active: boolean; connected: boolean; profilePath?: string; theme: Theme;
     language: Language; onLanguage: (language: Language) => void; onDestination: (path: string) => void;
     onCompletionPreview: (style: string) => void; onDisableCompletion: () => void;
     onCloseToTray: (enabled: boolean) => void; onNotifyTrackingNew: (enabled: boolean) => void;
-    onTheme: (theme: Theme) => void; onDirty: (dirty: boolean) => void; resetSignal: number; trackingRequest: number;
+    onTheme: (theme: Theme) => void; onDirty: (dirty: boolean) => void; resetSignal: number; trackingRequest: number; proxyRequest: number;
     onUpdate: (version: string) => void; onCloseError: string; reconnect: () => Promise<void> }) {
   const t = translator(language, { ...trackingLabels, ...settingsLabels });
   const choices = (values: [string, string][]) => values.map(([value, label]) =>
@@ -53,6 +53,7 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
   const [busy, setBusy] = useState(false);
   const [profile, setProfile] = useState<Profile>();
   const [translationDraft, setTranslationDraft] = useState({ base_url: "", model: "", api_key: "" });
+  const [tun, setTun] = useState<boolean | null>(null);
   const [site, setSite] = useState<Site>();
   const [cookie, setCookie] = useState("");
   const [agent, setAgent] = useState("");
@@ -64,7 +65,8 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
 
   const profileDirty = !!profile && (translationDraft.base_url !== profile.base_url
     || translationDraft.model !== profile.model || !!translationDraft.api_key);
-  const siteDirty = !!site && (!!cookie || agent !== site.ua);
+  const trimmedCookie = cookie.trim();
+  const siteDirty = !!site && (!!trimmedCookie || agent !== site.ua);
   const dirty = !!Object.keys(draft).length || profileDirty || siteDirty;
 
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
@@ -111,7 +113,7 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
       if (read !== readID.current) return;
       setPrefs(values);
       if (next === "subtitles") await loadProfile(undefined, read);
-      if (next === "connection") await loadSite("hanime1.me", read);
+      if (next === "sites") await loadSite("hanime1.me", read);
     } catch (error) {
       if (read === readID.current) setFeedback({ text: String(error), error: true });
     }
@@ -121,6 +123,19 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
     if (active && connected) void load();
   }, [active, connected]);
 
+  useEffect(() => {
+    if (proxyRequest) change("connection");
+  }, [proxyRequest]);
+  useEffect(() => {
+    if (!active) return;
+    document.querySelector(".preferences .settings-scroll")?.scrollTo(0, 0);
+    if (group !== "connection") return;
+    let live = true;
+    void invoke<boolean | null>("active_tun").then(value => {
+      if (live) setTun(value);
+    }).catch(() => { if (live) setTun(null); });
+    return () => { live = false; };
+  }, [active, group, proxyRequest]);
   useEffect(() => {
     if (trackingRequest) change("tracking");
   }, [trackingRequest]);
@@ -170,7 +185,9 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
   function edit(key: string, value: PrefValue) {
     setDraft(previous => {
       const next = { ...previous, [key]: value };
-      if (Object.is(value, prefs?.[key])) delete next[key];
+      const saved = prefs?.[key];
+      if (Object.is(value, saved) || (typeof saved === "number" && typeof value === "string"
+        && value.trim() !== "" && Number(value) === saved)) delete next[key];
       return next;
     });
   }
@@ -180,8 +197,20 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
       const values = Object.fromEntries(Object.entries(draft).map(([key, value]) => [key, numberFields.has(key) ? Number(value) : value]));
       if (values.proxy_url === "" && prefs?.proxy_has_credentials) delete values.proxy_url;
       if (!Object.keys(values).length) { setDraft({}); return; }
-      const saved = await request<Prefs>("settings.save", { group, values });
-      setPrefs(saved); setDraft({});
+      // The existing protocol stores discovery preferences in two groups.
+      const updates = new Map<string, Prefs>();
+      for (const [key, value] of Object.entries(values)) {
+        const target = group !== "discovery" ? group
+          : ["browse_default_site", "browse_site_order"].includes(key) ? "connection" : "tracking";
+        if (!updates.has(target)) updates.set(target, {});
+        updates.get(target)![key] = value;
+      }
+      let saved: Prefs = {};
+      for (const [target, changes] of updates) {
+        saved = await request<Prefs>("settings.save", { group: target, values: changes });
+        setPrefs(saved);
+        setDraft(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => !(key in changes))));
+      }
       if (typeof saved.download_directory === "string") onDestination(saved.download_directory);
       if (group === "notifications") {
         if (saved.notify_on_complete === false) onDisableCompletion();
@@ -210,17 +239,23 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
   const toggle = (key: string, name: string) =>
     <label className="settings-toggle"><input type="checkbox" checked={value(key) === true}
       onChange={event => edit(key, event.target.checked)} />{t(name)}</label>;
+  const proxyAddress = String(value("proxy_url") ?? "");
+  const credential = trimmedCookie.replace(/^cf_clearance=/i, "");
+  const badCookie = !!trimmedCookie && (!credential || /[\s;,]/.test(credential)
+    || /^(cookie:|https?:|cf_clearance=)/i.test(credential) || /^[^=]+=.+/.test(credential));
   const disabled = busy || !connected;
   const canInstall = updateMode === "signed";
   const updateBusy = ["checking", "downloading"].includes(update?.status ?? "");
   const updateOffer = update?.status === "available" || update?.status === "download_failed";
 
   return <main className="main preferences" hidden={!active}>
-    <header className="page-header"><div><h1>{t("设置")}</h1><p>Velour</p></div></header>
+    <header className="page-header"><div><h1>{t("设置")}</h1><p role="status">{dirty ? t("设置有未保存的修改") : "Velour"}</p></div></header>
+    <div className="settings-layout">
     <nav aria-label={t("设置分组")} className="tracking-tabs">
       {groups.map(([id, title]) => <Button key={id} aria-current={group === id ? "page" : undefined}
         disabled={busy} onClick={() => change(id)}>{t(title)}</Button>)}
     </nav>
+    <div className="settings-content">
     {(onCloseError || feedback) && <div className={`notice ${onCloseError || feedback?.error ? "danger" : ""}`}
       role={onCloseError || feedback?.error ? "alert" : "status"}>
       {onCloseError || feedback?.text}
@@ -230,7 +265,7 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
     <div className="settings-scroll">
       {group === "migration" ? <MigrationPanel profilePath={profilePath} language={language} /> :
       !prefs ? <p>{t(connected ? "正在读取设置…" : "正在等待下载服务…")}</p> : <>
-        <form className="settings-form" onSubmit={event => { event.preventDefault(); save(); }}>
+        {group !== "sites" && <form className="settings-form" onSubmit={event => { event.preventDefault(); save(); }}>
           <fieldset disabled={disabled} className="settings-grid">
             {group === "tracking" && <>
               {selectField("subscription_mode", "下载方式", [
@@ -241,10 +276,9 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
                 ["0", "关闭（仅手动）"], ["30", "每 30 分钟"], ["60", "每 1 小时"],
                 ["180", "每 3 小时"], ["360", "每 6 小时"], ["720", "每 12 小时"], ["1440", "每 24 小时"],
               ])}
-              {toggle("select_skip_downloaded", "发现页全选时跳过下载过的作品")}
-              {toggle("select_skip_blacklist", "发现页全选时跳过黑名单作者的作品")}
-              {toggle("browse_refresh_after_creator_edit", "发现页修改名单后刷新当前页")}
-              <h3 className="tracking-policy">{t("黑名单拦截范围")}</h3>
+              <details className="tracking-policy advanced-settings">
+                <summary>{t("黑名单拦截范围")}</summary>
+                <div className="settings-grid">
               {toggle("block_subscription", "在订阅下载时拦截黑名单作者")}
               {toggle("block_browse", "在发现页下载时拦截黑名单作者")}
               <fieldset disabled={!value("block_browse")} className="tracking-policy settings-grid">
@@ -259,6 +293,8 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
               {selectField("unknown_artist", "无法识别创作者时", [
                 ["hold", "暂不提交"], ["ask", "询问后提交"],
               ])}
+                </div>
+              </details>
             </>}
             {group === "download" && <>
               <div className="settings-directory">{textField("download_directory", "下载目录")}
@@ -268,23 +304,28 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
                 })}><FolderOpen size={16} /> {t("选择目录")}</Button></div>
               {textField("minimum_free_gb", "最低剩余空间（GiB）", "number", { min: 0, max: 1024, step: "any" })}
               {textField("download_concurrency", "同时下载任务数", "number", { min: 1, max: 32 })}
+              <details className="tracking-policy advanced-settings">
+                <summary>{t("线程、重试与速度限制")}</summary>
+                <div className="settings-grid">
               {textField("max_workers_per_video", "每个视频的下载线程", "number", { min: 1, max: 16 })}
               {textField("auto_retry_count", "自动重试次数", "number", { min: 0, max: 10 })}
               {textField("speed_limit_mbps", "速度上限（MiB/s，0 为不限速）", "number", { min: 0, max: 10000, step: "any" })}
               {textField("slow_requeue_kbps", "低速重排阈值（KiB/s，0 为关闭）", "number", { min: 0, max: 100000 })}
+                </div>
+              </details>
               {selectField("resolution", "默认画质", [["highest", "最高"], ["lowest", "最低"], ...["1080", "720", "480", "360"].map(value => [value, value + "p"] as [string, string])])}
               {selectField("filename_mode", "命名方式", [["full-title", "完整标题"], ["code-only", "作品编号"]])}
               {textField("filename_template", "文件名模板", "text", { placeholder: "{title}" })}
               {textField("download_schedule", "计划开始时间（HH:MM，留空立即开始）", "text", { placeholder: "22:30" })}
               {toggle("auto_collect_clipboard", "自动将复制的作品链接存入待下载")}
             </>}
-            {group === "connection" && <>
-              {selectField("proxy_mode", "代理模式", [["direct", "直连"], ["system", "跟随系统"], ["manual", "手动代理"]])}
-              {value("proxy_mode") === "manual" && textField("proxy_url", "手动代理地址", "password",
-                { placeholder: prefs.proxy_has_credentials ? t("已有凭据，留空保留") : "http://127.0.0.1:7890" })}
-              {value("proxy_mode") === "manual" && !!prefs.proxy_endpoint && <p className="settings-note">{t("已配置 {endpoint}", { endpoint: String(prefs.proxy_endpoint) })}</p>}
-              <div className="tracking-policy">
-                <h3>{t("发现站点顺序")}</h3>
+            {group === "discovery" && <>
+              {selectField("browse_default_site", "发现页默认站点", (value("browse_site_order") as string[]).map(site => [site, site]))}
+              {toggle("select_skip_downloaded", "发现页全选时跳过下载过的作品")}
+              {toggle("select_skip_blacklist", "发现页全选时跳过黑名单作者的作品")}
+              {toggle("browse_refresh_after_creator_edit", "发现页修改名单后刷新当前页")}
+              <details className="tracking-policy advanced-settings">
+                <summary>{t("发现站点顺序")}</summary>
                 {(value("browse_site_order") as string[]).map((site, index, sites) =>
                   <div className="site-order" key={site}><span>{site}</span>
                     {[-1, 1].map(direction => {
@@ -298,14 +339,31 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
                         }}>{label}</Button>;
                     })}
                   </div>)}
+              </details>
+            </>}
+            {group === "connection" && <>
+              <div className="tracking-policy">
+                <h2>{t("全局网络代理")}</h2>
+                <p className="settings-note">{t("所有站点共用此代理。TUN 由系统路由接管，通常可选直连。")}</p>
+                {tun && <p role="status">{t("检测到活动的隧道网卡，具体路由取决于系统规则。")}</p>}
               </div>
-              {selectField("browse_default_site", "发现页默认站点", (value("browse_site_order") as string[]).map(site => [site, site]))}
+              {selectField("proxy_mode", "代理模式", [["direct", "直连"], ["system", "跟随系统"], ["manual", "手动代理"]])}
+              {value("proxy_mode") === "manual" && <label className="settings-field">{t("手动代理地址")}
+                <input type={proxyAddress.includes("@") ? "password" : "text"} autoComplete="off"
+                  value={proxyAddress} onChange={event => edit("proxy_url", event.target.value)}
+                  placeholder={prefs.proxy_has_credentials ? t("已有凭据，留空保留") : "http://127.0.0.1:7890"} />
+              </label>}
+              {value("proxy_mode") === "manual" && !!prefs.proxy_has_credentials && !proxyAddress && <p className="settings-note">{t("已配置 {endpoint}", { endpoint: String(prefs.proxy_endpoint) })}</p>}
               <div className="settings-inline-actions">
                 <Button type="button" onClick={() => void perform(async () => {
+                  const detected = await invoke<boolean | null>("active_tun").catch(() => null);
+                  setTun(detected);
                   const result = await request<{ status: string; endpoint: string }>("settings.system-proxy");
                   setFeedback({ text: result.endpoint ? t("系统代理 {endpoint}", { endpoint: result.endpoint })
+                    : detected && result.status === "disabled" ? t("未配置系统 HTTP 代理。TUN 不提供代理地址。")
                     : t(proxyStatusLabels[result.status] ?? "系统代理未返回可用地址（{status}）", { status: result.status }) });
                 })}>{t("检测系统代理")}</Button>
+                <Button type="button" onClick={() => change("sites")}>{t("站点访问")}</Button>
               </div>
             </>}
             {group === "subtitles" && <>
@@ -357,29 +415,34 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
             }}>{t("还原本组修改")}</Button>
             <Button className="primary" type="submit" disabled={!Object.keys(draft).length || disabled}>{t("保存本组设置")}</Button>
           </footer>
-        </form>
-        {group === "connection" && site && <form className="settings-form" onSubmit={event => {
+        </form>}
+        {group === "sites" && site && <form className="settings-form" onSubmit={event => {
           event.preventDefault();
           void perform(async () => {
-            const saved = await request<Site>("settings.save-site", { values: { host: site.host, ua: agent, ...(cookie ? { cookie } : {}) } });
+            if (badCookie) return;
+            const saved = await request<Site>("settings.save-site", { values: { host: site.host, ua: agent, ...(credential ? { cookie: credential } : {}) } });
             setSite(saved); setAgent(saved.ua); setCookie("");
           }, t("站点访问设置已保存。"));
         }}>
           <h2>{t("站点访问")}</h2>
+          <p className="settings-note">{t("仅为选中的域名设置浏览器标识和 Cookie。网络代理在「连接」中统一设置。")}</p>
           <fieldset disabled={disabled} className="settings-grid">
             <label className="settings-field">{t("站点")}<select aria-label={t("站点访问域名")} value={site.host} onChange={event => {
               if (!siteDirty || window.confirm(t("放弃尚未保存的站点设置？"))) void loadSite(event.target.value);
             }}>{choices(site.available.map(host => [host, host]))}</select></label>
-            <label className="settings-field">{t("用户代理")}<input aria-label={t("站点用户代理")} value={agent} onChange={event => setAgent(event.target.value)} /></label>
-            <label className="settings-field">{t("站点凭据")}<input type="password" aria-label={t("站点凭据")} value={cookie}
-              placeholder={t(site.has_cookie ? "已保存，留空保留" : "可留空")} onChange={event => setCookie(event.target.value)} /></label>
+            <label className="settings-field">{t("浏览器标识（User-Agent，可选）")}<input aria-label={t("浏览器标识（User-Agent，可选）")} value={agent} onChange={event => setAgent(event.target.value)} /></label>
+            <label className="settings-field tracking-policy">Cookie · cf_clearance<input type="password" autoComplete="off" aria-invalid={badCookie} aria-label={t("站点凭据")} value={cookie}
+              placeholder={t(site.has_cookie ? "已保存，留空保留" : "可留空")} onChange={event => setCookie(event.target.value)} />
+              <span>{t("可留空。仅填写该域名的 cf_clearance 值，不要粘贴密码或整段 Cookie。")}</span>
+              {!!trimmedCookie && <span role="status">{t(badCookie ? "格式不正确，请检查凭据。" : "格式检查通过，尚未验证站点是否接受。")}</span>}
+            </label>
           </fieldset>
           <footer className="actions"><Button type="button" disabled={disabled || (!site.has_cookie && !site.ua)} onClick={() => {
             if (window.confirm(t("清除该站点的访问配置？"))) void perform(async () => {
               const saved = await request<Site>("settings.save-site", { values: { host: site.host, clear: true } });
               setSite(saved); setAgent(saved.ua); setCookie("");
             }, t("站点访问设置已清除。"));
-          }}>{t("清除站点设置")}</Button><Button type="submit" disabled={disabled || !siteDirty}>{t("保存站点设置")}</Button></footer>
+          }}>{t("清除站点设置")}</Button><Button type="submit" disabled={disabled || !siteDirty || badCookie}>{t("保存站点设置")}</Button></footer>
         </form>}
         {group === "subtitles" && profile && <form className="settings-form" onSubmit={event => {
           event.preventDefault();
@@ -435,7 +498,7 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
             {update?.status === "downloading" && <Button disabled={disabled} onClick={() => void perform(async () =>
               setUpdate(await request<Update>("updates.cancel")))}>{t("取消下载")}</Button>}
             {canInstall && update?.status === "ready" && <Button className="primary" disabled={disabled || dirty} onClick={() => {
-              if (window.confirm(t("保存下载队列并退出 Browser，打开更新安装程序？进行中的下载将停止。"))) {
+              if (window.confirm(t("保存下载队列并退出 Velour，打开更新安装程序？进行中的下载将停止。"))) {
                 void perform(async () => { await invoke("desktop_update_install"); });
               }
             }}>{t("退出并安装")}</Button>}
@@ -443,6 +506,8 @@ export function SettingsPanel({ trackingRequest, active, connected, profilePath,
           </div>
         </section>}
       </>}
+    </div>
+    </div>
     </div>
   </main>;
 }

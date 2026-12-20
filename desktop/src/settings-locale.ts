@@ -114,7 +114,7 @@ export const settingsLabels: LocaleCatalog = {
   "手动检查": ["手動檢查", "Check now", "今すぐ確認", "ตรวจสอบตอนนี้"],
   "下载更新": ["下載更新", "Download update", "更新をダウンロード", "ดาวน์โหลดอัปเดต"],
   "取消下载": ["取消下載", "Cancel download", "ダウンロードをキャンセル", "ยกเลิกการดาวน์โหลด"],
-  "保存下载队列并退出 Browser，打开更新安装程序？进行中的下载将停止。": ["儲存下載佇列並結束 Browser 以開啟更新安裝程式嗎？下載中的任務將停止。", "Save the download queue and close Browser to open the update installer? Active downloads will stop.", "ダウンロードキューを保存し、Browser を終了して更新インストーラーを開きますか？進行中のダウンロードは停止します。", "บันทึกคิวดาวน์โหลดและปิด Browser เพื่อเปิดตัวติดตั้งอัปเดตหรือไม่ การดาวน์โหลดที่กำลังทำงานจะหยุด"],
+  "保存下载队列并退出 Velour，打开更新安装程序？进行中的下载将停止。": ["儲存下載佇列並結束 Velour 以開啟更新安裝程式嗎？下載中的任務將停止。", "Save the download queue and close Velour to open the update installer? Active downloads will stop.", "ダウンロードキューを保存し、Velour を終了して更新インストーラーを開きますか？進行中のダウンロードは停止します。", "บันทึกคิวดาวน์โหลดและปิด Velour เพื่อเปิดตัวติดตั้งอัปเดตหรือไม่ การดาวน์โหลดที่กำลังทำงานจะหยุด"],
   "退出并安装": ["結束並安裝", "Quit and install", "終了してインストール", "ออกและติดตั้ง"],
   "打开发布页": ["開啟發行頁", "Open Releases", "リリースページを開く", "เปิดหน้ารุ่นเผยแพร่"],
   "正式数据目录": ["正式資料目錄", "Production data folder", "本番データフォルダー", "โฟลเดอร์ข้อมูลหลัก"],
