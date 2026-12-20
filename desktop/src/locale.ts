@@ -38,6 +38,7 @@ const labels: LocaleCatalog = {
   "还原窗口": ["還原視窗", "Restore window", "元のサイズに戻す", "คืนขนาดหน้าต่าง"],
   "关闭窗口": ["關閉視窗", "Close window", "ウィンドウを閉じる", "ปิดหน้าต่าง"],
   "查看说明": ["檢視說明", "More info", "説明を表示", "ดูคำอธิบาย"],
+  "批量操作": ["批次操作", "Bulk actions", "一括操作", "การดำเนินการแบบกลุ่ม"],
   "未能确定故障原因": ["未能確定故障原因", "The cause could not be determined", "原因を特定できませんでした", "ไม่สามารถระบุสาเหตุได้"],
   "下载列表中按住 Shift 点击可连续选择": ["下載清單按住 Shift 點擊可連續選取", "Shift-click to select a range in Downloads", "ダウンロード一覧で Shift＋クリックして範囲選択", "กด Shift แล้วคลิกเพื่อเลือกช่วงในรายการดาวน์โหลด"],
   "发现页按住 Shift 拖动框选": ["探索頁按住 Shift 拖曳框選", "Hold Shift and drag to select in Discovery", "探索で Shift＋ドラッグして範囲選択", "กด Shift แล้วลากเพื่อเลือกในหน้าสำรวจ"],

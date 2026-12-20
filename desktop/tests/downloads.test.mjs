@@ -535,3 +535,38 @@ test("settings uses grouped cards, instant-save switches/segmented controls with
   const overflow = await prefsPane.locator(".settings-content").evaluate(el => el.scrollWidth - el.clientWidth);
   assert(overflow <= 1, `Unexpected horizontal overflow in settings-content: ${overflow}px`);
 });
+
+test("downloads uses Add Links modal, floating bulk dock without list shift, and card-styled inspector", async t => {
+  const page = await openDownloads(t);
+  const tableBefore = await page.locator(".table-scroll").boundingBox();
+  await page.locator(".downloads-main .page-header .primary").click();
+  const modal = page.locator("dialog.composer[open]");
+  await modal.waitFor();
+  const modalBox = await modal.boundingBox();
+  const viewport = page.viewportSize();
+  assert(Math.abs((modalBox.x + modalBox.width / 2) - viewport.width / 2) < 24, `Add Links modal not horizontally centered: ${JSON.stringify(modalBox)}`);
+  assert(Math.abs((modalBox.y + modalBox.height / 2) - viewport.height / 2) < 24, `Add Links modal not vertically centered: ${JSON.stringify(modalBox)}`);
+  const tableDuringModal = await page.locator(".table-scroll").boundingBox();
+  assert(Math.abs(tableDuringModal.y - tableBefore.y) < 1, `Task list shifted when opening Add Links modal: ${tableBefore.y} -> ${tableDuringModal.y}`);
+  await page.keyboard.press("Escape");
+  await modal.waitFor({ state: "hidden" });
+
+  await page.locator(".task-row input").first().click();
+  const dock = page.locator(".batch.v-floating-dock");
+  await dock.waitFor();
+  const tableWithDock = await page.locator(".table-scroll").boundingBox();
+  assert(Math.abs(tableWithDock.y - tableBefore.y) < 1, `Task list shifted when floating dock appeared: ${tableBefore.y} -> ${tableWithDock.y}`);
+
+  await page.locator(".task-row .task-name").first().click();
+  const inspector = page.locator("#task-inspector");
+  await inspector.waitFor();
+  assert(await inspector.locator(".inspector-card").count() >= 2);
+  await page.keyboard.press("Escape");
+  await inspector.waitFor({ state: "hidden" });
+
+  await page.setViewportSize({ width: 640, height: 460 });
+  const toolbarOverflow = await page.locator(".downloads-main .toolbar").evaluate(el => el.scrollWidth - el.clientWidth);
+  assert(toolbarOverflow <= 1, `Unexpected toolbar horizontal overflow at 640x460: ${toolbarOverflow}px`);
+  const dockBox = await dock.boundingBox();
+  assert(dockBox && dockBox.x >= 0 && dockBox.x + dockBox.width <= 640, `Floating dock clipped at 640x460: ${JSON.stringify(dockBox)}`);
+});
