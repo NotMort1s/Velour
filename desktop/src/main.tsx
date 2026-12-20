@@ -244,6 +244,8 @@ function App() {
       (!subscriptionOnly || row.source === "subscription") &&
       (!term || [row.title, row.url, row.code || ""].some(value => value.toLowerCase().includes(term))));
   }, [groupViews, group, query, subscriptionOnly, taskFilter, statusFilter]);
+  const filtered = Boolean(query.trim() || statusFilter || subscriptionOnly || taskFilter);
+  const rangeAnchor = useRef<string | null>(null);
   const visibleIds = useMemo(() => new Set(rows.map(row => row.id)), [rows]);
   const chosen = useMemo(() => rows.filter(row => selected.has(row.id)), [rows, selected]);
   const imports = snapshot.imports;
@@ -425,6 +427,7 @@ function App() {
   }
 
   function showTasks(ids?: string[]) {
+    rangeAnchor.current = null;
     setGroup("all");
     setQuery("");
     setDetail("");
@@ -437,6 +440,9 @@ function App() {
   }
 
   function openCompletedTasks(ids: string[]) {
+    rangeAnchor.current = null;
+    setSelected(new Set());
+    setDetail("");
     setGroup("history");
     setQuery("");
     setStatusFilter("");
@@ -471,6 +477,11 @@ function App() {
       shortcutsDialog.current?.showModal();
       return;
     }
+    if (event.key === "Escape" && query && target.matches('.downloads-main .toolbar input')) {
+      event.preventDefault();
+      changeScope(() => setQuery(""));
+      return;
+    }
     if (event.key === "Escape" && adding && target.closest(".composer")) {
       event.preventDefault();
       closeAdd();
@@ -486,10 +497,12 @@ function App() {
       if (search) {
         event.preventDefault();
         search.focus();
+        search.select();
       }
     } else if (key === "a" && target.closest(".table-scroll, .list-header") && rows.length
         && !target.closest('input:not([type="checkbox"]), textarea, [contenteditable="true"]')) {
       event.preventDefault();
+      rangeAnchor.current = null;
       setSelected(new Set(visibleIds));
     }
   });
@@ -500,6 +513,7 @@ function App() {
     return () => window.removeEventListener("keydown", listener, true);
   }, []);
   useEffect(() => {
+    if (rangeAnchor.current && !visibleIds.has(rangeAnchor.current)) rangeAnchor.current = null;
     setSelected(previous => {
       const current = new Set([...previous].filter(id => visibleIds.has(id)));
       return current.size === previous.size ? previous : current;
@@ -579,8 +593,33 @@ function App() {
   }
 
   function changeScope(change: () => void) {
+    rangeAnchor.current = null;
     change();
     virtual.scrollToOffset(0);
+  }
+
+  function clearFilters() {
+    changeScope(() => {
+      setQuery("");
+      setStatusFilter("");
+      setSubscriptionOnly(false);
+      setTaskFilter(undefined);
+    });
+    document.querySelector<HTMLInputElement>(".downloads-main .toolbar input")?.focus();
+  }
+
+  function selectRow(index: number, checked: boolean, extend: boolean) {
+    const anchor = extend ? rows.findIndex(row => row.id === rangeAnchor.current) : -1;
+    const start = anchor < 0 ? index : anchor;
+    if (anchor < 0) rangeAnchor.current = rows[index].id;
+    setSelected(current => {
+      const next = new Set(current);
+      for (let i = Math.min(start, index); i <= Math.max(start, index); i++) {
+        if (checked) next.add(rows[i].id);
+        else next.delete(rows[i].id);
+      }
+      return next;
+    });
   }
 
   async function mutate(run: () => Promise<void>) {
@@ -1036,7 +1075,10 @@ function App() {
       }} onDismiss={() => setCompletion(undefined)} />}
     <main className="main downloads-main" hidden={discovering || tracking || settings}>
       <header className="page-header">
-        <div><h1>{t("下载")}</h1><p>{t("{n} 条任务").replace("{n}", String(snapshot.rows.length))}</p></div>
+        <div><h1>{t("下载")}</h1><p role="status">{filtered || rows.length !== snapshot.rows.length
+          ? t("显示 {n} 项，共 {total} 项", { n: rows.length, total: snapshot.rows.length })
+          : t("{n} 条任务", { n: snapshot.rows.length })}</p></div>
+        {filtered && rows.length > 0 && !taskFilter && <Button className="clear-filters" onClick={clearFilters}>{t("清除筛选")}</Button>}
         <Button ref={addTrigger} aria-keyshortcuts="Control+L" className="primary" disabled={!hello || busy} onClick={() => adding ? closeAdd() : openAdd()}><Plus size={17} /> {t("添加链接")}</Button>
       </header>
       {error && <div role="alert" className="notice danger">{error}<Button disabled={connecting} onClick={() => void connect()}>{t("重新连接")}</Button></div>}
@@ -1154,13 +1196,9 @@ function App() {
             {t(snapshot.paused ? "恢复全局调度并下载" : "开始下载")} · {t("订阅下载")} ({subscriptionBatch.length})
           </Button>
         </div>}
-        {group === "all" && taskFilter && <div className="notice">
-          <span>{t("仅显示关联任务")}</span>
-          <Button onClick={() => changeScope(() => setTaskFilter(undefined))}>{t("显示全部任务")}</Button>
-        </div>}
-        {group === "history" && taskFilter && <div className="notice">
-          <span>{t("正在查看本次完成的任务")}</span>
-          <Button onClick={() => changeScope(() => setTaskFilter(undefined))}>{t("显示全部历史")}</Button>
+        {taskFilter && <div className="notice">
+          <span>{t(group === "history" ? "正在查看本次完成的任务" : "仅显示关联任务")}</span>
+          {rows.length > 0 && <Button onClick={clearFilters}>{t("清除筛选")}</Button>}
         </div>}
         {receipt && <div className="notice"><span role="status">{receipt.summary}</span>
           <Button onClick={() => receiptDialog.current?.showModal()}>{t("查看批量结果")}</Button>
@@ -1174,18 +1212,28 @@ function App() {
           {removable.length > 0 && <Button disabled={busy || !hello}
             onClick={() => confirmTaskAction("remove", removable.map(row => row.id))}>
             {t("移除 {n} 条记录", { n: removable.length })}</Button>}
-          <Button onClick={() => setSelected(new Set())}>{t("清除选择")}</Button></div>}
+          <Button onClick={() => { rangeAnchor.current = null; setSelected(new Set()); }}>{t("清除选择")}</Button></div>}
         <div className="list-header row-grid">
           <input type="checkbox" aria-keyshortcuts="Control+A" aria-label={t("选择当前筛选的全部任务")} checked={allChecked} disabled={!rows.length}
-            onChange={event => setSelected(event.target.checked ? new Set(visibleIds) : new Set())} />
+            ref={input => { if (input) input.indeterminate = chosen.length > 0 && !allChecked; }}
+            onChange={event => {
+              rangeAnchor.current = null;
+              setSelected(event.target.checked ? new Set(visibleIds) : new Set());
+            }} />
           <span>{t("任务")}</span><span>{t("状态")}</span><span>{t(group === "history" ? "最近更新" : "进度")}</span><span className="task-source">{t("来源")}</span><span>{t("操作")}</span>
         </div>
         <div className="table-scroll" ref={scroll}>
           {!rows.length ? <div className="empty"><Download size={29} />
             <h2>{connecting ? t("正在连接下载服务") : !hello ? t("下载服务未就绪")
-              : query.trim() || subscriptionOnly || statusFilter || taskFilter ? t("没有匹配的任务")
+              : filtered ? t("没有匹配的任务")
               : group === "history" ? t("暂无下载历史") : group === "pending" ? t("没有待处理的任务") : t("下载队列为空")}</h2>
-            {hello && !snapshot.rows.length && group !== "history" && !query.trim() && !subscriptionOnly &&
+            {hello && filtered && <Button onClick={clearFilters}>{t("清除筛选")}</Button>}
+            {hello && !filtered && snapshot.rows.length > 0 && group !== "all" &&
+              <Button onClick={() => changeScope(() => {
+                setGroup("all");
+                localStorage.setItem("uav-preview-task-group", "all");
+              })}>{t("显示全部任务")}</Button>}
+            {hello && !snapshot.rows.length && group !== "history" && !filtered && !adding &&
               <Button onClick={() => openAdd()}>{t("添加第一个任务")}</Button>}
           </div> : <div className="virtual-table" style={{ height: virtual.getTotalSize() }}>
             {virtual.getVirtualItems().map(({ index, start }) => {
@@ -1197,14 +1245,8 @@ function App() {
               const status = row.state === "已下載" && row.subtitle === "failed" ? t("字幕失败") : stateLabel(row);
               const options = taskOptions.filter(option => option.available(row));
               return <div key={row.id} className="task-row row-grid" style={{ transform: `translateY(${start}px)` }} data-selected={selected.has(row.id)}>
-                <input type="checkbox" aria-label={t("选择 {title}", { title: row.title })} checked={selected.has(row.id)} onChange={event => {
-                  const checked = event.target.checked;
-                  setSelected(current => {
-                    const next = new Set(current);
-                    if (checked) next.add(row.id); else next.delete(row.id);
-                    return next;
-                  });
-                }} />
+                <input type="checkbox" aria-label={t("选择 {title}", { title: row.title })} checked={selected.has(row.id)} title={t("按住 Shift 点击可连续选择")}
+                  onChange={event => selectRow(index, event.target.checked, (event.nativeEvent as MouseEvent).shiftKey)} />
                 <button className="task-name" title={row.title} aria-expanded={detail === row.id} onClick={event => {
                   detailTrigger.current = event.currentTarget;
                   setDetail(row.id);

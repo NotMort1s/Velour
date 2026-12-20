@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --strictPort --port 1437",
     "build": "tsc --noEmit && vite build",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:downloads": "node --test tests/downloads.test.mjs"
   },
   "dependencies": {
     "@spacedrive/primitives": "0.2.4",
@@ -22,6 +23,7 @@
     "@tauri-apps/cli": "^2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "playwright-core": "^1.66.1",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.9.3",
     "vite": "^7"

@@ -6,6 +6,8 @@ import { translator, type Language } from "./locale";
 const shortcuts = [
   [["Ctrl", "L"], "打开添加链接"],
   [["Ctrl", "F"], "定位到当前页面的搜索框"],
+  [["Esc"], "清空下载页搜索词"],
+  [["Shift"], "按住 Shift 点击可连续选择"],
   [["Ctrl", "A"], "在下载列表中全选当前筛选结果"],
   [["Esc"], "关闭当前对话框、任务详情或添加链接面板"],
   [["F1"], "打开快捷键说明"],
