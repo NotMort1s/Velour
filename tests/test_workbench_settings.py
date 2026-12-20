@@ -395,3 +395,66 @@ def test_site_access_validation_and_access_probe(preview, monkeypatch):
     state['resp'] = FakeResp(403, {'cf-mitigated': 'challenge'}, b'<title>Just a moment...</title>')
     blocked = preview.execute('settings.test-site', {'host': 'supjav.com'})
     assert blocked['ok'] is False and blocked['status'] == 403 and blocked['reason'] == 'challenge'
+
+
+def test_ignore_list_workbench_actions_and_backup_roundtrip(preview, tmp_path):
+    tracking = preview._tracking()
+    tracking.settings['subscription_mode'] = 'off'
+    source = tracking.source
+
+    rows = [
+        dict(artist=name, artist_source=f'https://hanime1.me/search?query={name}')
+        for name in ('WhiteA', 'BlackB', 'IgnoreC', 'ReviewD')
+    ]
+    source.apply([
+        dict(rows[0], list='white'),
+        dict(rows[1], list='black'),
+        dict(rows[2], list='ignore'),
+    ])
+    tracking.view = source.view()
+    tracking.execute('status', {})
+
+    # Local review apply supports 'ignore'
+    tracking.review = tracking._review([rows[3]])['review']
+    tracking.execute('apply', {'target': 'ignore', 'candidates': [tracking.review[0]['candidate']]})
+    tracking.active.result(5)
+    by_name = {row['name']: row for row in source.view()['authors']}
+    assert by_name['ReviewD']['list'] == 'ignore'
+    assert by_name['ReviewD']['source_url'].startswith(rows[3]['artist_source'])
+
+    # Tracking author action moves white -> ignore
+    tracking.execute('status', {})
+    tracking.execute('author', {'author': by_name['WhiteA']['id'], 'action': 'ignore'})
+    tracking.active.result(5)
+    by_name = {row['name']: row for row in source.view()['authors']}
+    assert by_name['WhiteA']['list'] == 'ignore'
+
+    # Export and re-import backup preserves white, black, and ignore authors with source_url
+    backup_path = tmp_path / 'velour-backup.json'
+    exported = preview.execute('settings.export-backup', {'path': str(backup_path)})
+    assert exported['authors'] == 4
+
+    source.clear_list('ignore')
+    source.clear_list('black')
+    assert source.view()['authors'] == []
+
+    imported = preview.execute('settings.import-backup', {'path': str(backup_path)})
+    assert imported['authors'] == 4
+    restored = {row['name']: row['list'] for row in source.view()['authors']}
+    assert restored == {
+        'WhiteA': 'ignore',
+        'BlackB': 'black',
+        'IgnoreC': 'ignore',
+        'ReviewD': 'ignore',
+    }
+
+    # Tracking clear supports 'ignore'
+    if tracking.active:
+        tracking.active.result(5)
+    tracking.execute('status', {})
+    if tracking.active:
+        tracking.active.result(5)
+        tracking.execute('status', {})
+    tracking.execute('clear', {'target': 'ignore'})
+    tracking.active.result(5)
+    assert {row['name']: row['list'] for row in source.view()['authors']} == {'BlackB': 'black'}

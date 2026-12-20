@@ -838,3 +838,103 @@ test("site access validates UA and cf_clearance, displays plain text and saved p
   await page.getByText(/访问测试通过：.*HTTP 200/).waitFor();
   assert.equal((await page.evaluate(() => window.siteTests)).length, 1);
 });
+
+test("tracking ignored tab, local scan ignore action, and discovery ignored creator label", async t => {
+  const page = await openDownloads(t);
+  await page.addInitScript(() => {
+    window.trackingCalls = [];
+    window.trackingAuthors = [
+      { id: "w1", name: "Alpha", list: "white", paused: 0, baselined: 1 },
+    ];
+    window.trackingReview = [
+      { candidate: "c1", artist: "Gamma", artist_source: "https://hanime1.me/search?query=Gamma", file: "Gamma.mp4" },
+      { candidate: "c2", artist: "AlreadyIgnored", artist_source: "https://hanime1.me/search?query=AlreadyIgnored", file: "Ig.mp4", membership: "ignore" },
+    ];
+    window.browseMarks = {
+      "h-ig": { artist: "IgnoredArtist", membership: "ignore", checked: true },
+    };
+    const origInvoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "core_request" && args.method === "tracking.status") {
+        return {
+          cursor: String(window.trackingCalls.length),
+          operation: "", busy: false, transferring: false, cancelling: false, error: "",
+          progress: {}, authorProgress: {}, outcome: "", retryWait: 0,
+          authors: window.trackingAuthors, updates: [], review: window.trackingReview,
+          settings: {
+            subscription_check_on_startup: false, subscription_mode: "confirm",
+            select_skip_downloaded: true, select_skip_blacklist: true,
+            block_browse: true, block_subscription: true, browse_refresh_after_creator_edit: false,
+          },
+          destination: "C:\\Downloads", scanDirectory: "C:\\Downloads", receipt: {},
+        };
+      }
+      if (command === "core_request" && args.method === "tracking.author") {
+        window.trackingCalls.push({ method: args.method, params: args.params });
+        if (args.params.action === "ignore") {
+          window.trackingAuthors = window.trackingAuthors.map(a => a.id === args.params.author ? { ...a, list: "ignore" } : a);
+        }
+        return {};
+      }
+      if (command === "core_request" && args.method === "tracking.apply") {
+        window.trackingCalls.push({ method: args.method, params: args.params });
+        return {};
+      }
+      if (command === "core_request" && args.method === "browse.options") {
+        return {
+          sites: ["Hanime1"], site: "Hanime1", filters: { genres: [], tags: [], sorts: [], years: [], months: [] },
+          draft: [], current: [], skipDownloaded: false, skipBlacklist: false,
+        };
+      }
+      if (command === "core_request" && args.method === "browse.status") {
+        return {
+          status: "ready", page: 1, hasNext: false, categories: [],
+          videos: [
+            { key: "h-ig", title: "Ignored Creator Work", url: "https://hanime1.me/watch?v=201", thumbnail: "", duration: "08:00", version: "" },
+          ],
+          marks: window.browseMarks,
+        };
+      }
+      return origInvoke(command, args);
+    };
+  });
+
+  await page.setViewportSize({ width: 1240, height: 780 });
+  await page.goto("http://localhost/");
+  await page.locator('.rail [aria-label="追踪"]').click();
+  await page.locator(".tracking-tabs").getByRole("button", { name: /白名单/ }).click();
+  await page.locator(".tracking-list").getByText("Alpha", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "移入已忽略", exact: true }).click();
+  await page.locator(".tracking-tabs").getByRole("button", { name: /已忽略/ }).click();
+  await page.locator(".tracking-list").getByText("Alpha", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "移到白名单", exact: true }).waitFor();
+  await page.getByRole("button", { name: "移到黑名单", exact: true }).waitFor();
+  await page.getByRole("button", { name: "彻底移除", exact: true }).waitFor();
+
+  // Check tabs fit cleanly at 640x460
+  await page.setViewportSize({ width: 640, height: 460 });
+  const tabOverflow = await page.locator(".tracking .tracking-tabs").evaluate(el => el.scrollWidth - el.clientWidth);
+  assert(tabOverflow <= 1, `Horizontal overflow on tracking tabs at 640x460: ${tabOverflow}px`);
+
+  // Check local scan review tab shows ignore badge and bulk ignore button
+  await page.setViewportSize({ width: 1240, height: 780 });
+  await page.locator(".tracking-tabs").getByRole("button", { name: /本地识别/ }).click();
+  await page.locator(".tracking-list .task-status-badge[data-tone='muted']").getByText("已忽略").waitFor();
+  const selectOptions = await page.locator(".tracking-list select").first().locator("option").allTextContents();
+  assert(selectOptions.includes("已忽略（不追踪）"), `Expected ignored option, got ${JSON.stringify(selectOptions)}`);
+  await page.getByRole("button", { name: "全选已识别" }).click();
+  await page.getByRole("button", { name: /移入已忽略 · 1/ }).click();
+
+  const calls = await page.evaluate(() => window.trackingCalls);
+  assert.equal(calls[0].method, "tracking.author");
+  assert.equal(calls[0].params.action, "ignore");
+  assert.equal(calls[1].method, "tracking.apply");
+  assert.equal(calls[1].params.target, "ignore");
+
+  // Discovery card must show 已忽略作者 (never 黑名单作者) and dialog offers 移出已忽略
+  await page.locator('.rail [aria-label="发现"]').click();
+  await page.locator(".video-marks .mark-ignore").getByText("已忽略作者").waitFor();
+  assert.equal(await page.locator(".video-marks").getByText("黑名单作者").count(), 0);
+  await page.locator(".mark-artist").click();
+  await page.locator("dialog.creator-dialog[open]").getByRole("button", { name: "移出已忽略" }).waitFor();
+});

@@ -221,7 +221,7 @@ class Tracking:
                 if (row.get('membership') or not row.get('artist') or not row.get('artist_source')
                         or not isinstance(target, str)):
                     raise ValueError('请选择尚未加入名单且创作者已确认的作品。')
-                if target in {'white', 'black'}:
+                if target in {'white', 'black', 'ignore'}:
                     decisions.append(dict(row, list=target, unlisted_only=True))
                 elif target.startswith('alias:') and target[6:]:
                     decisions.append(dict(row, list='alias', alias_id=target[6:], unlisted_only=True))
@@ -246,7 +246,7 @@ class Tracking:
             else:
                 targets = [params.get('author')]
             known_ids = {row['id'] for row in self.view['authors']}
-            if action not in {'white', 'black', 'pause', 'remove'} or any(item not in known_ids for item in targets):
+            if action not in {'white', 'black', 'ignore', 'pause', 'remove'} or any(item not in known_ids for item in targets):
                 raise ValueError('作者或名单操作无效。')
             target_action = '' if action == 'remove' else action
             def apply_authors():
@@ -255,7 +255,7 @@ class Tracking:
             return self._start('membership', lambda stop: self._membership(apply_authors, stop))
         if method == 'clear':
             target = params.get('target')
-            if target not in {'white', 'black'}:
+            if target not in {'white', 'black', 'ignore'}:
                 raise ValueError('名单无效。')
             return self._start('membership', lambda stop: {'view': self.source.clear_list(target)})
         if method == 'assign':

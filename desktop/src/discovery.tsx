@@ -10,7 +10,7 @@ import { translator, type Language } from "./locale";
 import { ToggleSwitch, useConfirm } from "./ui/primitives";
 
 type Video = { key: string; url: string; title: string; thumbnail: string; duration: string; version: string };
-type CreatorAction = "white" | "black" | "remove_white" | "remove_black" | "remove";
+type CreatorAction = "white" | "black" | "ignore" | "remove_white" | "remove_black" | "remove_ignore" | "remove";
 type Mark = { artist?: string; membership?: string; checked?: boolean; local?: boolean };
 type Category = { id: string; name: string };
 type Tag = { name: string; slug: string; group: string };
@@ -544,7 +544,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
       setMarks(previous => ({ ...previous, [video.key]: result.mark }));
       decision.current?.close();
       if (scope && result.refresh) await load(scope);
-      setMessage(t(target.startsWith("remove") ? "已核对并移出名单" : target === "white" ? "{artist}已加入白名单。" : "{artist}已加入黑名单。", { artist: artist ?? "" }));
+      setMessage(t(target.startsWith("remove") ? "已核对并移出名单" : target === "white" ? "{artist}已加入白名单。" : target === "black" ? "{artist}已加入黑名单。" : "{artist}已设为已忽略（不追踪）。", { artist: artist ?? "" }));
     } catch (error) { decision.current?.close(); setMessage(String(error)); }
   }
 
@@ -846,7 +846,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
                   {status && <span className={status === "incomplete" ? "mark-incomplete" : "mark-download"}>{t(status === "incomplete" ? "未完成" : status === "past" ? "下载过" : "下载中")}</span>}
                   {video.version && <span>{t(video.version === "uncensored" ? "无码" : "中文字幕")}</span>}
                   {mark?.membership && <span className={`mark-${mark.membership}`}>
-                    {t(mark.membership === "white" ? "白名单作者" : "黑名单作者")}</span>}
+                    {t(mark.membership === "white" ? "白名单作者" : mark.membership === "black" ? "黑名单作者" : "已忽略作者")}</span>}
                 </div>
                 {cardStyle.titlePosition === "overlay" ? (
                   <div className="video-cover-overlay">
@@ -993,12 +993,16 @@ export function Discovery({ language, active, connected, connectionError, reconn
         <p>{marks[menu.key]?.artist || t("创作者待确认")}</p>
         <footer className="actions">
           {confirmed ? <Button onClick={() => void editCreator(menu, confirmed)}>
-            {t(confirmed.startsWith("remove") ? "确认移出名单" : confirmed === "white" ? "确认加入白名单" : "确认加入黑名单")}</Button> : <>
-            {(["white", "black"] as const).map(list => {
+            {t(confirmed.startsWith("remove") ? "确认移出名单" : confirmed === "white" ? "确认加入白名单" : confirmed === "black" ? "确认加入黑名单" : "确认设为已忽略")}</Button> : <>
+            {(["white", "black", "ignore"] as const).map(list => {
               const remove = marks[menu.key]?.membership === list;
+              const removeAction: CreatorAction = list === "white" ? "remove_white" : list === "black" ? "remove_black" : "remove_ignore";
+              const label = remove
+                ? (list === "white" ? "移出白名单" : list === "black" ? "移出黑名单" : "移出已忽略")
+                : (list === "white" ? "加入白名单" : list === "black" ? "加入黑名单" : "设为已忽略");
               return <Button key={list} disabled={!marks[menu.key]?.artist && !remove}
-                onClick={() => setConfirmed(remove ? (list === "white" ? "remove_white" : "remove_black") : list)}>
-                {t(remove ? (list === "white" ? "移出白名单" : "移出黑名单") : (list === "white" ? "加入白名单" : "加入黑名单"))}</Button>;
+                onClick={() => setConfirmed(remove ? removeAction : list)}>
+                {t(label)}</Button>;
             })}
             {!marks[menu.key]?.artist && !marks[menu.key]?.membership &&
               <Button onClick={() => setConfirmed("remove")}>{t("核对并移出名单")}</Button>}

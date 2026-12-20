@@ -1,13 +1,13 @@
 import { Button, SearchInput } from "@spacedrive/primitives";
 import { invoke } from "@tauri-apps/api/core";
-import { Ban, CheckCircle2, CircleHelp, FolderSearch, Play, RefreshCw, Settings2, Sparkles, Trash2, X } from "lucide-react";
+import { Ban, CheckCircle2, CircleHelp, EyeOff, FolderSearch, Play, RefreshCw, Settings2, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { translator, type Language } from "./locale";
 import { trackingLabels } from "./tracking-locale";
 import { ToggleSwitch } from "./ui/primitives";
 
-type Author = { id: string; name: string; list: "white" | "black"; paused: number; baselined: number; scan_page?: number; error_code?: string; http_status?: number };
+type Author = { id: string; name: string; list: "white" | "black" | "ignore"; paused: number; baselined: number; scan_page?: number; error_code?: string; http_status?: number };
 type Work = { url: string; author_id: string; author: string; title: string; state: string; ready: boolean; known: boolean; local?: boolean; error_code?: string; job_url: string };
 type Candidate = { membership?: string; candidate: string; artist?: string; artist_source?: string; file?: string; files?: string[]; title?: string; url?: string; reason?: string };
 type Step = { phase?: string; name?: string; done?: number; total?: number; page?: number; complete?: number; failed?: number; partial?: number; deferred?: number; skipped?: number; ignored?: number; error_code?: string; http_status?: number };
@@ -19,7 +19,7 @@ type View = { cursor: string; operation: string; busy: boolean; transferring: bo
   nextAutoCheckAt?: number | null;
   authors: Author[]; updates: Work[]; review: Candidate[]; settings: Settings; destination: string; scanDirectory: string;
   receipt: { requested?: number; added?: number; duplicates?: number; started?: number; job_urls?: Record<string, string>; skipped?: Record<string, string> } };
-type Tab = "works" | "white" | "black" | "review";
+type Tab = "works" | "white" | "black" | "ignore" | "review";
 
 const request = <T,>(method: string, params = {}) => invoke<T>("core_request", { method: `tracking.${method}`, params });
 const stages: Record<string, string> = {
@@ -73,7 +73,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   const [recursive, setRecursive] = useState(false);
   const [resolve, setResolve] = useState<Candidate>();
   const [matchLink, setMatchLink] = useState("");
-  const [clearList, setClearList] = useState<"white" | "black">();
+  const [clearList, setClearList] = useState<"white" | "black" | "ignore">();
   const [confirmWork, setConfirmWork] = useState<Work>();
   const [assignedAuthor, setAssignedAuthor] = useState("");
   const cursor = useRef<string | undefined>(undefined);
@@ -258,11 +258,12 @@ export function Tracking({ language, active, connected, error, reconnect, refres
   }, [autoMinutes, view?.nextAutoCheckAt]);
 
   const hasDock = (tab === "works" && picked.length > 0)
-    || ((tab === "white" || tab === "black") && pickedAuthors.length > 0);
+    || ((tab === "white" || tab === "black" || tab === "ignore") && pickedAuthors.length > 0);
   const trackingTabs = [
     ["works", "新作品", Sparkles],
     ["white", "白名单", CheckCircle2],
     ["black", "黑名单", Ban],
+    ["ignore", "已忽略", EyeOff],
     ["review", "本地识别", FolderSearch],
   ] as const;
 
@@ -280,7 +281,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
           <Button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { setTab(id); if (query) setSelection(new Set()); setSelectedAuthors(new Set()); setQuery(""); setPage(0); }}>
             <Icon size={14} aria-hidden="true" />
             <span>{t(name)}</span>
-            {(id === "white" || id === "black") && view && <span className="task-group-count">{view.authors.filter(row => row.list === id).length}</span>}
+            {(id === "white" || id === "black" || id === "ignore") && view && <span className="task-group-count">{view.authors.filter(row => row.list === id).length}</span>}
           </Button>)}
       </div>
       <Button className="tracking-settings-btn" onClick={onSettings}><Settings2 size={14} aria-hidden="true" /> {t("追踪设置")}</Button>
@@ -389,7 +390,8 @@ export function Tracking({ language, active, connected, error, reconnect, refres
           </li>;
         })}</ul></div> : <p className="tracking-empty">{t("当前筛选中没有作品。")}</p>}
       </>}
-      {(tab === "white" || tab === "black") && <>
+      {(tab === "white" || tab === "black" || tab === "ignore") && <>
+        {tab === "ignore" && <p className="tracking-hint">{t("已忽略的作者不会检查新作品，也不会拦截下载，但在本地识别时会自动跳过。如需重新识别，请点击「彻底移除」。")}</p>}
         <div className="tracking-tools">
           <SearchInput aria-keyshortcuts="Control+F" aria-label={t("搜索作者")} placeholder={t("搜索作者")} value={query} onChange={event => { setSelectedAuthors(new Set()); setQuery(event.target.value); }} />
           <Button disabled={!authors.length} aria-pressed={allAuthorsSelected} onClick={() => {
@@ -406,7 +408,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
           </>}
           <Button className="velour-btn-danger-soft" disabled={locked || !view?.authors.some(row => row.list === tab)} onClick={() => {
             setClearList(tab); clear.current?.showModal();
-          }}><Trash2 size={13} aria-hidden="true" /> {t(tab === "white" ? "清空白名单" : "清空黑名单")}</Button>
+          }}><Trash2 size={13} aria-hidden="true" /> {t(tab === "white" ? "清空白名单" : tab === "black" ? "清空黑名单" : "清空已忽略")}</Button>
         </div>
         {authors.length > 0 ? <div className="v-setting-card tracking-card"><ul className="tracking-list" aria-label={t("作者名单")}>{authors.map(row => {
           const step = view?.authorProgress[row.id];
@@ -424,11 +426,13 @@ export function Tracking({ language, active, connected, error, reconnect, refres
             <div className="actions">
               {tab === "white" && <><Button disabled={locked || !!row.paused} onClick={() => void command("check", { author: row.id })}>{t("检查")}</Button>
                 <Button disabled={locked} onClick={() => action("pause")}>{t(row.paused ? "恢复追踪" : "暂停追踪")}</Button></>}
-              <Button disabled={locked} onClick={() => action(tab === "white" ? "black" : "white")}>{t(tab === "white" ? "移到黑名单" : "移到白名单")}</Button>
-              <Button disabled={locked} onClick={() => action("remove")}>{t("移除")}</Button>
+              {tab !== "white" && <Button disabled={locked} onClick={() => action("white")}>{t("移到白名单")}</Button>}
+              {tab !== "ignore" && <Button disabled={locked} title={t("保留占位记录，后续本地识别不会再次加入")} onClick={() => action("ignore")}>{t("移入已忽略")}</Button>}
+              {tab !== "black" && <Button disabled={locked} onClick={() => action("black")}>{t("移到黑名单")}</Button>}
+              <Button disabled={locked} title={t("清除记录，后续本地识别可重新发现")} onClick={() => action("remove")}>{t("彻底移除")}</Button>
             </div>
           </li>;
-        })}</ul></div> : <p className="tracking-empty">{t("没有符合条件的作者。可在发现页或本地识别中添加。")}</p>}
+        })}</ul></div> : <p className="tracking-empty">{t(tab === "ignore" ? "暂无已忽略的作者。将作者移入已忽略后，本地识别不会再自动加入白名单。" : "没有符合条件的作者。可在发现页或本地识别中添加。")}</p>}
       </>}
       {tab === "review" && <>
         <div className="v-setting-card tracking-review-card">
@@ -478,6 +482,9 @@ export function Tracking({ language, active, connected, error, reconnect, refres
             <Button disabled={locked || !reviewPicked.length} onClick={() => void command("apply", {
               target: "black", candidates: reviewPicked.map(row => row.candidate),
             })}>{t("加入黑名单 · {n}", { n: reviewPicked.length })}</Button>
+            <Button disabled={locked || !reviewPicked.length} onClick={() => void command("apply", {
+              target: "ignore", candidates: reviewPicked.map(row => row.candidate),
+            })}>{t("移入已忽略 · {n}", { n: reviewPicked.length })}</Button>
           </div>}
           {showConfirmed ? (visibleConfirmed.length > 0 && <div className="v-setting-card tracking-card"><ul className="tracking-list">{visibleConfirmed.map(row => <li key={row.candidate}>
             <input type="checkbox" aria-label={t("选择 {title}", { title: row.artist ?? "" })} disabled={!!row.membership || !!choices[row.candidate]} checked={!row.membership && !choices[row.candidate] && candidates.has(row.candidate)}
@@ -485,16 +492,17 @@ export function Tracking({ language, active, connected, error, reconnect, refres
             <div className="tracking-description"><strong>{row.artist}</strong>
               <small title={row.files?.join("\n")}>{row.file || row.title || row.url}{row.files && row.files.length > 1 ? t(" 等 {n} 个文件", { n: row.files.length }) : ""}</small>
             </div>
-            {row.membership ? <span className="task-status-badge" data-tone={row.membership === "white" ? "ok" : "error"}>{t(row.membership === "white" ? "白名单" : "黑名单")}</span> :
+            {row.membership ? <span className="task-status-badge" data-tone={row.membership === "white" ? "ok" : row.membership === "black" ? "error" : "muted"}>{t(row.membership === "white" ? "白名单" : row.membership === "black" ? "黑名单" : "已忽略")}</span> :
               <select className="v-select" disabled={locked} aria-label={t("逐项设置") + " · " + row.artist}
                 value={choices[row.candidate] ?? ""} onChange={event =>
                   setChoices({ ...choices, [row.candidate]: event.target.value })}>
                 <option value="">{t("跟随批量选择")}</option>
                 <option value="white">{t("白名单")}</option>
                 <option value="black">{t("黑名单")}</option>
+                <option value="ignore">{t("已忽略（不追踪）")}</option>
                 <optgroup label={t("关联为已有作者的别名")}>
                   {view?.authors.map(author => <option key={author.id} value={"alias:" + author.id}>
-                    {author.name} · {t(author.list === "white" ? "白名单" : "黑名单")}</option>)}
+                    {author.name} · {t(author.list === "white" ? "白名单" : author.list === "black" ? "黑名单" : "已忽略")}</option>)}
                 </optgroup>
               </select>}
           </li>)}</ul></div>) :
@@ -515,7 +523,7 @@ export function Tracking({ language, active, connected, error, reconnect, refres
         onClick={() => void workAction("submit", picked, { start: true })}><Play size={14} /> {t(paused ? "恢复全局调度并下载" : "开始下载")}</Button>
       <Button onClick={() => setSelection(new Set())}>{t("清除选择")}</Button>
     </div>}
-    {(tab === "white" || tab === "black") && pickedAuthors.length > 0 && <div className="tracking-dock v-floating-dock" role="region" aria-label={t("批量操作")}>
+    {(tab === "white" || tab === "black" || tab === "ignore") && pickedAuthors.length > 0 && <div className="tracking-dock v-floating-dock" role="region" aria-label={t("批量操作")}>
       <span className="v-dock-count tabular-count">{t("已选 {n} 位作者", { n: pickedAuthors.length })}</span>
       <span className="v-dock-sep" aria-hidden="true" />
       {tab === "white" && <Button disabled={locked} onClick={() => {
@@ -523,28 +531,39 @@ export function Tracking({ language, active, connected, error, reconnect, refres
         setSelectedAuthors(new Set());
         void command("author", { authors: ids, action: "pause" });
       }}>{t("切换暂停/恢复")}</Button>}
-      <Button disabled={locked} onClick={() => {
+      {tab !== "white" && <Button disabled={locked} onClick={() => {
         const ids = pickedAuthors.map(row => row.id);
         setSelectedAuthors(new Set());
-        void command("author", { authors: ids, action: tab === "white" ? "black" : "white" });
-      }}>{t(tab === "white" ? "批量移到黑名单" : "批量移到白名单")}</Button>
+        void command("author", { authors: ids, action: "white" });
+      }}>{t("批量移到白名单")}</Button>}
+      {tab !== "ignore" && <Button disabled={locked} onClick={() => {
+        const ids = pickedAuthors.map(row => row.id);
+        setSelectedAuthors(new Set());
+        void command("author", { authors: ids, action: "ignore" });
+      }}>{t("批量移入已忽略")}</Button>}
+      {tab !== "black" && <Button disabled={locked} onClick={() => {
+        const ids = pickedAuthors.map(row => row.id);
+        setSelectedAuthors(new Set());
+        void command("author", { authors: ids, action: "black" });
+      }}>{t("批量移到黑名单")}</Button>}
       <Button className="velour-btn-danger-soft" disabled={locked} onClick={() => {
         const ids = pickedAuthors.map(row => row.id);
         setSelectedAuthors(new Set());
         void command("author", { authors: ids, action: "remove" });
-      }}><Trash2 size={13} aria-hidden="true" /> {t("批量移除")}</Button>
+      }}><Trash2 size={13} aria-hidden="true" /> {t("批量彻底移除")}</Button>
       <Button onClick={() => setSelectedAuthors(new Set())}>{t("清除选择")}</Button>
     </div>}
     </div>
     <dialog className="discover-dialog" ref={help} aria-labelledby="tracking-help">
       <header><h2 id="tracking-help">{t("追踪使用说明")}</h2><Button aria-label={t("关闭说明")} onClick={() => help.current?.close()}><X size={16} /></Button></header>
       <p>{t("白名单按作品创作者追踪。首次检查建立基线，之后发现的新作品出现在「新作品」中。黑名单作者可按设置拦截下载。")}</p>
+      <p>{t("已忽略的作者不会追踪新作品，也不会拦截下载，但在本地识别时会自动跳过，适合防止移出白名单的作者被再次加入。")}</p>
       <p>{t("检查期间可以处理已确认可下载的作品。「存入待下载」只写入队列，「开始下载」会提交执行。已有任务和本地文件会标出。")}</p>
       <p>{t("本地识别会区分已找到和待确认的作者。可以批量加入名单，或为待确认文件关联正确的作品链接。")}</p>
     </dialog>
     <dialog className="discover-dialog" ref={clear} aria-labelledby="tracking-clear">
-      <h2 id="tracking-clear">{t(clearList === "white" ? "清空白名单？" : "清空黑名单？")}</h2>
-      <p>{t("此操作会移除该名单中的全部作者。")}</p>
+      <h2 id="tracking-clear">{t(clearList === "white" ? "清空白名单？" : clearList === "black" ? "清空黑名单？" : "清空已忽略？")}</h2>
+      <p>{t("此操作会彻底移除该名单中的全部作者，后续本地识别可重新发现。")}</p>
       <footer className="actions"><Button onClick={() => clear.current?.close()}>{t("取消")}</Button>
         <Button className="velour-btn-danger" onClick={() => { clear.current?.close(); if (clearList) void command("clear", { target: clearList }); }}>{t("确认清空名单")}</Button></footer>
     </dialog>

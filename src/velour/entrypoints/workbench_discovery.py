@@ -525,7 +525,7 @@ class Discovery:
 
     def edit_creator(self, params):
         key, target = params.get('key'), params.get('target')
-        if key not in self.known or not canonical_watch(self.known[key]['url']) or target not in {'white', 'black', 'remove_white', 'remove_black', 'remove'}:
+        if key not in self.known or not canonical_watch(self.known[key]['url']) or target not in {'white', 'black', 'ignore', 'remove_white', 'remove_black', 'remove_ignore', 'remove'}:
             raise ValueError('此作品暂时无法设置创作者名单。')
         url = self.known[key]['url']
         subscriber = self.service.subscriber

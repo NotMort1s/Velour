@@ -113,7 +113,7 @@ class WorkbenchSettings:
             subscriber = getattr(self.service, 'subscriber', None)
             if subscriber is not None:
                 for row in subscriber.view().get('authors', []):
-                    if row.get('name') and row.get('list') in ('white', 'black'):
+                    if row.get('name') and row.get('list') in ('white', 'black', 'ignore'):
                         authors.append({
                             'artist': row['name'],
                             'artist_source': row.get('source_url') or row.get('artist_source') or '',
@@ -170,7 +170,7 @@ class WorkbenchSettings:
                     for row in raw_authors
                     if isinstance(row, dict) and str(row.get('artist') or '').strip()
                     and str(row.get('artist_source') or '').strip()
-                    and row.get('list') in ('white', 'black')
+                    and row.get('list') in ('white', 'black', 'ignore')
                 ]
                 if valid_rows:
                     subscriber.apply(valid_rows)

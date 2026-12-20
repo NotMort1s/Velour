@@ -916,3 +916,54 @@ def test_stale_empty_artist_cache_refreshes_once_on_parser_upgrade(workspace, mo
     assert sub.classifications([url(4)])[url(4)]['checked'] is True
     assert not sub.lookup(url(4), credit_only=True).get('artist')
     assert calls == [url(2), url(4)]
+
+
+def test_ignore_list_skips_local_scan_without_blocking_or_checking(workspace, monkeypatch):
+    sub, service, source, _settings, dest = workspace
+    (dest / 'Hanime1-2.mp4').touch()
+
+    # Add author to white, then move to ignore placeholder
+    author = sub.apply([dict(label('Studio'), list='white')])['authors'][0]
+    sub.change_author(author['id'], 'ignore')
+    assert [row['list'] for row in sub.view()['authors']] == ['ignore']
+    assert sub.view()['authors'][0]['source_url'] == label('Studio')['artist_source']
+
+    # Local scan skips ignored creator and increments skipped counter
+    events = []
+    rows = sub.scan_local(dest, False, service.manager.snapshot_items(), StopContext(), progress=events.append)
+    assert rows == []
+    assert any(event.get('skipped', 0) >= 1 for event in events)
+
+    # Check never polls ignored creators, and updates stays empty
+    polled = []
+    orig_page = source.page
+    def spy_page(*args, **kwargs):
+        polled.append(args)
+        return orig_page(*args, **kwargs)
+    monkeypatch.setattr(source, 'page', spy_page)
+    checked = sub.check()
+    assert polled == []
+    assert checked['updates'] == []
+
+    # entry_verdicts never blocks ignored creators on download
+    sub.lookup(url(2), credit_only=True)
+    assert sub.classifications([url(2)])[url(2)]['membership'] == 'ignore'
+    verdicts = sub.entry_verdicts([url(2)], 'browse_single')
+    assert verdicts.get(url(2), '') == ''
+
+    # set_work_creator_list supports ignore and remove_ignore
+    sub.set_work_creator_list(url(2), 'white')
+    assert sub.classifications([url(2)])[url(2)]['membership'] == 'white'
+    _, moved = sub.set_work_creator_list(url(2), 'ignore')
+    assert moved == {'name': 'Studio', 'list': 'ignore', 'previous': 'white'}
+    _, stale = sub.set_work_creator_list(url(2), 'remove_white')
+    assert not stale['removed'] and stale['list'] == 'ignore'
+    _, removed = sub.set_work_creator_list(url(2), 'remove_ignore')
+    assert removed['removed'] and removed['previous'] == 'ignore' and removed['list'] == ''
+
+    # Re-applying ignore directly, then clearing ignore allows local scan to detect again
+    sub.apply([dict(label('Studio'), list='ignore')])
+    assert sub.scan_local(dest, False, service.manager.snapshot_items(), StopContext()) == []
+    assert sub.clear_list('ignore')['authors'] == []
+    detected = sub.scan_local(dest, False, service.manager.snapshot_items(), StopContext())
+    assert {row['artist'] for row in detected} == {'Studio'}

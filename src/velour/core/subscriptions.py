@@ -480,7 +480,7 @@ class Subscriber:
                 target = item.get('list')
                 name, source = item.get('artist', ''), item.get('artist_source', '')
                 query, source = creator_search(source)
-                if target not in {'white', 'black', 'alias'} or not name or artist_name_key(name) != artist_name_key(query):
+                if target not in {'white', 'black', 'ignore', 'alias'} or not name or artist_name_key(name) != artist_name_key(query):
                     raise ValueError('Confirm a creator and a Hanime1 search link first')
                 existing = db.execute('SELECT a.id,a.list FROM sources s JOIN authors a ON a.id=s.author_id WHERE s.url=?',
                                       (source,)).fetchone()
@@ -526,13 +526,13 @@ class Subscriber:
             db.execute('BEGIN IMMEDIATE')
             if action == 'pause':
                 db.execute("UPDATE authors SET paused=1-paused, generation=generation+1 WHERE id=? AND list='white'", (author_id,))
-            elif action in {'white', 'black', ''}:
+            elif action in {'white', 'black', 'ignore', ''}:
                 self._move(db, author_id, action)
             else:
                 raise ValueError('Unknown author action')
 
     def clear_list(self, target):
-        if target not in {'white', 'black'}:
+        if target not in {'white', 'black', 'ignore'}:
             raise ValueError('Unknown creator list')
         with self._db() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -542,10 +542,10 @@ class Subscriber:
         return self.view()
 
     def set_work_creator_list(self, url, target):
-        removals = {'remove': None, 'remove_white': 'white', 'remove_black': 'black'}
+        removals = {'remove': None, 'remove_white': 'white', 'remove_black': 'black', 'remove_ignore': 'ignore'}
         if target in removals:
             return self._remove_work_creator(canonical_watch(url), removals[target])
-        if target not in {'white', 'black'}:
+        if target not in {'white', 'black', 'ignore'}:
             raise ValueError('Unknown creator list')
         url = canonical_watch(url)
         with self._db() as db:
@@ -603,7 +603,8 @@ class Subscriber:
             authors = [dict(r) for r in db.execute("""SELECT a.*,
                 (SELECT min(baseline) FROM sources WHERE author_id=a.id) AS baselined,
                 (SELECT count(*) FROM sources WHERE author_id=a.id) AS source_count,
-                (SELECT max(page) FROM sources WHERE author_id=a.id) AS scan_page
+                (SELECT max(page) FROM sources WHERE author_id=a.id) AS scan_page,
+                (SELECT min(url) FROM sources WHERE author_id=a.id) AS source_url
                 FROM authors a WHERE list<>'' ORDER BY name COLLATE NOCASE""")]
             for author in authors:
                 author['error_code'], author['http_status'] = _stored_error(author['error'])
