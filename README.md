@@ -3,7 +3,7 @@
 <img src="docs/assets/hero-banner.svg" alt="Velour · Desktop Media Workbench" width="100%" />
 
 <p>
-  <a href="https://github.com/NotMort1s/Velour/releases"><img src="https://img.shields.io/badge/Release-v1.2.0-7c3aed?style=for-the-badge&logo=github" alt="Release v1.2.0" /></a>
+  <a href="https://github.com/NotMort1s/Velour/releases"><img src="https://img.shields.io/badge/Release-v1.2.1-7c3aed?style=for-the-badge&logo=github" alt="Release v1.2.1" /></a>
   <a href="https://github.com/NotMort1s/Velour/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/NotMort1s/Velour/ci.yml?branch=main&style=for-the-badge&logo=githubactions&label=CI" alt="Velour CI" /></a>
   <a href="https://github.com/NotMort1s/Velour/issues"><img src="https://img.shields.io/badge/Issues-欢迎反馈与建议-ec4899?style=for-the-badge&logo=github" alt="GitHub Issues" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20Docker-2563eb?style=for-the-badge&logo=windows11" alt="Windows x64 & Docker" />
@@ -123,15 +123,15 @@
 
 | 发布文件 | 形态 | 说明 |
 | :--- | :--- | :--- |
-| `Velour-1.2.0-win-x64-setup.exe` | **Windows 安装版（推荐）** | 定制品牌多语言 NSIS 安装向导（支持简/繁/英/日），后续支持**应用内自动检测、Minisign 验签与零点击极速升级**。 |
-| `Velour-1.2.0-win-x64-portable.zip` | 便携免安装版 | 解压后包含 `Velour.exe`、`velour-core.exe` 与 `_internal/`（需保持在同一目录），直接运行即可。 |
+| `Velour-1.2.1-win-x64-setup.exe` | **Windows 安装版（推荐）** | 定制品牌多语言 NSIS 安装向导（支持简/繁/英/日），后续支持**应用内自动检测、Minisign 验签与零点击极速升级**。 |
+| `Velour-1.2.1-win-x64-portable.zip` | 便携免安装版 | 解压后包含 `Velour.exe`、`velour-core.exe` 与 `_internal/`（需保持在同一目录），直接运行即可。 |
 | `Velour_SHA256SUMS.txt` | 完整性校验 | 核验同一 Release 下所有 Windows 发布文件的 SHA-256 摘要。 |
 
 ### 🔄 从旧版 `UAV Downloader` / `UAV_Browser.exe` 平滑迁移
 
 - **全自动只复制迁移（不删原文件）**：首次启动 **Velour** 时，会自动将 `%APPDATA%\UAV Downloader` 中的 `download_queue.csv`、`ui_prefs.json`、站点与翻译凭据、发现页草稿（兼容 `UAV selection draft v1`）以及 SQLite 订阅库 `subscriber.sqlite3`（含 WAL 事务安全备份并自动映射至新路径作用域）平滑迁移至 `%APPDATA%\Velour`，本地字幕模型目录也会自动承接至 `%LOCALAPPDATA%\Velour\subtitle_tools`，历史任务保持完整可操作状态。
 - **隔离试跑模式**：如需在不触碰正式数据的情况下测试新功能，可通过命令行传入 `--preview-profile <独立目录>` 启动隔离环境。
-- **安全与校验**：Windows 发布文件内含 FFmpeg，下载后可参照 [Windows 安全与校验说明](WINDOWS_SECURITY.md) 核对 SHA-256 校验与 SmartScreen 提示。如果备用包也被检测，请停止运行并报告。版本标签采用 `v1.2.0` 格式，更新器读取本仓库最新正式 Release 并兼容旧版 `fork-vX.Y.Z` 标签。
+- **安全与校验**：Windows 发布文件内含 FFmpeg，下载后可参照 [Windows 安全与校验说明](WINDOWS_SECURITY.md) 核对 SHA-256 校验与 SmartScreen 提示。如果备用包也被检测，请停止运行并报告。版本标签采用 `v1.2.1` 格式，更新器读取本仓库最新正式 Release 并兼容旧版 `fork-vX.Y.Z` 标签。
 
 ---
 
@@ -198,7 +198,7 @@ npm run tauri -- dev
 # velour-cli --help
 
 # 4. 一键同步全仓版本号并触发自动发版（可选 --dry-run / --check）
-python scripts/bump_version.py 1.2.0 --commit --tag --push
+python scripts/bump_version.py 1.2.1 --commit --tag --push
 ```
 
 如需构建 Windows 发布包（`Velour.exe` + `velour-core.exe` + NSIS 安装程序），可运行 [desktop/build-preview.ps1](desktop/build-preview.ps1)，或直接使用自动化流水线 [Velour CI](.github/workflows/ci.yml) 与 [Velour Release](.github/workflows/release.yml)（推送 `velour-v*` / `v*` 标签即可自动编译便携版、安装版、校验和并发布 GitHub Release）。Docker / NAS 部署请参阅 [Docker / CLI 文档](docs/docker-cli.md)。
