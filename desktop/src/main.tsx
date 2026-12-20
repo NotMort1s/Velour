@@ -2,14 +2,14 @@ import { Button, DropdownMenu, SearchInput, TextArea } from "@spacedrive/primiti
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { CircleHelp, Compass, Download, Ellipsis, FolderOpen, Info, ListFilter, MessageSquare, Pause, Play, Plus, Radio, Settings2, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { CheckSquare, CircleHelp, Compass, Download, Ellipsis, FolderOpen, Info, ListFilter, MessageSquare, Pause, Play, Plus, Radio, Settings2, SlidersHorizontal, Square, Trash2, X } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BatchOptionsPanel, batchPayload, type BatchOptions } from "./batch-options";
 import { CompletionToast, DesktopCompletionToast, type Completion } from "./completion";
 import { Discovery } from "./discovery";
 import { Tracking } from "./tracking";
-import { SettingsPanel, type Theme } from "./settings";
+import { SettingsPanel, type Density, type Theme } from "./settings";
 import { ShortcutsDialog } from "./shortcuts";
 import { TaskMessagesDialog, useTaskMessages } from "./task-messages";
 import { formatTaskTime, languageOf, translator, type Language } from "./locale";
@@ -213,6 +213,8 @@ function App() {
     return saved === "light" || saved === "system" ? saved : "dark";
   });
   const [railCollapsed, setRailCollapsed] = useState(() => localStorage.getItem("velour-rail-collapsed") === "true");
+  const [density, setDensity] = useState<Density>(() => localStorage.getItem("velour-ui-density") === "compact" ? "compact" : "standard");
+  const [settingsGroupLabel, setSettingsGroupLabel] = useState("下载");
   const [appVersion, setAppVersion] = useState("");
   const [proxyRequest, setProxyRequest] = useState(0);
   const [trackingSettingsRequest, setTrackingSettingsRequest] = useState(0);
@@ -321,7 +323,7 @@ function App() {
     return () => clearTimeout(expiry);
   }, [completion]);
   const virtual = useVirtualizer({
-    count: rows.length, getScrollElement: () => scroll.current, estimateSize: () => 60,
+    count: rows.length, getScrollElement: () => scroll.current, estimateSize: () => (density === "compact" ? 50 : 60),
     getItemKey: index => rows[index].id, overscan: 9,
   });
 
@@ -407,6 +409,11 @@ function App() {
   useEffect(() => {
     localStorage.setItem("velour-rail-collapsed", String(railCollapsed));
   }, [railCollapsed]);
+  useEffect(() => {
+    document.documentElement.dataset.density = density;
+    localStorage.setItem("velour-ui-density", density);
+    virtual.measure();
+  }, [density]);
   useEffect(() => {
     const preference = window.matchMedia("(prefers-color-scheme: light)");
     const apply = () => {
@@ -953,8 +960,12 @@ function App() {
 
   const allChecked = rows.length > 0 && chosen.length === rows.length;
   const bulkActions = [...new Set(chosen.map(row => row.action).filter(Boolean))];
+  const filteredStartIds = rows.filter(row => row.action === "start").map(row => row.id);
+  const filteredResumeIds = rows.filter(row => row.action === "resume").map(row => row.id);
 
-  const pageLabel = t(discovering ? "发现" : tracking ? "追踪" : settings ? "设置" : "下载");
+  const pageLabel = settings
+    ? `${t("设置")} · ${t(settingsGroupLabel)}`
+    : t(discovering ? "发现" : tracking ? "追踪" : "下载");
   return <ConfirmProvider language={language}><ToastProvider><div className="app-shell">
     <Titlebar
       language={language}
@@ -989,10 +1000,12 @@ function App() {
       </>}
     </dialog>
     <aside className="rail" aria-label={t("工作区")} data-collapsed={railCollapsed}>
-      <div className="brand"><span className="brand-icon"><Download size={18} /></span><span>Velour<small>{t("桌面工作台")}</small></span></div>
       <nav>
         <Button className="nav-button" aria-label={t("发现")} title={t("发现")} aria-current={discovering ? "page" : undefined} onClick={() => navigate("discovery")}><Compass size={17} /> <span className="nav-label">{t("发现")}</span></Button>
-        <Button className="nav-button" aria-label={t("下载")} title={t("下载")} aria-current={page === "downloads" ? "page" : undefined} onClick={() => navigate("downloads")}><Download size={17} /> <span className="nav-label">{t("下载")}</span></Button>
+        <Button className="nav-button" aria-label={t("下载")} title={t("下载")} aria-describedby={groupViews.pending.length > 0 ? "downloads-nav-count" : undefined} aria-current={page === "downloads" ? "page" : undefined} onClick={() => navigate("downloads")}>
+          <Download size={17} /> <span className="nav-label">{t("下载")}</span>
+          {groupViews.pending.length > 0 && <small id="downloads-nav-count" className="tracking-nav-count" aria-label={t("{n} 项待处理任务", { n: groupViews.pending.length })} title={t("{n} 项待处理任务", { n: groupViews.pending.length })}>{groupViews.pending.length}</small>}
+        </Button>
         <Button className="nav-button" aria-label={t("追踪")} title={t("追踪")} aria-describedby={pendingWorks > 0 ? "tracking-nav-count" : undefined} aria-current={tracking ? "page" : undefined} onClick={() => navigate("tracking")}>
           <Radio size={17} /> <span className="nav-label">{t("追踪")}</span>{pendingWorks > 0 && <small id="tracking-nav-count" className="tracking-nav-count" aria-label={t("{n} 项新作品待确认", { n: pendingWorks })} title={t("{n} 项新作品待确认", { n: pendingWorks })}>{pendingWorks}</small>}
         </Button>
@@ -1037,7 +1050,7 @@ function App() {
       onDisableCompletion={() => setCompletion(undefined)}
       onCloseToTray={enabled => void invoke("set_close_to_tray", { enabled }).catch(() => {})}
       onNotifyTrackingNew={setNotifyTrackingNew}
-      theme={theme} onTheme={setTheme} onDirty={setDirtySettings} resetSignal={resetSettings}
+      theme={theme} onTheme={setTheme} density={density} onDensity={setDensity} onGroupChange={setSettingsGroupLabel} onDirty={setDirtySettings} resetSignal={resetSettings}
       onUpdate={setNewRelease} onCloseError={error} reconnect={connect} />
     <dialog className="discover-dialog" ref={discardDialog} aria-labelledby="discard-settings">
       <h2 id="discard-settings">{t("设置有未保存的修改")}</h2>
@@ -1256,11 +1269,34 @@ function App() {
             <option value="failed">{t("失败")}</option>
             <option value="paused">{t("暂停或取消")}</option>
           </select>}
-          <Button aria-pressed={subscriptionOnly} className="task-source-filter"
+          <Button aria-pressed={subscriptionOnly} className="task-source-filter v-pill-btn"
             onClick={() => changeScope(() => setSubscriptionOnly(!subscriptionOnly))}>{t("仅订阅下载")}</Button>
+          <div className="v-pill-group">
+            <Button className="v-pill-btn" aria-pressed={allChecked} disabled={!rows.length} title="Ctrl+A"
+              onClick={() => {
+                rangeAnchor.current = null;
+                setSelected(allChecked ? new Set() : new Set(visibleIds));
+              }}>
+              {allChecked ? <CheckSquare size={13} aria-hidden="true" /> : <Square size={13} aria-hidden="true" />}
+              {t(allChecked ? "取消全选" : "全选当前")}
+            </Button>
+            {rows.length > 0 && (filteredStartIds.length > 0 ? (
+              <Button className="v-pill-btn" disabled={busy || !hello} onClick={() => act("start", filteredStartIds)}>
+                <Play size={13} aria-hidden="true" /> {t("开始全部")}
+              </Button>
+            ) : filteredResumeIds.length > 0 ? (
+              <Button className="v-pill-btn" disabled={busy || !hello} onClick={() => act("resume", filteredResumeIds)}>
+                <Play size={13} aria-hidden="true" /> {t("继续全部")}
+              </Button>
+            ) : (
+              <Button className="v-pill-btn" disabled>
+                <Play size={13} aria-hidden="true" /> {t("开始全部")}
+              </Button>
+            ))}
+          </div>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild disabled={!hello || busy}>
-              <Button><SlidersHorizontal size={14} aria-hidden="true" /> {t("任务管理")}</Button>
+              <Button className="v-pill-btn"><SlidersHorizontal size={13} aria-hidden="true" /> {t("任务管理")}</Button>
             </DropdownMenu.Trigger>
             <DropdownMenu.Content align="end" sideOffset={5} collisionPadding={10}>
               <DropdownMenu.Item disabled={!queueActions.start.length} onSelect={() => act("start", queueActions.start)}>
@@ -1283,10 +1319,10 @@ function App() {
                 onSelect={() => requestAnimationFrame(() => confirmTaskAction("clear_all", []))}>{t("清空全部任务记录")}</DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Root>
-          {(snapshot.paused || snapshot.rows.length > 0) && <Button className="queue-action" disabled={busy || !hello}
+          {(snapshot.paused || snapshot.rows.length > 0) && <Button className="queue-action v-pill-btn" data-paused={snapshot.paused ? "true" : undefined} disabled={busy || !hello}
             title={t(snapshot.paused ? "恢复调度后，已暂停的任务仍需手动继续。" : "暂停所有运行中和已入队的任务，并停止调度新任务。")}
             onClick={() => act(snapshot.paused ? "resume_dispatch" : "pause_all", [])}>
-            {snapshot.paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
+            {snapshot.paused ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
             {t(snapshot.paused ? "恢复队列调度" : "全局暂停下载")}</Button>}
         </div>
         {snapshot.paused && <div className="notice" role="status">{t("队列调度已暂停。新任务会等待。恢复调度后，已暂停的任务仍需手动继续。")}</div>}

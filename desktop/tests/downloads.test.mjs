@@ -626,3 +626,57 @@ test("discovery uses floating popovers and bottom selection dock without shiftin
   const trackingOverflow = await page.locator(".tracking-scroll").evaluate(el => el.scrollWidth - el.clientWidth);
   assert(trackingOverflow <= 1, `Unexpected horizontal overflow in tracking-scroll at 640x460: ${trackingOverflow}px`);
 });
+
+test("polish checks: light-theme card artist contrast, downloads pill actions, rail badge, titlebar crumb, check badge and density", async t => {
+  const page = await openDownloads(t);
+  await page.addInitScript(() => {
+    const origInvoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "core_request" && args.method === "browse.options") {
+        return {
+          sites: ["Hanime1"], site: "Hanime1", filters: { genres: [], tags: [], sorts: [], years: [], months: [] },
+          draft: [], current: [], skipDownloaded: true, skipBlacklist: true,
+        };
+      }
+      if (command === "core_request" && args.method === "browse.status" && !window.failDiscovery) {
+        return {
+          status: "ready", page: 1, hasNext: false, categories: [],
+          videos: [{ key: "h-1", title: "Demo Work", url: "https://example.com/h-1", thumbnail: "", duration: "12:34", version: "" }],
+          marks: { "h-1": { artist: "LinuxDx", membership: "white", checked: true } },
+        };
+      }
+      return origInvoke(command, args);
+    };
+  });
+  await page.goto("http://localhost/");
+
+  assert.equal(await page.locator(".rail .brand").count(), 0);
+  assert.equal(await page.locator("#downloads-nav-count").textContent(), "80");
+
+  const selectAllBtn = page.locator(".downloads-main .toolbar").getByRole("button", { name: "全选当前" });
+  await selectAllBtn.click();
+  await page.locator(".downloads-main .toolbar").getByRole("button", { name: "取消全选" }).waitFor();
+  assert.equal(await page.locator(".task-row input:checked").count(), await page.locator(".task-row").count());
+  await page.locator(".downloads-main .toolbar").getByRole("button", { name: "取消全选" }).click();
+  await page.locator(".downloads-main .toolbar").getByRole("button", { name: "开始全部" }).waitFor();
+  await page.locator(".downloads-main .toolbar").getByRole("button", { name: "全局暂停下载" }).waitFor();
+
+  await page.locator(".rail").getByRole("button", { name: "设置", exact: true }).click();
+  assert.equal(await page.locator(".titlebar-page").textContent(), "设置 · 下载");
+  await page.locator(".tracking-tabs").getByText("外观", { exact: true }).click();
+  assert.equal(await page.locator(".titlebar-page").textContent(), "设置 · 外观");
+  await page.getByRole("group", { name: "主题" }).getByRole("button", { name: "浅色" }).click();
+  await page.getByRole("group", { name: "界面密度" }).getByRole("button", { name: "紧凑" }).click();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.density), "compact");
+
+  await page.locator('.rail [aria-label="发现"]').click();
+  const artistBtn = page.locator("button.mark-artist").first();
+  await artistBtn.waitFor();
+  const artistColor = await artistBtn.evaluate(el => getComputedStyle(el).color);
+  const rgb = artistColor.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  assert(rgb && Number(rgb[1]) > 200 && Number(rgb[2]) > 200 && Number(rgb[3]) > 200,
+    `Artist badge text not light in Light theme: ${artistColor}`);
+
+  await page.locator(".video-pick").first().click();
+  await page.locator(".video-check-badge").first().waitFor();
+});

@@ -14,6 +14,7 @@ import {
 } from "./ui/primitives";
 
 export type Theme = "dark" | "light" | "system";
+export type Density = "standard" | "compact";
 type PrefValue = string | number | boolean | string[];
 type Prefs = Record<string, PrefValue>;
 type Group = "discovery" | "sites" | "tracking" | "download" | "connection" | "subtitles" | "appearance" | "notifications" | "updates" | "migration";
@@ -51,8 +52,9 @@ const proxyStatusLabels: Record<string, string> = {
   pac: "系统使用代理配置脚本（PAC）", invalid: "系统代理地址格式无效", disabled: "系统未启用代理",
 };
 
-export function SettingsPanel({ proxyRequest, trackingRequest, active, connected, profilePath, theme, onTheme, language, onLanguage, onDestination, onCompletionPreview, onDisableCompletion, onCloseToTray, onNotifyTrackingNew, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
-  { active: boolean; connected: boolean; profilePath?: string; theme: Theme;
+export function SettingsPanel({ proxyRequest, trackingRequest, active, connected, profilePath, theme, onTheme, density, onDensity, onGroupChange, language, onLanguage, onDestination, onCompletionPreview, onDisableCompletion, onCloseToTray, onNotifyTrackingNew, onDirty, resetSignal, onUpdate, onCloseError, reconnect }:
+  { active: boolean; connected: boolean; profilePath?: string; theme: Theme; density: Density; onDensity: (density: Density) => void;
+    onGroupChange?: (title: string) => void;
     language: Language; onLanguage: (language: Language) => void; onDestination: (path: string) => void;
     onCompletionPreview: (style: string) => void; onDisableCompletion: () => void;
     onCloseToTray: (enabled: boolean) => void; onNotifyTrackingNew: (enabled: boolean) => void;
@@ -349,6 +351,9 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
   const updateOffer = update?.status === "available" || update?.status === "download_failed";
   const activeGroupMeta = groups.find(([id]) => id === group)!;
   const ActiveGroupIcon = activeGroupMeta[2];
+  useEffect(() => {
+    onGroupChange?.(activeGroupMeta[1]);
+  }, [activeGroupMeta[1], onGroupChange]);
   const proxyMode = String(value("proxy_mode") ?? "direct");
   const showConnectionFooter = proxyMode === "manual" || Object.keys(draft).length > 0;
   const siteOrder = (value("browse_site_order") as string[] | undefined) ?? [];
@@ -999,6 +1004,23 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
                   { value: "system", label: t("跟随系统"), icon: <Monitor size={13} aria-hidden="true" /> },
                   { value: "light", label: t("浅色"), icon: <Sun size={13} aria-hidden="true" /> },
                   { value: "dark", label: t("深色"), icon: <Moon size={13} aria-hidden="true" /> },
+                ]}
+              />
+            </SettingRow>
+            <SettingRow
+              label={t("界面密度")}
+              help={help("紧凑模式缩小行距与边距，适合小窗口或同屏查看更多内容。")}
+            >
+              <SegmentedControl
+                label={t("界面密度")}
+                value={density}
+                onChange={next => {
+                  onDensity(next as Density);
+                  toast(t("设置已保存。"));
+                }}
+                options={[
+                  { value: "compact", label: t("紧凑") },
+                  { value: "standard", label: t("标准") },
                 ]}
               />
             </SettingRow>

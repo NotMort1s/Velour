@@ -1,7 +1,7 @@
 import { useMarquee } from "./marquee";
 import { Button, SearchInput } from "@spacedrive/primitives";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronLeft, ChevronRight, Download, ExternalLink, Film, SquareDashedMousePointer, LayoutGrid, RefreshCw, SlidersHorizontal, Tags, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Download, ExternalLink, Film, SquareDashedMousePointer, LayoutGrid, RefreshCw, SlidersHorizontal, Tags, X } from "lucide-react";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 
 import { BatchOptionsPanel, batchPayload, type BatchOptions } from "./batch-options";
@@ -792,6 +792,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
                 )}
               </div>
             </button>
+            {selected.has(video.key) && <span className="video-check-badge" aria-hidden="true"><Check size={12} strokeWidth={3} /></span>}
             {mark?.artist && (scope?.site === "Hanime1" ? (
               <button type="button" className="mark-artist"
                 title={`${mark.artist} · ${t("右键或点击管理名单")}`}
