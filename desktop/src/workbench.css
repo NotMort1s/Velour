@@ -69,7 +69,15 @@ button[disabled] { opacity: .47; }
 .health { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--muted); }
 .health.ready { background: var(--success); }
 .main { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow: hidden; }
-.downloads-main { container: download-list / inline-size; }
+.downloads-main { container: download-list / inline-size; overflow-y: auto; }
+.downloads-main > .composer { flex-shrink: 0; }
+.downloads-main > .table-scroll { min-height: 152px; overscroll-behavior: auto; }
+.downloads-main .empty { min-height: min(100%, 260px); padding: 12px; text-align: center; }
+.downloads-main .clear-filters { margin-inline-end: auto; }
+@media (max-height: 600px) {
+  .downloads-main .page-header { padding-block: 10px; }
+  .downloads-main .toolbar { gap: 6px; padding-bottom: 8px; }
+}
 .page-header { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 27px 26px 16px; }
 h1 { font-size: 27px; letter-spacing: -.025em; line-height: 1.25; font-weight: 650; margin: 0; }
 h2 { margin: 0; font-weight: 600; }
