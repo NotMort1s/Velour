@@ -1,14 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Copy, Download, Minus, PanelLeftClose, PanelLeftOpen, Square, X } from "lucide-react";
+import { Copy, Download, Minus, Moon, PanelLeftClose, PanelLeftOpen, Square, Sun, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { translator, type Language } from "../locale";
 
-export function Titlebar({ language, pageLabel, collapsed, onToggleCollapse }: {
+export function Titlebar({ language, pageLabel, collapsed, onToggleCollapse, effectiveTheme, onToggleTheme }: {
   language: Language;
   pageLabel: string;
   collapsed: boolean;
   onToggleCollapse: () => void;
+  effectiveTheme: "dark" | "light";
+  onToggleTheme: () => void;
 }) {
   const t = translator(language);
   const [maximized, setMaximized] = useState(false);
@@ -66,6 +68,19 @@ export function Titlebar({ language, pageLabel, collapsed, onToggleCollapse }: {
         }}
         onDoubleClick={toggleMaximize}
       />
+
+      <div className="titlebar-actions">
+        <button
+          type="button"
+          className="titlebar-theme-btn"
+          aria-label={t(effectiveTheme === "dark" ? "切换到浅色主题" : "切换到深色主题")}
+          title={t(effectiveTheme === "dark" ? "切换到浅色主题" : "切换到深色主题")}
+          onClick={onToggleTheme}
+        >
+          {effectiveTheme === "dark" ? <Sun size={14} aria-hidden="true" /> : <Moon size={14} aria-hidden="true" />}
+        </button>
+        <span className="titlebar-sep" aria-hidden="true" />
+      </div>
 
       <div className="titlebar-controls">
         <button

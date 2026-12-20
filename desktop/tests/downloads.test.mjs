@@ -480,6 +480,17 @@ test("custom titlebar toggles collapsible rail with persistence and invokes nati
   await page.locator(".titlebar").waitFor();
   assert.equal(await page.locator(".rail").getAttribute("data-collapsed"), "true");
   await page.locator(".rail").getByText("Velour v1.1.4").count();
+  const themeBtn = titlebar.getByRole("button", { name: "切换到浅色主题" });
+  const dragBox = await titlebar.locator(".titlebar-drag").boundingBox();
+  const themeBtnBox = await themeBtn.boundingBox();
+  const controlsBox = await titlebar.locator(".titlebar-controls").boundingBox();
+  assert(themeBtnBox.x >= dragBox.x + dragBox.width - 1 && themeBtnBox.x + themeBtnBox.width <= controlsBox.x + 1,
+    `Theme button not placed between drag area and window controls: ${JSON.stringify({ dragBox, themeBtnBox, controlsBox })}`);
+  await themeBtn.click();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+  await page.waitForFunction(() => window.settingsSaves.some(item => item.group === "appearance" && item.values.theme === "light"));
+  await titlebar.getByRole("button", { name: "切换到深色主题" }).click();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
   await page.locator(".titlebar").getByRole("button", { name: "关闭窗口" }).click();
   const calls = await page.evaluate(() => window.windowCalls.map(item => item.command));
   assert(calls.includes("window_close"));

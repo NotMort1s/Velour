@@ -212,6 +212,11 @@ function App() {
     const saved = localStorage.getItem("uav-preview-theme");
     return saved === "light" || saved === "system" ? saved : "dark";
   });
+  const [effectiveTheme, setEffectiveTheme] = useState<"dark" | "light">(() => {
+    if (theme === "light") return "light";
+    if (theme === "dark") return "dark";
+    return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  });
   const [railCollapsed, setRailCollapsed] = useState(() => localStorage.getItem("velour-rail-collapsed") === "true");
   const [density, setDensity] = useState<Density>(() => localStorage.getItem("velour-ui-density") === "compact" ? "compact" : "standard");
   const [settingsGroupLabel, setSettingsGroupLabel] = useState("下载");
@@ -419,6 +424,7 @@ function App() {
     const apply = () => {
       const light = theme === "light" || (theme === "system" && preference.matches);
       const effective = light ? "light" : "dark";
+      setEffectiveTheme(effective);
       document.documentElement.dataset.theme = effective;
       document.documentElement.classList.toggle("dark", !light);
       document.documentElement.classList.toggle("light", light);
@@ -963,6 +969,15 @@ function App() {
   const filteredStartIds = rows.filter(row => row.action === "start").map(row => row.id);
   const filteredResumeIds = rows.filter(row => row.action === "resume").map(row => row.id);
 
+  function toggleQuickTheme() {
+    const next: Theme = effectiveTheme === "dark" ? "light" : "dark";
+    setTheme(next);
+    localStorage.setItem("uav-preview-theme", next);
+    if (hello && !closing) {
+      void request("settings.save", { group: "appearance", values: { theme: next } }).catch(() => {});
+    }
+  }
+
   const pageLabel = settings
     ? `${t("设置")} · ${t(settingsGroupLabel)}`
     : t(discovering ? "发现" : tracking ? "追踪" : "下载");
@@ -972,6 +987,8 @@ function App() {
       pageLabel={pageLabel}
       collapsed={railCollapsed}
       onToggleCollapse={() => setRailCollapsed(value => !value)}
+      effectiveTheme={effectiveTheme}
+      onToggleTheme={toggleQuickTheme}
     />
     <div className="workspace">
     <dialog className="discover-dialog" ref={closeDialog} aria-labelledby="close-failure-heading" onCancel={event => {

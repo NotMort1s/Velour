@@ -401,7 +401,7 @@ export function SettingsPanel({ proxyRequest, trackingRequest, active, connected
               </SettingRow>
               <SettingRow
                 label={t("最低剩余空间（GiB）")}
-                help={help("开始或继续下载前会检查目标磁盘的可用空间，低于此值将暂停提示。")}
+                help={help("发起任务前及下载过程中每秒都会检查目标磁盘可用空间，低于此值将自动暂停并提示；填 0 关闭检查。")}
               >
                 {numberInput("minimum_free_gb", "最低剩余空间（GiB）", { min: 0, max: 1024, step: "any" })}
               </SettingRow>
