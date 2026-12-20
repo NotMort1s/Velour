@@ -278,15 +278,50 @@ def test_unknown_listing_is_error_but_recognized_empty_listing_is_empty():
     assert hg._parse_videos(BeautifulSoup('<main><section class="hg-list-page">'
                                          '</section></main>', 'html.parser'),
                             'https://huangguoai.com/ai-duanju/') == []
-    # Cards present only in non-latest panel (e.g. 'hot') signal a layout change, not an empty page.
-    soup_hot_only = BeautifulSoup(
+    # Active panel (e.g. 'hot' with is-active while 'latest' is hidden and empty) is parsed.
+    soup_hot_active = BeautifulSoup(
         '<main><section class="hg-list-page">'
-        '<div class="hg-card-grid" data-channel-panel="latest"></div>'
-        '<div class="hg-card-grid" data-channel-panel="hot">'
+        '<div class="hg-card-grid" data-channel-panel="latest" hidden=""></div>'
+        '<div class="hg-card-grid is-active" data-channel-panel="hot">'
+        '<div class="hg-drama-card"><a class="hg-drama-card__cover-link" href="/video/42/"></a></div>'
+        '</div></section></main>', 'html.parser')
+    assert [v['url'] for v in hg._parse_videos(soup_hot_active, 'https://huangguoai.com/ai-duanju/')] == [
+        'https://huangguoai.com/video/42/']
+
+    # Cards present only in hidden panels (no is-active grid) signal a layout change.
+    soup_all_hidden = BeautifulSoup(
+        '<main><section class="hg-list-page">'
+        '<div class="hg-card-grid" data-channel-panel="latest" hidden=""></div>'
+        '<div class="hg-card-grid" data-channel-panel="hot" hidden="">'
         '<div class="hg-drama-card"><a class="hg-drama-card__cover-link" href="/video/42/"></a></div>'
         '</div></section></main>', 'html.parser')
     with pytest.raises((ListingResponseError, ValueError), match='layout changed'):
-        hg._parse_videos(soup_hot_only, 'https://huangguoai.com/ai-duanju/')
+        hg._parse_videos(soup_all_hidden, 'https://huangguoai.com/ai-duanju/')
+
+
+def test_empty_video_src_falls_back_to_public_playback_api(monkeypatch):
+    monkeypatch.setattr(hg, '_page_soup', lambda url: detail(payload(videoSrc='', cdnM3u8Enabled=False, cdnOtherEnabled=False)))
+    calls = []
+
+    def fake_playback(series_id, episode, referer):
+        calls.append((series_id, episode, referer))
+        return ('https://cdn.example.test/videos/main.m3u8?sig=abc', {
+            'authKey': 'x-cdn-auth',
+            'authValue': 'api-auth-token',
+            'app': '150',
+            'm3u8Enabled': True,
+            'otherEnabled': False,
+        })
+
+    monkeypatch.setattr(hg, '_resolve_public_playback', fake_playback)
+    crawler = SiteHuangguo('https://huangguoai.com/video/42/', silence=True)
+    assert crawler.is_url_vaildate()
+    assert calls == [('42', 1, 'https://huangguoai.com/video/42/')]
+    assert crawler._m3u8url == 'https://cdn.example.test/videos/main.m3u8?sig=abc'
+    headers = crawler._media_headers('https://cdn.example.test/videos/main.m3u8?sig=abc')
+    assert headers['x-cdn-auth'] == 'api-auth-token'
+    assert headers['x-cdn-app'] == '150'
+    assert 'x-cdn-auth' not in crawler._media_headers('https://cdn.example.test/videos/seg-1.ts')
 
 
 def test_episode_expansion_limits_fail_explicitly(monkeypatch):

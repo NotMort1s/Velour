@@ -14,7 +14,7 @@ import socket
 import threading
 import time
 from collections import OrderedDict
-from concurrent.futures import CancelledError
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -25,8 +25,8 @@ from bs4 import BeautifulSoup
 
 from velour.core import config
 from velour.core.ssl import SharedSSLAdapter
-from velour.core.http import controlled_get
-from velour.core.stop import DownloadStopped, current_stop_context
+from velour.core.http import controlled_get, controlled_request
+from velour.core.stop import DownloadStopped, current_stop_context, stop_scope
 from velour.core.video_identity import huangguo_video_code
 from velour.i18n import sites as site_i18n
 from velour.sites.base import ListingResponseError, M3U8Crawler, MirrorsBlockedError
@@ -449,33 +449,103 @@ def _detail_date(soup, data):
     return ''
 
 
+def _post_json(url, payload=None, *, referer='', timeout=15):
+    """POST to a verified public Huangguo endpoint with no redirects or credentials."""
+    if not canonical_url(referer) and not HuangguoBrowser.is_listing_url(referer):
+        referer = HUANGGUO_ROOT + '/'
+    _verify_public_destination(url)
+    control = getattr(_local, 'control', None)
+    request_timeout = timeout
+    if control and control['deadline'] is not None:
+        request_timeout = max(0.01, min(timeout, control['deadline'] - time.monotonic()))
+    headers = dict(config.headers)
+    headers.update({
+        'Content-Type': 'application/json',
+        'Referer': referer,
+        'Origin': HUANGGUO_ROOT,
+    })
+    session = _session('page')
+    try:
+        response = controlled_request(
+            session, 'POST', url,
+            headers=headers,
+            data=json.dumps(payload if payload is not None else {}),
+            timeout=request_timeout,
+            allow_redirects=False,
+            cancel_check=(lambda: any(check() for check in control['checks'])) if control else None,
+            **_proxy_kwargs(),
+        )
+    except DownloadStopped:
+        _check_control()
+        raise
+    except (requests.Timeout, requests.ConnectionError) as exc:
+        _check_control()
+        if isinstance(exc, requests.exceptions.SSLError):
+            raise RuntimeError('Huangguo TLS verification failed') from None
+        raise HuangguoTransientError() from None
+    except requests.RequestException:
+        _check_control()
+        raise RuntimeError('Huangguo public request failed') from None
+    _check_control_after_response(response)
+    try:
+        if 'challenge' in str(response.headers.get('cf-mitigated', '')).lower():
+            raise MirrorsBlockedError('Huangguo requires manual public-site verification')
+        if response.status_code == 403:
+            raise RuntimeError('Huangguo public access was refused (HTTP 403)')
+        if response.status_code in (408, 425, 429, 500, 502, 503, 504):
+            raise HuangguoTransientError(response.status_code, _retry_after(response.headers.get('Retry-After')))
+        if response.status_code != 200:
+            raise ValueError(f'Huangguo playback unavailable (HTTP {response.status_code})')
+        return response.json()
+    finally:
+        response.close()
+
+
+def _resolve_public_playback(series_id, episode, referer):
+    endpoint = f'{HUANGGUO_ROOT}/api/videos/{series_id}/episodes/{episode}/playback'
+    body = _post_json(endpoint, {}, referer=referer)
+    if not isinstance(body, dict) or body.get('status') != 1:
+        raise ValueError('Huangguo public playback metadata is unavailable')
+    data = body.get('data')
+    if not isinstance(data, dict) or data.get('manifest_method') != 'GET':
+        raise ValueError('Huangguo public playback metadata is invalid')
+    streams = data.get('streams') if isinstance(data.get('streams'), dict) else {}
+    source = streams.get('main') or data.get('url') or ''
+    cdn = data.get('cdn') if isinstance(data.get('cdn'), dict) else {}
+    return source, cdn
+
+
 def _parse_videos(soup, listing_url):
     videos, seen = [], set()
     if not soup.select_one('main .hg-list-page'):
         raise _HuangguoLayoutError('Huangguo listing layout is unrecognized')
-    for card in soup.select('main .hg-list-page .hg-card-grid .hg-drama-card'):
-        grid = card.find_parent(class_='hg-card-grid')
-        if grid and grid.get('data-channel-panel') not in (None, 'latest'):
-            continue
-        a = card.select_one('a.hg-drama-card__cover-link[href]')
-        url = canonical_url(urljoin(HUANGGUO_ROOT, a.get('href', ''))) if a else ''
-        if not url or url in seen:
-            continue
-        seen.add(url)
-        if len(seen) > _MAX_SERIES_PER_PAGE:
-            raise ValueError('Huangguo listing exceeds the series safety limit')
-        title = card.select_one('.hg-drama-card__title a')
-        updated = card.select_one('[data-ep-at]')
-        date = _date(updated.get('data-ep-at')) if updated else ''
-        videos.append({
-            'url': url, 'title': _clean(title.get_text(' ', strip=True) if title else ''),
-            'thumbnail': '', 'duration': '', 'date': date, 'author': '',
-            '_date_kind': 'series_updated' if date else 'unknown',
-            '_series_revision': _revision(updated.get('data-ep-at')) if updated else None,
-            '_source_listing_url': listing_url,
-        })
+    grids = soup.select('main .hg-list-page .hg-card-grid')
+    active_grids = [g for g in grids if 'is-active' in (g.get('class') or ()) and g.select('.hg-drama-card')]
+    if not active_grids:
+        active_grids = [g for g in grids if g.get('data-channel-panel') in (None, 'latest') and g.select('.hg-drama-card')]
+    if not active_grids:
+        active_grids = [g for g in grids if not g.has_attr('hidden') and g.select('.hg-drama-card')]
+    for grid in active_grids:
+        for card in grid.select('.hg-drama-card'):
+            a = card.select_one('a.hg-drama-card__cover-link[href]')
+            url = canonical_url(urljoin(HUANGGUO_ROOT, a.get('href', ''))) if a else ''
+            if not url or url in seen:
+                continue
+            seen.add(url)
+            if len(seen) > _MAX_SERIES_PER_PAGE:
+                raise ValueError('Huangguo listing exceeds the series safety limit')
+            title = card.select_one('.hg-drama-card__title a')
+            updated = card.select_one('[data-ep-at]')
+            date = _date(updated.get('data-ep-at')) if updated else ''
+            videos.append({
+                'url': url, 'title': _clean(title.get_text(' ', strip=True) if title else ''),
+                'thumbnail': '', 'duration': '', 'date': date, 'author': '',
+                '_date_kind': 'series_updated' if date else 'unknown',
+                '_series_revision': _revision(updated.get('data-ep-at')) if updated else None,
+                '_source_listing_url': listing_url,
+            })
     if not videos and soup.select_one('main .hg-list-page .hg-card-grid .hg-drama-card'):
-        raise _HuangguoLayoutError('Huangguo listing layout changed: no cards in latest panel')
+        raise _HuangguoLayoutError('Huangguo listing layout changed: no visible cards in active panel')
     return videos
 
 
@@ -493,12 +563,16 @@ class SiteHuangguo(M3U8Crawler):
         self._cdn = {}
         soup = _page_soup(self._url)
         data = _initial_data(soup, self._url)
+        if data.get('videoApi') or data.get('videoKey') or data.get('videoIv'):
+            raise ValueError('Huangguo private player sources are not supported')
         source = data.get('videoSrc')
+        cdn_override = None
+        if not source:
+            series_id, episode = _video_parts(self._url)
+            source, cdn_override = _resolve_public_playback(series_id, episode, self._url)
         if (not _public_https_url(source) or
                 not urlsplit(source).path.lower().endswith('.m3u8')):
             raise ValueError('Huangguo has no public HTTPS HLS source')
-        if data.get('videoApi') or data.get('videoKey') or data.get('videoIv'):
-            raise ValueError('Huangguo private player sources are not supported')
         title = _clean(data.get('title'))
         if not title:
             raise ValueError('Huangguo episode title is missing')
@@ -506,15 +580,22 @@ class SiteHuangguo(M3U8Crawler):
         # Huangguo thumbnails use a separate encrypted-image protocol. Do not
         # save those bytes under a misleading .jpg extension or fetch previews.
         self._imageUrl = None
-        key, value, app = (str(data.get(k) or '') for k in
-                           ('cdnAuthKey', 'cdnAuthValue', 'cdnApp'))
+        if cdn_override is not None:
+            key, value, app = (str(cdn_override.get(k) or '') for k in ('authKey', 'authValue', 'app'))
+            manifest_enabled = cdn_override.get('m3u8Enabled') is True
+            other_enabled = cdn_override.get('otherEnabled') is True
+        else:
+            key, value, app = (str(data.get(k) or '') for k in
+                               ('cdnAuthKey', 'cdnAuthValue', 'cdnApp'))
+            manifest_enabled = data.get('cdnM3u8Enabled') is True
+            other_enabled = data.get('cdnOtherEnabled') is True
         if (key.lower() == 'x-cdn-auth' and value and app and
                 len(value) <= 2048 and len(app) <= 64 and
                 not re.search(r'[\x00-\x20\x7f]', value + app)):
             self._cdn = {'auth': value, 'app': app,
-                         'manifest': data.get('cdnM3u8Enabled') is True,
-                         'other': data.get('cdnOtherEnabled') is True}
-        elif data.get('cdnM3u8Enabled') or data.get('cdnOtherEnabled'):
+                         'manifest': manifest_enabled,
+                         'other': other_enabled}
+        elif manifest_enabled or other_enabled:
             raise ValueError('Huangguo CDN header metadata is invalid')
         source_parts = urlsplit(source)
         self._media_origin = (source_parts.hostname.lower(), source_parts.port or 443)
@@ -627,10 +708,36 @@ class HuangguoBrowser:
     @classmethod
     def _fetch_page(cls, url):
         cards = _parse_videos(_page_soup(url), url)
+        parent_control = copy.deepcopy(getattr(_local, 'control', None))
+        parent_stop = current_stop_context()
+
+        def expand(card):
+            previous = getattr(_local, 'control', None)
+            _local.control = copy.deepcopy(parent_control) if parent_control is not None else None
+            try:
+                if parent_stop is not None:
+                    with stop_scope(parent_stop):
+                        return cls.fetch_episodes(card['url'], revision=card.get('_series_revision') or None)
+                return cls.fetch_episodes(card['url'], revision=card.get('_series_revision') or None)
+            finally:
+                _local.control = previous
+
+        if len(cards) > 1:
+            with ThreadPoolExecutor(max_workers=min(6, len(cards)), thread_name_prefix='huangguo-page') as pool:
+                futures = [pool.submit(expand, card) for card in cards]
+                try:
+                    expanded = [future.result() for future in futures]
+                except BaseException:
+                    for future in futures:
+                        future.cancel()
+                    raise
+        else:
+            expanded = [expand(card) for card in cards]
+
         items, seen = [], set()
-        for card in cards:
+        for card, episodes in zip(cards, expanded):
             _check_control()
-            for item in cls.fetch_episodes(card['url'], revision=card.get('_series_revision') or None):
+            for item in episodes:
                 _check_control()
                 if item['url'] not in seen:
                     seen.add(item['url'])
