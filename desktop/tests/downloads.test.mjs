@@ -536,9 +536,11 @@ test("settings uses grouped cards, instant-save switches/segmented controls with
     await page.locator(".rail").getByRole("button", { name: tabName, exact: true }).click();
     const colors = await page.locator("main:not([hidden]) .group:has(> div > input)").first().evaluate(wrapper => {
       const input = wrapper.querySelector("input");
+      input.focus();
       return {
         wrapperBg: getComputedStyle(wrapper).backgroundColor,
         inputBg: getComputedStyle(input).backgroundColor,
+        inputOutline: getComputedStyle(input).outlineStyle,
       };
     });
     const match = colors.wrapperBg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
@@ -546,6 +548,8 @@ test("settings uses grouped cards, instant-save switches/segmented controls with
       `SearchInput wrapper not light on ${tabName}: ${colors.wrapperBg}`);
     assert.equal(colors.inputBg, "rgba(0, 0, 0, 0)",
       `SearchInput inner input should be transparent on ${tabName}: ${colors.inputBg}`);
+    assert.equal(colors.inputOutline, "none",
+      `SearchInput inner input should not render a clipped outline on ${tabName}: ${colors.inputOutline}`);
   }
   await page.locator(".rail").getByRole("button", { name: "设置", exact: true }).click();
 

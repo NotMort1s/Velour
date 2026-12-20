@@ -215,6 +215,11 @@ h2 { margin: 0; font-weight: 600; }
   color: var(--ink);
   border: 0;
 }
+.group:has(> div > input) > div > input:focus-visible { outline: none; }
+.group:has(> div > input):focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 26%, transparent);
+}
 .group:has(> div > input) > div > input::placeholder { color: var(--muted); opacity: .82; }
 .group:has(> div > input) svg { color: var(--muted); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 26px 14px; }
