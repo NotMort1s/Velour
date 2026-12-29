@@ -352,10 +352,13 @@ def test_load_csv_handles_corrupt_file(tmp_path):
     path.write_bytes(b'\xff\xfe\x00not utf-8')
 
     mgr = DownloadManager()
-    mgr.load_csv(str(path))
-
-    assert len(mgr.get_items()) == 0
-    assert os.path.exists(str(path) + '.bak')
+    backup = path.with_suffix('.csv.bak')
+    backup.write_bytes(b'previous')
+    original = path.read_bytes()
+    with pytest.raises(ValueError):
+        mgr.load_csv(str(path))
+    assert path.read_bytes() == original
+    assert backup.read_bytes() == b'previous'
 
 
 def test_clear_then_save_writes_header_only(tmp_path):
@@ -559,3 +562,18 @@ def test_default_capacity_preserves_restored_history_beyond_one_thousand(tmp_pat
         manager = DownloadManager()
         manager.load_csv(str(path))
         assert {item.url: item.state for item in manager.get_items()} == expected
+
+def test_queue_rejects_damaged_csv_and_keeps_schedule(tmp_path):
+    path = tmp_path / 'queue.csv'
+    manager = DownloadManager()
+    url = 'https://supjav.com/12345.html'
+    manager.add_item(url, not_before=1999999999)
+    manager.save_csv(str(path))
+    restored = DownloadManager()
+    restored.load_csv(str(path))
+    assert restored.get_item(url).not_before == 1999999999
+    for raw in (b'URL,Title\na,b', b'\xff', '網址,名稱\na'.encode(), '網址\n"unfinished'.encode()):
+        path.write_bytes(raw)
+        with pytest.raises(ValueError):
+            DownloadManager().load_csv(str(path))
+        assert path.read_bytes() == raw
