@@ -250,8 +250,7 @@ class Tracking:
                 raise ValueError('作者或名单操作无效。')
             target_action = '' if action == 'remove' else action
             def apply_authors():
-                for author_id in targets:
-                    self.source.change_author(author_id, target_action)
+                self.source.change_authors(targets, target_action)
             return self._start('membership', lambda stop: self._membership(apply_authors, stop))
         if method == 'clear':
             target = params.get('target')

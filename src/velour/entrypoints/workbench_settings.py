@@ -109,16 +109,8 @@ class WorkbenchSettings:
                 prefs.pop(secret_meta, None)
             if prefs.get('proxy_mode') == 'manual' and not prefs.get('proxy_url'):
                 prefs['proxy_mode'] = 'system'
-            authors = []
             subscriber = getattr(self.service, 'subscriber', None)
-            if subscriber is not None:
-                for row in subscriber.view().get('authors', []):
-                    if row.get('name') and row.get('list') in ('white', 'black', 'ignore'):
-                        authors.append({
-                            'artist': row['name'],
-                            'artist_source': row.get('source_url') or row.get('artist_source') or '',
-                            'list': row['list'],
-                        })
+            authors = subscriber.backup_authors() if subscriber else []
             payload = {
                 'schema': 'velour-backup-v1',
                 'version': metadata.VERSION,
@@ -142,10 +134,27 @@ class WorkbenchSettings:
             filtered = {k: v for k, v in incoming.items() if k in allowed} if isinstance(incoming, dict) else {}
             if filtered.get('proxy_mode') == 'manual':
                 filtered.pop('proxy_mode', None)
-            saved = (
-                self.service.submit('set_preferences', filtered).result()
-                if filtered else self.service.submit('get_preferences').result()
-            )
+            subscriber = getattr(self.service, 'subscriber', None)
+            authors = data.get('authors', [])
+            if not isinstance(authors, list) or (authors and subscriber is None):
+                raise ValueError('无法恢复作者名单。')
+            previous = self.service.submit('get_preferences').result()
+            changed = False
+
+            def save():
+                nonlocal changed
+                if not filtered:
+                    return previous
+                result = self.service.submit('set_preferences', filtered).result()
+                changed = True
+                return result
+
+            try:
+                saved = subscriber.restore_authors(authors, save) if authors else save()
+            except Exception:
+                if changed:
+                    self.service.submit('set_preferences', {k: previous[k] for k in filtered}).result()
+                raise
             if 'theme' in filtered:
                 self.app.theme = saved['theme']
             if 'lang' in filtered:
@@ -159,25 +168,9 @@ class WorkbenchSettings:
             tracking = getattr(self.app, 'tracking', None)
             if tracking:
                 tracking.reload_settings()
-            restored_authors = 0
-            subscriber = getattr(self.service, 'subscriber', None)
-            raw_authors = data.get('authors')
-            if subscriber is not None and isinstance(raw_authors, list):
-                valid_rows = [
-                    {'artist': str(row['artist']).strip(),
-                     'artist_source': str(row.get('artist_source') or '').strip(),
-                     'list': row['list']}
-                    for row in raw_authors
-                    if isinstance(row, dict) and str(row.get('artist') or '').strip()
-                    and str(row.get('artist_source') or '').strip()
-                    and row.get('list') in ('white', 'black', 'ignore')
-                ]
-                if valid_rows:
-                    subscriber.apply(valid_rows)
-                    restored_authors = len(valid_rows)
-                    if tracking:
-                        tracking.creator_changed()
-            return {'preferences': self._public(saved), 'authors': restored_authors}
+            if tracking and authors:
+                tracking.creator_changed()
+            return {'preferences': self._public(saved), 'authors': len(authors)}
         if method == 'settings.system-proxy':
             value = self.service.submit('get_system_proxy').result()
             address, _ = _proxy_info(value['endpoint'])

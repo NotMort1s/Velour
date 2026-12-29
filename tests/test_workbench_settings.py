@@ -458,3 +458,28 @@ def test_ignore_list_workbench_actions_and_backup_roundtrip(preview, tmp_path):
     tracking.execute('clear', {'target': 'ignore'})
     tracking.active.result(5)
     assert {row['name']: row['list'] for row in source.view()['authors']} == {'BlackB': 'black'}
+
+def test_backup_alias_pause_and_failed_restore(preview, tmp_path):
+    source = preview._tracking().source
+    def entry(name, target):
+        return dict(artist=name, artist_source=f'https://hanime1.me/search?query={name}', list=target)
+    owner = source.apply([entry('Zeta', 'white')])['authors'][0]['id']
+    source.apply([dict(entry('Alpha', 'alias'), alias_id=owner)])
+    source.change_author(owner, 'pause')
+    records = source.backup_authors()
+    assert records[0]['paused'] and 'Alpha' in records[0]['aliases'][0]
+    source.clear_list('white')
+    source.restore_authors(records, lambda: None)
+    assert source.backup_authors() == records
+    with pytest.raises(ValueError):
+        source.change_authors([owner, 'missing'], '')
+    assert source.backup_authors() == records
+    import json
+    path = tmp_path / 'invalid.json'
+    path.write_text(json.dumps(dict(schema='velour-backup-v1', preferences={'minimum_free_gb': 37},
+                                    authors=[entry('New', 'ignore'), dict(entry('Alpha', 'white'), artist='Wrong')])))
+    before = preview.execute('settings.get', {})
+    with pytest.raises(ValueError):
+        preview.execute('settings.import-backup', {'path': str(path)})
+    assert preview.execute('settings.get', {}) == before
+    assert source.backup_authors() == records
