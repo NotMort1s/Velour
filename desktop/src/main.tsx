@@ -597,6 +597,10 @@ function App() {
     timer = setTimeout(tick, interval());
     return () => { stopped = true; clearTimeout(timer); };
   }, [hello, closing]);
+  const confirmQuit = useEffectEvent(() => {
+    if (dirtySettings && !window.confirm(t("退出将放弃未保存的设置。是否退出？"))) return;
+    void invoke("quit_app").catch(error => setNotice(String(error)));
+  });
   useEffect(() => {
     const listeners: (() => void)[] = [];
     let disposed = false;
@@ -624,6 +628,7 @@ function App() {
       handleCompletionAction(event.payload);
     }).then(keep).catch(() => {});
     void listen<string>("velour-tray-action", event => {
+      if (event.payload === "quit") confirmQuit();
       if (event.payload === "pause-all") void act("pause_all", []);
     }).then(keep).catch(() => {});
     return () => {

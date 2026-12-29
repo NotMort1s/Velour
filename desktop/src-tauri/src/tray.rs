@@ -80,7 +80,7 @@ pub fn install(app: &App) -> tauri::Result<()> {
             }
             "tray_quit" => {
                 restore_main_window(app);
-                super::request_close(app.clone());
+                let _ = app.emit_to("main", "velour-tray-action", "quit");
             }
             _ => {}
         })

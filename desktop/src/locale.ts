@@ -28,6 +28,8 @@ export function formatTaskTime(seconds: number, language: Language) {
 // Columns are Traditional Chinese, English, Japanese, and Thai.
 export type LocaleCatalog = Record<string, readonly [string, string, string, string]>;
 const labels: LocaleCatalog = {
+  "移除 {n} 位作者？{count} 项待处理记录将重置，无法撤销。": ["移除 {n} 位作者？{count} 筆待處理記錄將重設，無法復原。", "Remove {n} creators and reset {count} pending records? This cannot be undone.", "作者 {n} 人を削除し保留中の {count} 件をリセットしますか？元に戻せません。", "ลบผู้สร้าง {n} คนและรีเซ็ต {count} รายการที่รอดำเนินการหรือไม่ ย้อนกลับไม่ได้"],
+  "退出将放弃未保存的设置。是否退出？": ["結束將捨棄未儲存的設定。要結束嗎？", "Quit and discard unsaved settings?", "未保存の設定を破棄して終了しますか？", "ออกและละทิ้งการตั้งค่าที่ยังไม่บันทึกหรือไม่"],
   "取消": ["取消", "Cancel", "キャンセル", "ยกเลิก"],
   "确认": ["確認", "Confirm", "確認", "ยืนยัน"],
   "放弃修改": ["捨棄變更", "Discard changes", "変更を破棄", "ละทิ้งการเปลี่ยนแปลง"],

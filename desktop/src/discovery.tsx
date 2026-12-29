@@ -453,6 +453,7 @@ export function Discovery({ language, active, connected, connectionError, reconn
         try {
           const synced = await request<Options>("options");
           if (write.current === operation) {
+            write.current = Promise.resolve();
             setOptions(synced);
             picks.current = new Map((synced.current ?? []).map(video => [video.key, video]));
             setSelected(picks.current);

@@ -548,7 +548,9 @@ export function Tracking({ language, active, connected, error, reconnect, refres
       }}>{t("批量移到黑名单")}</Button>}
       <Button className="velour-btn-danger-soft" disabled={locked} onClick={() => {
         const ids = pickedAuthors.map(row => row.id);
-        setSelectedAuthors(new Set());
+        const affected = new Set(ids);
+        const count = (updates ?? []).filter(row => affected.has(row.author_id) && row.state === "pending").length;
+        if (!window.confirm(t("移除 {n} 位作者？{count} 项待处理记录将重置，无法撤销。", { n: ids.length, count }))) return;
         void command("author", { authors: ids, action: "remove" });
       }}><Trash2 size={13} aria-hidden="true" /> {t("批量彻底移除")}</Button>
       <Button onClick={() => setSelectedAuthors(new Set())}>{t("清除选择")}</Button>

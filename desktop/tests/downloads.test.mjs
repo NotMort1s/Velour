@@ -403,6 +403,10 @@ test("Discovery undo-clear resyncs selection when backend rejects browse.select"
   await click("撤销清空（1）");
   await page.getByText(/Selection stale/).waitFor();
   assert.equal(await page.locator('.video-pick[aria-pressed="true"]').count(), 0);
+  await page.evaluate(() => { window.failBrowseSelect = false; });
+  await page.locator(".video-card").first().getByRole("button", { name: /单独下载/ }).click();
+  await page.locator("dialog[open] footer .primary").click();
+  await page.waitForFunction(() => window.batches.length === 1);
 });
 
 test("retrying link draft without editing textarea closes composer after stale consumed receipt", async t => {
@@ -904,6 +908,17 @@ test("tracking ignored tab, local scan ignore action, and discovery ignored crea
   await page.locator('.rail [aria-label="追踪"]').click();
   await page.locator(".tracking-tabs").getByRole("button", { name: /白名单/ }).click();
   await page.locator(".tracking-list").getByText("Alpha", { exact: true }).waitFor();
+  const pick = page.locator(".tracking-list input[type=checkbox]").first();
+  await pick.check();
+  const prompt = page.waitForEvent("dialog").then(async dialog => {
+    const message = dialog.message();
+    await dialog.dismiss();
+    return message;
+  });
+  await page.getByRole("button", { name: "批量彻底移除" }).click();
+  assert.match(await prompt, /移除 1 位作者/);
+  assert(await pick.isChecked());
+  await pick.uncheck();
   await page.getByRole("button", { name: "移入已忽略", exact: true }).click();
   await page.locator(".tracking-tabs").getByRole("button", { name: /已忽略/ }).click();
   await page.locator(".tracking-list").getByText("Alpha", { exact: true }).waitFor();
