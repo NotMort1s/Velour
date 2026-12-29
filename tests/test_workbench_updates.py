@@ -24,7 +24,7 @@ def release(tag, *, draft=False, digest=None, url=None, signed=True):
 
 
 def test_release_selection_rejects_wrong_channel_and_unverified_artifacts():
-    rejected = [release('v99.0.0'), release('spaceui-v5.0.0', draft=True), release('spaceui-v6.0.0', signed=False),
+    rejected = [dict(release('velour-v9.0.0'), prerelease=True), release('v99.0.0'), release('spaceui-v5.0.0', draft=True), release('spaceui-v6.0.0', signed=False),
                 release('spaceui-v4.0.0', digest=''), release('spaceui-v3.0.0', url='https://example.com/setup.exe')]
     assert compatible_release(rejected) is None
     verified = compatible_release([*rejected, release('spaceui-v1.2.3'), release('spaceui-v1.4.0')])

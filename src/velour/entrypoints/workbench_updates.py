@@ -51,7 +51,7 @@ def _asset(entry, name, minimum, maximum):
 def compatible_release(releases):
     compatible = []
     for entry in releases:
-        if entry.get('draft') or not (tag := TAG_PATTERN.fullmatch(str(entry.get('tag_name', '')))):
+        if entry.get('draft') or entry.get('prerelease') or not (tag := TAG_PATTERN.fullmatch(str(entry.get('tag_name', '')))):
             continue
         installer = _asset(entry, ASSET_NAME, 3_000_001, MAX_INSTALLER_SIZE)
         signature = _asset(entry, SIGNATURE_NAME, 1, MAX_SIGNATURE_SIZE)
