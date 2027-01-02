@@ -1607,7 +1607,12 @@ class DownloadManager:
                 default_resolution = config.get_resolution_pref()
                 default_template = config.get_filename_template()
                 metadata_seen = False
-                for idx, row in enumerate(csv.DictReader(f)):
+                reader = csv.DictReader(f, strict=True)
+                if not reader.fieldnames or reader.fieldnames.count('網址') != 1:
+                    raise ValueError('队列缺少有效的網址列，已停止写入。')
+                for idx, row in enumerate(reader):
+                    if None in row or None in row.values():
+                        raise ValueError('队列记录不完整，已停止写入。')
                     if idx >= LEGACY_RECOVERY_ROWS + int(metadata_seen):
                         raise self._queue_recovery_error(path)
                     url = row.get('網址', '')
@@ -1637,7 +1642,7 @@ class DownloadManager:
                             thumbnail=row.get('縮圖', ''),
                             job_id=row.get('工作 ID', ''),
                             site=row.get('網站', ''),
-                            created_at=_number('建立時間'),
+                            not_before=max(0.0, _number('排程時間')), created_at=_number('建立時間'),
                             task_source=row.get('任務來源', ''), creator_id=row.get('創作者 ID', ''),
                             creator_name=row.get('創作者名稱', ''), subscription_operation=row.get('訂閱操作 ID', ''),
                             _restoring=True)
@@ -1740,11 +1745,8 @@ class DownloadManager:
                 for url in list(self._items.keys()):
                     if url not in keep_urls:
                         self._items.pop(url, None)
-        except (OSError, UnicodeDecodeError, csv.Error):
-            try:
-                os.replace(path, path + '.bak')
-            except Exception:
-                pass
+        except (OSError, UnicodeDecodeError, csv.Error) as error:
+            raise ValueError('无法完整读取队列，已保留原文件并停止写入。') from error
 
 
     @staticmethod

@@ -596,7 +596,7 @@ fn main() {
                         {
                             let _ = window.hide();
                         } else {
-                            request_close(app.clone());
+                            let _ = app.emit_to("main", "velour-tray-action", "quit");
                         }
                     }
                     _ => {}

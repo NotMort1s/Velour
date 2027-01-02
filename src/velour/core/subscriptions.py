@@ -472,42 +472,75 @@ class Subscriber:
                 owner = self._owner(db, dict(record, artist_source=source))
                 record['membership'] = owner['list'] if owner else ''
 
-    def apply(self, decisions):
-        """Apply verified scan/preview rows in one transaction."""
+    def backup_authors(self):
+        with self._db() as db:
+            records = []
+            for row in db.execute("SELECT id,name,list,paused FROM authors WHERE list<>'' ORDER BY name"):
+                urls = [r[0] for r in db.execute("SELECT url FROM sources WHERE author_id=? ORDER BY url", (row['id'],))]
+                primary = next((url for url in urls if artist_name_key(creator_search(url)[0]) == artist_name_key(row['name'])), None)
+                if not primary:
+                    raise ValueError('无法确定作者主链接，请检查名单。')
+                records.append(dict(artist=row['name'], artist_source=primary, list=row['list'],
+                                    paused=bool(row['paused']), aliases=[url for url in urls if url != primary]))
+            return records
+
+    def restore_authors(self, records, save_preferences):
         with self._db() as db:
             db.execute('BEGIN IMMEDIATE')
-            for item in decisions:
-                target = item.get('list')
-                name, source = item.get('artist', ''), item.get('artist_source', '')
-                query, source = creator_search(source)
-                if target not in {'white', 'black', 'alias'} or not name or artist_name_key(name) != artist_name_key(query):
-                    raise ValueError('Confirm a creator and a Hanime1 search link first')
-                existing = db.execute('SELECT a.id,a.list FROM sources s JOIN authors a ON a.id=s.author_id WHERE s.url=?',
-                                      (source,)).fetchone()
-                if item.get('unlisted_only'):
-                    owner = self._owner(db, dict(item, artist_source=source))
-                    if owner and owner['list']:
-                        raise ValueError('该作者已在名单中。请在追踪页明确移动名单。')
-                if item.get('follow_only') and existing and existing['list'] == 'black':
-                    from velour.i18n.qt_strings import translate as QT
-                    raise ValueError(QT('qt_track_blocked_author'))
-                if target == 'alias':
-                    author_id = item.get('alias_id', '')
-                    if not db.execute("SELECT 1 FROM authors WHERE id=? AND list<>''", (author_id,)).fetchone():
-                        raise ValueError('Select a registered creator for the alias')
-                    if existing and existing['id'] != author_id and existing['list']:
-                        raise ValueError('This search link already belongs to a different registered creator')
-                    if existing and existing['id'] != author_id:
-                        db.execute('DELETE FROM sources WHERE url=?', (source,))
-                    db.execute('INSERT OR IGNORE INTO sources(url,author_id) VALUES(?,?)', (source, author_id))
-                    continue
-                identity = _identity(name, source)
-                author_id = existing['id'] if existing else hashlib.sha256(identity.encode()).hexdigest()[:24]
-                db.execute('INSERT OR IGNORE INTO authors(id,name,identity,list) VALUES(?,?,?,?)',
-                           (author_id, name, identity, target))
-                self._move(db, author_id, target)
-                db.execute('INSERT OR IGNORE INTO sources(url,author_id) VALUES(?,?)', (source, author_id))
+            for row in records:
+                if not isinstance(row, dict) or row.get('list') not in ('white', 'black', 'ignore'):
+                    raise ValueError('无效的作者名单')
+                aliases = row.get('aliases', [])
+                if not isinstance(aliases, list) or not isinstance(row.get('paused', False), bool):
+                    raise ValueError('无效的作者备份')
+                primary = creator_search(row.get('artist_source', ''))[1]
+                self._apply_rows(db, [dict(artist=row.get('artist'), artist_source=primary, list=row['list'])])
+                owner = db.execute('SELECT author_id FROM sources WHERE url=?', (primary,)).fetchone()[0]
+                if 'paused' in row:
+                    db.execute('UPDATE authors SET paused=? WHERE id=?', (row['paused'], owner))
+                for url in aliases:
+                    name, source = creator_search(url)
+                    self._apply_rows(db, [dict(artist=name, artist_source=source, list='alias', alias_id=owner)])
+            return save_preferences()
+
+    def apply(self, decisions):
+        with self._db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            self._apply_rows(db, decisions)
         return self.view()
+
+    def _apply_rows(self, db, decisions):
+        for item in decisions:
+            target = item.get('list')
+            name, source = item.get('artist', ''), item.get('artist_source', '')
+            query, source = creator_search(source)
+            if target not in {'white', 'black', 'ignore', 'alias'} or not name or artist_name_key(name) != artist_name_key(query):
+                raise ValueError('Confirm a creator and a Hanime1 search link first')
+            existing = db.execute('SELECT a.id,a.list FROM sources s JOIN authors a ON a.id=s.author_id WHERE s.url=?',
+                                  (source,)).fetchone()
+            if item.get('unlisted_only'):
+                owner = self._owner(db, dict(item, artist_source=source))
+                if owner and owner['list']:
+                    raise ValueError('该作者已在名单中。请在追踪页明确移动名单。')
+            if item.get('follow_only') and existing and existing['list'] == 'black':
+                from velour.i18n.qt_strings import translate as QT
+                raise ValueError(QT('qt_track_blocked_author'))
+            if target == 'alias':
+                author_id = item.get('alias_id', '')
+                if not db.execute("SELECT 1 FROM authors WHERE id=? AND list<>''", (author_id,)).fetchone():
+                    raise ValueError('Select a registered creator for the alias')
+                if existing and existing['id'] != author_id and existing['list']:
+                    raise ValueError('This search link already belongs to a different registered creator')
+                if existing and existing['id'] != author_id:
+                    db.execute('DELETE FROM sources WHERE url=?', (source,))
+                db.execute('INSERT OR IGNORE INTO sources(url,author_id) VALUES(?,?)', (source, author_id))
+                continue
+            identity = _identity(name, source)
+            author_id = existing['id'] if existing else hashlib.sha256(identity.encode()).hexdigest()[:24]
+            db.execute('INSERT OR IGNORE INTO authors(id,name,identity,list) VALUES(?,?,?,?)',
+                       (author_id, name, identity, target))
+            self._move(db, author_id, target)
+            db.execute('INSERT OR IGNORE INTO sources(url,author_id) VALUES(?,?)', (source, author_id))
 
     @staticmethod
     def _move(db, author_id, target):
@@ -522,17 +555,23 @@ class Subscriber:
                       WHERE author_id=? AND status NOT IN ('handed','ignored')""", (author_id,))
 
     def change_author(self, author_id, action):
+        self.change_authors([author_id], action)
+
+    def change_authors(self, author_ids, action):
         with self._db() as db:
             db.execute('BEGIN IMMEDIATE')
-            if action == 'pause':
-                db.execute("UPDATE authors SET paused=1-paused, generation=generation+1 WHERE id=? AND list='white'", (author_id,))
-            elif action in {'white', 'black', ''}:
-                self._move(db, author_id, action)
-            else:
-                raise ValueError('Unknown author action')
+            for author_id in dict.fromkeys(author_ids):
+                if not db.execute('SELECT 1 FROM authors WHERE id=?', (author_id,)).fetchone():
+                    raise ValueError('Unknown author')
+                if action == 'pause':
+                    db.execute("UPDATE authors SET paused=1-paused, generation=generation+1 WHERE id=? AND list='white'", (author_id,))
+                elif action in {'white', 'black', 'ignore', ''}:
+                    self._move(db, author_id, action)
+                else:
+                    raise ValueError('Unknown author action')
 
     def clear_list(self, target):
-        if target not in {'white', 'black'}:
+        if target not in {'white', 'black', 'ignore'}:
             raise ValueError('Unknown creator list')
         with self._db() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -542,10 +581,10 @@ class Subscriber:
         return self.view()
 
     def set_work_creator_list(self, url, target):
-        removals = {'remove': None, 'remove_white': 'white', 'remove_black': 'black'}
+        removals = {'remove': None, 'remove_white': 'white', 'remove_black': 'black', 'remove_ignore': 'ignore'}
         if target in removals:
             return self._remove_work_creator(canonical_watch(url), removals[target])
-        if target not in {'white', 'black'}:
+        if target not in {'white', 'black', 'ignore'}:
             raise ValueError('Unknown creator list')
         url = canonical_watch(url)
         with self._db() as db:
@@ -603,7 +642,8 @@ class Subscriber:
             authors = [dict(r) for r in db.execute("""SELECT a.*,
                 (SELECT min(baseline) FROM sources WHERE author_id=a.id) AS baselined,
                 (SELECT count(*) FROM sources WHERE author_id=a.id) AS source_count,
-                (SELECT max(page) FROM sources WHERE author_id=a.id) AS scan_page
+                (SELECT max(page) FROM sources WHERE author_id=a.id) AS scan_page,
+                (SELECT min(url) FROM sources WHERE author_id=a.id) AS source_url
                 FROM authors a WHERE list<>'' ORDER BY name COLLATE NOCASE""")]
             for author in authors:
                 author['error_code'], author['http_status'] = _stored_error(author['error'])

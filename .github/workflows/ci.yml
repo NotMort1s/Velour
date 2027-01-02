@@ -71,6 +71,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+          npm run test:downloads
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:

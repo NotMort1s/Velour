@@ -9,7 +9,6 @@ on:
         default: false
   push:
     tags:
-      - "v*"
       - "velour-v*"
 
 permissions:
@@ -54,8 +53,8 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -notin @("v$version", "velour-v$version")) {
-            throw "Release tag '$env:GITHUB_REF_NAME' must match version '$version' (v$version or velour-v$version)"
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "velour-v$version") {
+            throw "Release tag '$env:GITHUB_REF_NAME' must match version '$version' (velour-v$version)"
           }
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
@@ -74,6 +73,8 @@ jobs:
           VELOUR_UPDATE_PUBLIC_KEY: ${{ vars.VELOUR_UPDATE_PUBLIC_KEY }}
         run: |
           ./desktop/build-preview.ps1 -Python (Get-Command python).Source
+          if ($LASTEXITCODE -ne 0) { throw "Desktop build failed" }
+          npm.cmd --prefix desktop run test:downloads
 
       - name: Stage portable ZIP, NSIS installer, and smoke-test core
         shell: pwsh
@@ -117,7 +118,7 @@ jobs:
           Copy-Item -LiteralPath $installers[0].FullName -Destination $versionedSetup -Force
           Copy-Item -LiteralPath $installers[0].FullName -Destination $updaterSetup -Force
 
-      - name: Sign updater installer when signing key is configured
+      - name: Require a signed updater installer for tagged releases
         if: github.ref_type == 'tag'
         shell: pwsh
         env:
@@ -126,8 +127,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if (!$env:VELOUR_UPDATE_PUBLIC_KEY -or !$env:TAURI_SIGNING_PRIVATE_KEY) {
-            Write-Host "Skipping detached update signature (signing secrets not configured)."
-            exit 0
+            throw "Tagged releases require updater signing credentials"
           }
           $version = "${{ steps.meta.outputs.version }}"
           $asset = (Resolve-Path "dist/velour-desktop/Velour_x64_Setup.exe").Path
@@ -178,6 +178,8 @@ jobs:
       - name: Build unified Velour_SHA256SUMS.txt
         working-directory: release-assets
         run: |
+          test -s Velour_x64_Setup.exe
+          test -s Velour_x64_Setup.exe.sig
           rm -f Velour-desktop-SHA256SUMS.txt
           sha256sum * > Velour_SHA256SUMS.txt
           cat Velour_SHA256SUMS.txt
